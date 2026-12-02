@@ -14,7 +14,7 @@
 | 插件运行时与 6 个官方插件 | 已完成 | 沙盒 QuickJS 插件宿主与无运行时依赖 `PluginSDK`，内置 S3 兼容（R2 / S3 / MinIO）、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur，支持本地目录或 `.upicplugin` 安装与版本管理 |
 | 中英文完整本地化 | 已完成 | 宿主界面、系统入口与 6 个官方插件均提供完整简体中文与英文资源，由 `Scripts/check-localization.py` 自动化校验 |
 | StoreKit 商业化实现 | 已完成 | 7 天主动领取免费体验（零价格非消耗型，不自动续费）+ 本平台一次性永久 Pro 解锁；macOS 1.x 买断老用户通过 `AppTransaction`（含 `refresh()` 兜底）无缝继承永久 Pro；到期保留历史查看、复制与导出 |
-| 商店素材与品牌宣传视觉 | 已完成 | `Store/2.0.0/` 包含 2026-12-02 最新采集渲染的 48 张 App Store 纯 RGB 截图、4 张内购审核图、5 张跨平台宣传图（同步归档于 `Brand/Promo/`）、双语独立官网页与完整校验脚本 |
+| 商店素材与品牌宣传视觉 | 已完成 | `Store/2.0.0/` 包含 2026-12-02 最新采集渲染的 48 张 App Store 纯 RGB 截图、4 张内购审核图、5 张跨平台宣传图（同步归档于 `Brand/Promo/`）、本地预览画廊与完整校验脚本；独立官网、支持页与隐私政策迁至独立仓库 `uPic-Website` 维护 |
 
 ## 自动化验证门禁
 
@@ -35,7 +35,7 @@
 详细核对清单见 [`Store/2.0.0/review/release-checklist.md`](../Store/2.0.0/review/release-checklist.md) 与 [`docs/release/app-store-connect.md`](release/app-store-connect.md)：
 
 - [x] 将 2026-12-02 最新渲染的 48 张商店截图、4 张内购审核截图、双语文案与 2026 年龄分级同步至 App Store Connect（未提交审核，macOS 维持原买断定价）。
-- [ ] 部署 `Store/2.0.0/website/` 中的新版双语产品、支持与隐私页面，并填写已验证的公开 URL。
+- [ ] 在独立仓库 `uPic-Website` 中完成并部署新版双语官网、支持页与隐私政策页面，并填写已验证的公开 URL。
 - [ ] 核实购买通知服务的数据保留策略并最终确认 App Privacy 声明。
 - [ ] 准备并验证最小权限的审核专用测试存储配置。
 - [ ] 使用正式发行签名归档并上传新的 App Store 候选构建，关联四个内购商品后提交审核。

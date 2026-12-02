@@ -69,7 +69,7 @@ guard let master = masterContext.makeImage() else { fatalError("Failed to create
 try savePNG(master, to: repository.appendingPathComponent("Brand/AppIcon-Master.png"))
 
 // Sync Store marketing icons if present.
-for storeRelPath in ["Store/2.0.0/assets/app-icon-1024.png", "Store/2.0.0/website/app-icon.png"] {
+for storeRelPath in ["Store/2.0.0/assets/app-icon-1024.png"] {
     let url = repository.appendingPathComponent(storeRelPath)
     if fileManager.fileExists(atPath: url.deletingLastPathComponent().path) {
         try savePNG(master, to: url)

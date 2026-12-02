@@ -22,7 +22,7 @@
 | `PluginSDK/` | 零 Node 运行时依赖的插件 JavaScript ABI、加密与编码工具、ESM 构建及打包工具 |
 | `OfficialPlugins/` | S3 兼容、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur 六个官方插件源码与多语言资源 |
 | `Brand/` | 品牌设计源文件（`Sources/`）、全平台图标母版、macOS 菜单栏矢量路径及 5 张跨平台宣传视觉图（`Promo/`），详见 [品牌资产说明](Brand/README.md) |
-| `Store/2.0.0/` | 2.0.0 完整 App Store 交付资料：48 张官方尺寸商店图、4 张内购审核图、5 张宣传图、双语文案、独立官网页、预览画廊与全自动校验脚本，详见 [商店材料说明](Store/2.0.0/README.md) |
+| `Store/2.0.0/` | 2.0.0 App Store Connect 交付资料：48 张官方尺寸商店图、4 张内购审核图、5 张宣传图、双语文案、预览画廊与全自动校验脚本，详见 [商店材料说明](Store/2.0.0/README.md)（独立官网与隐私政策由 `uPic-Website` 仓库维护） |
 | `Config/`、`project.yml` | XcodeGen 工程声明、Info.plist、本地化配置、隐私清单与沙盒权限 |
 | `Scripts/`、`Tests/` | 工程/图标/本地化检查脚本、本机测试服务、StoreKit / Finder / Share / UI 与商店截图采集测试 |
 | `docs/` | 架构决策（ADR）、产品与界面设计文档、开发指南、发行配置与当前工程状态 |

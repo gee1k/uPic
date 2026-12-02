@@ -20,7 +20,7 @@
 - `Apps/Shared/Assets.xcassets/AppIcon.appiconset/`：全尺寸回退应用图标集。
 - `Extensions/macOSFinder/Assets.xcassets/FinderMenuIcon.imageset/`：macOS 访达右键菜单彩色蓝云图标（16pt @1x/@2x/@3x）。
 - `Packages/UPicKit/Sources/UPicUI/Resources/UPicBrandCloud.png`：应用内欢迎页、uPic Pro、分享面板与设置页品牌标识。
-- `Store/2.0.0/assets/app-icon-1024.png` 与 `Store/2.0.0/website/app-icon.png`：App Store 材料与官网展示用 1024 × 1024 纯 RGB 图标。
+- `Store/2.0.0/assets/app-icon-1024.png`：App Store 交付材料用 1024 × 1024 纯 RGB 图标。
 
 ## 品牌宣传视觉图（`Brand/Promo/`）
 
