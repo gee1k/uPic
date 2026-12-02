@@ -66,8 +66,8 @@ The suite checks verified `.xcode` transactions, not only a local UI flag.
 Pure policy tests cover exact 7 × 24-hour
 expiry, last-observed time, malformed dates, and product identity/type boundaries.
 
-Current results and archived evidence are recorded in
-[Apple trial validation](../../docs/validation/apple-trial-purchases.md).
+Current engineering and release status is recorded in
+[project status](../../docs/STATUS.md).
 App Store Connect setup, real sandbox products, distribution profiles, and
 TestFlight acceptance are separate steps documented in
 [the release handoff](../../docs/release/app-store-connect.md).

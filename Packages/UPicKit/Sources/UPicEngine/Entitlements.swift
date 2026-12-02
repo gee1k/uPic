@@ -133,6 +133,9 @@ enum EntitlementPolicy {
         if !isExtensionReader { await StoreKitTransactionHub.shared.drainFinishingTransactions() }
     }
     public func refresh() async {
+        await performRefresh(appTransaction: nil)
+    }
+    private func performRefresh(appTransaction: VerificationResult<AppTransaction>?) async {
         guard !Task.isCancelled else { return }
         if isExtensionReader { refreshSharedSnapshot(); return }
         // Every caller awaits a committed snapshot. A refresh requested during
@@ -142,23 +145,26 @@ enum EntitlementPolicy {
             refreshRequested = true
             await refreshTask.value
             // A new caller must not inherit a previous owner's cancelled scan.
-            if refreshTask.isCancelled, !Task.isCancelled { await refresh() }
+            if refreshTask.isCancelled, !Task.isCancelled { await performRefresh(appTransaction: appTransaction) }
             return
         }
         let task = Task { [weak self] in
             guard let self else { return }
+            var oneShotAppTransaction = appTransaction
             repeat {
                 refreshRequested = false
                 // A verified event received during the scan is newer evidence.
                 // Do not immediately rescan an older receipt over that event.
-                guard await scanEntitlements() else { break }
+                let override = oneShotAppTransaction
+                oneShotAppTransaction = nil
+                guard await scanEntitlements(appTransactionOverride: override) else { break }
             } while refreshRequested && !Task.isCancelled
             refreshTask = nil
         }
         refreshTask = task
         await task.value
     }
-    private func scanEntitlements() async -> Bool {
+    private func scanEntitlements(appTransactionOverride: VerificationResult<AppTransaction>? = nil) async -> Bool {
         guard !Task.isCancelled else { return false }
         startObservingTransactions()
         let revision = entitlementRevision
@@ -199,7 +205,13 @@ enum EntitlementPolicy {
         #if os(macOS)
         // Only a verified app transaction can grant legacy ownership. Sandbox's
         // fixed original version (1.0) is not evidence of a real paid acquisition.
-        if let result = try? await AppTransaction.shared, case .verified(let app) = result,
+        let appResult: VerificationResult<AppTransaction>?
+        if let appTransactionOverride {
+            appResult = appTransactionOverride
+        } else {
+            appResult = try? await AppTransaction.shared
+        }
+        if case .verified(let app) = appResult,
            EntitlementPolicy.grantsLegacyMacPro(originalVersion: app.originalAppVersion, environment: app.environment) {
             legacyPro = true
         }
@@ -362,7 +374,16 @@ enum EntitlementPolicy {
         guard !busy else { return }
         busy = true; message = nil; defer { busy = false }
         do {
-            try await AppStore.sync(); await refresh()
+            try await AppStore.sync()
+            await refresh()
+            #if os(macOS)
+            // On a freshly set up Mac, AppTransaction.shared may not yet hold a
+            // current signed app receipt for legacy 1.x paid buyers. Request a
+            // fresh app transaction only when sync + cached state did not unlock Pro.
+            if !isPro, let refreshed = try? await AppTransaction.refresh() {
+                await performRefresh(appTransaction: refreshed)
+            }
+            #endif
             if !canUpload {
                 message = trialStartedAt == nil ? L10n.tr("未找到此平台的 Pro 购买记录。")
                     : L10n.tr("体验已结束，恢复购买不会重新开始体验。")
