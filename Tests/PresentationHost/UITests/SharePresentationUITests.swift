@@ -1352,22 +1352,29 @@ final class StoreScreenshotUITests: XCTestCase {
             capture("03-preview", app, english)
             app.buttons["history.preview.done"].tap()
             tab(english ? "Destinations" : "上传目标", app)
-            let target = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", english ? "My photos" : "照片空间")).firstMatch
+            let target = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", english ? "My Photos" : "照片空间")).firstMatch
             XCTAssertTrue(target.waitForExistence(timeout: 10), app.debugDescription)
             capture("04-targets", app, english)
             target.tap()
             let endpoint = app.textFields["destination.field.endpoint"]
             XCTAssertTrue(endpoint.waitForExistence(timeout: 10), app.debugDescription)
             let directory = app.buttons["destination.fileSave.directoryMode"]
-            let form = app.collectionViews["destination.form"]
-            for _ in 0..<6 {
+            let scrollForm = app.scrollViews["destination.form"]
+            let collectionForm = app.collectionViews["destination.form"]
+            let container = scrollForm.exists ? scrollForm : (collectionForm.exists ? collectionForm : app.scrollViews.firstMatch)
+            for _ in 0..<8 {
                 if directory.isHittable && app.descendants(matching: .any)["destination.fileSave.preview"].isHittable { break }
-                (form.exists ? form : app.collectionViews.allElementsBoundByIndex.max(by: { $0.frame.width < $1.frame.width })!).swipeUp()
+                container.swipeUp()
             }
             XCTAssertTrue(app.descendants(matching: .any)["destination.fileSave.preview"].isHittable, app.debugDescription)
-            let imageOptions = app.buttons[english ? "Image Processing" : "图片处理"].firstMatch
-            if imageOptions.exists && imageOptions.isHittable { imageOptions.tap() }
-            (form.exists ? form : app.collectionViews.allElementsBoundByIndex.max(by: { $0.frame.width < $1.frame.width })!).swipeUp()
+            let imageOptions = app.buttons["destination.imageProcessing"].exists
+                ? app.buttons["destination.imageProcessing"]
+                : app.buttons[english ? "Image Processing" : "图片处理"].firstMatch
+            let expandedValue = english ? "Expanded" : "已展开"
+            if imageOptions.exists && imageOptions.isHittable && (imageOptions.value as? String) != expandedValue {
+                imageOptions.tap()
+            }
+            container.swipeUp()
             capture("05-naming", app, english)
             app.buttons["destination.cancel"].tap()
             tab(english ? "Settings" : "设置", app)

@@ -14,5 +14,7 @@ node_modules/
 *.provisionprofile
 TestResults/
 artifacts/
+Store/*.zip
+Store/*.zip.sha256
 __pycache__/
 *.pyc

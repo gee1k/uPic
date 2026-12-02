@@ -687,38 +687,87 @@ enum StoreScreenshotFixtures {
         let english = Locale.preferredLanguages.first?.hasPrefix("en") == true
         let generation = try await model.store.accountGeneration()
         let destination = Destination(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
-            name: english ? "My photos · R2" : "照片空间 · R2", pluginID: "app.upic.s3",
+            name: english ? "My Photos · R2" : "照片空间 · R2", pluginID: "app.upic.s3",
             configuration: ["_upic.storageService": "r2", "endpoint": "https://demo.r2.cloudflarestorage.com/photos",
                             "region": "auto", "publicBaseURL": "https://images.example.com",
                             "accessKey": "example-access-key", "secretKey": "example-secret-key"],
-            configuredPluginVersion: "0.1.8", fileSaveOptions: .init(directoryMode: .byDate, nameMode: .originalWithRandom))
+            imageOptions: ImageOptions(maximumDimension: 2_048, jpegQuality: 0.85, convertHEICToJPEG: true, removeLocation: true),
+            configuredPluginVersion: "0.1.8",
+            fileSaveOptions: .init(directoryMode: .byDate, nameMode: .originalWithRandom))
         _ = try await model.store.saveDestination(destination, intent: .create, expectedGeneration: generation)
-        let second = Destination(name: english ? "Design assets · S3" : "设计素材 · S3", pluginID: "app.upic.s3",
+        let second = Destination(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+            name: english ? "Design Assets · S3" : "设计素材 · S3", pluginID: "app.upic.s3",
             configuration: ["_upic.storageService": "amazon", "endpoint": "https://design-assets.s3.eu-west-1.amazonaws.com", "region": "eu-west-1",
                             "publicBaseURL": "https://assets.example.com", "accessKey": "example-access-key", "secretKey": "example-secret-key"],
             configuredPluginVersion: "0.1.8")
         _ = try await model.store.saveDestination(second, intent: .create, expectedGeneration: generation)
+        let third = Destination(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
+            name: english ? "Blog Media · OSS" : "博客图床 · OSS", pluginID: "app.upic.oss",
+            configuration: ["endpoint": "https://oss-cn-hangzhou.aliyuncs.com", "bucket": "blog-media", "region": "cn-hangzhou",
+                            "publicBaseURL": "https://cdn.example.com", "accessKey": "example-key-id", "secretKey": "example-key-secret"],
+            configuredPluginVersion: "0.1.7")
+        _ = try await model.store.saveDestination(third, intent: .create, expectedGeneration: generation)
+        let fourth = Destination(id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
+            name: english ? "Team Docs · COS" : "团队文档 · COS", pluginID: "app.upic.cos",
+            configuration: ["endpoint": "https://team-docs-1250000000.cos.ap-shanghai.myqcloud.com",
+                            "publicBaseURL": "https://docs.example.com", "accessKey": "example-secret-id", "secretKey": "example-secret-key"],
+            configuredPluginVersion: "0.1.7")
+        _ = try await model.store.saveDestination(fourth, intent: .create, expectedGeneration: generation)
         try await model.store.savePreferences(AppPreferences(defaultDestinationID: destination.id, outputFormat: .markdown, copyAfterUpload: true), expectedGeneration: generation)
-        let photo = try Data(contentsOf: resources.appendingPathComponent("coast.png"))
-        let thumbnail = UploadFiles.thumbnail(resources.appendingPathComponent("coast.png"))!
-        let names = english ? ["Summer coast.png", "Travel notes.txt", "Coast moodboard.png"] : ["夏日海岸.png", "旅行手记.txt", "海岸灵感.png"]
+
+        struct DemoEntry {
+            let asset: String?
+            let zhName: String
+            let enName: String
+            let destination: Destination
+            let url: String
+            let inUploadFeed: Bool
+        }
+        let entries: [DemoEntry] = [
+            DemoEntry(asset: "coast.png", zhName: "夏日海岸.png", enName: "Summer Coast.png", destination: destination, url: "http://127.0.0.1:8349/coast.png", inUploadFeed: true),
+            DemoEntry(asset: "alpine.png", zhName: "雪山湖泊.png", enName: "Alpine Lake.png", destination: destination, url: "http://127.0.0.1:8349/alpine.png", inUploadFeed: true),
+            DemoEntry(asset: "courtyard.png", zhName: "日光庭院.png", enName: "Sunlit Courtyard.png", destination: second, url: "http://127.0.0.1:8349/courtyard.png", inUploadFeed: true),
+            DemoEntry(asset: "horizon.png", zhName: "灯塔海岬.png", enName: "Coastal Lighthouse.png", destination: third, url: "http://127.0.0.1:8349/horizon.png", inUploadFeed: false),
+            DemoEntry(asset: "forest.png", zhName: "晨雾林径.png", enName: "Misty Forest.png", destination: destination, url: "http://127.0.0.1:8349/forest.png", inUploadFeed: false),
+            DemoEntry(asset: "workspace.png", zhName: "极简桌面.png", enName: "Studio Desk.png", destination: second, url: "http://127.0.0.1:8349/workspace.png", inUploadFeed: false),
+            DemoEntry(asset: nil, zhName: "旅行手记.txt", enName: "Travel Notes.txt", destination: fourth, url: "https://docs.example.com/2026/12/02/travel-notes.txt", inUploadFeed: true),
+            DemoEntry(asset: nil, zhName: "发布清单.md", enName: "Release Notes.md", destination: fourth, url: "https://docs.example.com/2026/12/02/release-notes.md", inUploadFeed: false),
+        ]
         var jobs: [UploadJob] = []
-        for index in 0..<3 {
-            let date = Date(timeIntervalSince1970: 1_791_411_120 - Double(index * 900))
+        var jobPosition = 0
+        for (index, entry) in entries.enumerated() {
+            let date = Date(timeIntervalSince1970: 1_796_201_400 - Double(index * 1_200))
             let recordID = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", 101 + index))!
-            let image = index != 1
-            let thumb = image ? try await model.store.writeThumbnail(thumbnail, for: recordID, expectedGeneration: generation) : nil
-            let result = image ? "http://127.0.0.1:8349/coast.png" : "https://images.example.com/2026/10/08/travel-notes.txt"
-            let record = UploadRecord(id: recordID, destinationID: destination.id, destinationName: destination.name,
-                pluginID: destination.pluginID, filename: names[index], mimeType: image ? "image/png" : "text/plain",
-                byteCount: image ? Int64(photo.count) : 1_428, url: result, thumbnailName: thumb, createdAt: date, updatedAt: date)
+            let filename = english ? entry.enName : entry.zhName
+            let thumb: String?
+            let byteCount: Int64
+            let payload: Data
+            if let asset = entry.asset {
+                let assetURL = resources.appendingPathComponent(asset)
+                let data = try Data(contentsOf: assetURL)
+                let thumbnail = UploadFiles.thumbnail(assetURL)!
+                thumb = try await model.store.writeThumbnail(thumbnail, for: recordID, expectedGeneration: generation)
+                byteCount = Int64(data.count)
+                payload = data
+            } else {
+                thumb = nil
+                payload = Data("Notes from the coast.\n".utf8)
+                byteCount = 1_428
+            }
+            let record = UploadRecord(id: recordID, destinationID: entry.destination.id, destinationName: entry.destination.name,
+                pluginID: entry.destination.pluginID, filename: filename, mimeType: entry.asset != nil ? "image/png" : "text/plain",
+                byteCount: byteCount, url: entry.url, thumbnailName: thumb, createdAt: date, updatedAt: date)
             try await model.store.saveRecord(record, expectedGeneration: generation)
-            let stagedName = "demo-\(index)" + (image ? ".png" : ".txt")
-            try (image ? photo : Data("Notes from the coast.\n".utf8)).write(to: model.store.stagingDirectory.appendingPathComponent(stagedName))
-            jobs.append(UploadJob(id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", 201 + index))!,
-                batchID: UUID(uuidString: "00000000-0000-0000-0000-000000000200")!, position: index,
-                destination: destination, pluginVersion: "0.1.8", filename: names[index], stagedFileName: stagedName,
-                objectKey: "2026/10/08/" + stagedName, state: .succeeded, progress: 1, resultURL: result, createdAt: date, updatedAt: date))
+            if entry.inUploadFeed {
+                let stagedName = "demo-\(index)" + (entry.asset != nil ? ".png" : ".txt")
+                try payload.write(to: model.store.stagingDirectory.appendingPathComponent(stagedName))
+                jobs.append(UploadJob(id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", 201 + jobPosition))!,
+                    batchID: UUID(uuidString: "00000000-0000-0000-0000-000000000200")!, position: jobPosition,
+                    destination: entry.destination, pluginVersion: entry.destination.configuredPluginVersion ?? "0.1.8",
+                    filename: filename, stagedFileName: stagedName,
+                    objectKey: "2026/12/02/" + stagedName, state: .succeeded, progress: 1, resultURL: entry.url, createdAt: date, updatedAt: date))
+                jobPosition += 1
+            }
         }
         try await model.store.saveJobs(jobs, expectedGeneration: generation)
         await model.refresh()
