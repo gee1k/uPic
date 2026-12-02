@@ -163,7 +163,6 @@
 "关闭" = "Close";
 "其中 %@ 项已存在于当前资料库，导入时会自动跳过。" = "%@ item(s) already exist in your current library and will be skipped.";
 "其他 S3 兼容服务" = "Other S3 Services";
-"其他无 URL Scheme 的截图工具（如 1Capture、PixPin、iShot、Snipaste）在截图复制后，可直接按全局“粘贴并上传”快捷键上传。" = "For screenshot tools without a URL scheme (such as 1Capture, PixPin, iShot, or Snipaste), copy your screenshot and press the global Paste and Upload shortcut.";
 "内置" = "Built-in";
 "内置 · 窗口或屏幕" = "Built-in · Window or Display";
 "内置 · 自由框选" = "Built-in · Area Selection";

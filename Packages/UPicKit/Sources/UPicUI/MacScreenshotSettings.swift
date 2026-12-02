@@ -320,7 +320,7 @@ struct MacScreenshotSettingsControl: View {
             .padding(.vertical, 12)
 
             if preferences.tool == .area {
-                Divider().padding(.leading, 16)
+                Divider().padding(.horizontal, 16)
                 HStack(spacing: 10) {
                     Text(L10n.tr("屏幕录制权限"))
                         .foregroundStyle(.primary)
@@ -339,7 +339,7 @@ struct MacScreenshotSettingsControl: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             } else if preferences.tool.installationProbeURL != nil {
-                Divider().padding(.leading, 16)
+                Divider().padding(.horizontal, 16)
                 HStack(spacing: 10) {
                     Text(L10n.tr("应用状态"))
                         .foregroundStyle(.primary)
@@ -353,7 +353,7 @@ struct MacScreenshotSettingsControl: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             } else if preferences.tool == .customURL {
-                Divider().padding(.leading, 16)
+                Divider().padding(.horizontal, 16)
                 VStack(alignment: .leading, spacing: 10) {
                     TextField(
                         "shortcuts://run-shortcut?name=...",
@@ -390,14 +390,6 @@ struct MacScreenshotSettingsControl: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-
-            Divider().padding(.leading, 16)
-            Text(L10n.tr("其他无 URL Scheme 的截图工具（如 1Capture、PixPin、iShot、Snipaste）在截图复制后，可直接按全局“粘贴并上传”快捷键上传。"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
         }
         .onAppear { refreshRuntimeState() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
