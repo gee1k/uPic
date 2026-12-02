@@ -104,23 +104,44 @@ public struct ClipboardImagePayload: Sendable, Equatable {
     }
 
     #if os(macOS)
-    /// The caller handles file URLs first. Only this method's explicit default
-    /// reads the general pasteboard; tests can supply a private named board.
-    @MainActor public static func readMac(from pasteboard: NSPasteboard = .general) async throws -> Self? {
-        try Task.checkCancellation()
+    /// Synchronous capture of the first image item (or TIFF fallback) from an
+    /// AppKit pasteboard. Safe to invoke inside `NSDraggingDestination.performDragOperation`
+    /// before AppKit invalidates the dragging pasteboard.
+    public struct MacImageSnapshot: Sendable {
+        fileprivate let representations: [Representation]
+        fileprivate let fallbackTIFF: Data?
+    }
+
+    @MainActor public static func captureMacSnapshot(from pasteboard: NSPasteboard) -> MacImageSnapshot? {
         for item in pasteboard.pasteboardItems ?? [] {
             let representations = item.types.filter { isImageType($0.rawValue) }.map {
                 Representation(declaredType: $0.rawValue, data: item.data(forType: $0))
             }
-            // Capture the first image item's bytes before suspending. Later
-            // pasteboard changes cannot replace this operation's chosen image.
-            if !representations.isEmpty { return try await select(from: representations) }
+            if !representations.isEmpty {
+                return MacImageSnapshot(representations: representations, fallbackTIFF: nil)
+            }
         }
-        // A platform image object without any encoded image representations is
-        // the only conversion fallback. Corrupt encoded data already threw.
         guard let image = NSImage(pasteboard: pasteboard) else { return nil }
-        guard let data = image.tiffRepresentation else { throw ReadError.cannotEncodeImage }
+        return MacImageSnapshot(representations: [], fallbackTIFF: image.tiffRepresentation)
+    }
+
+    public static func decode(_ snapshot: MacImageSnapshot) async throws -> Self? {
+        try Task.checkCancellation()
+        if !snapshot.representations.isEmpty {
+            return try await select(from: snapshot.representations)
+        }
+        guard let data = snapshot.fallbackTIFF else { throw ReadError.cannotEncodeImage }
         return try await validate(data)
+    }
+
+    /// The caller handles file URLs first. Only this method's explicit default
+    /// reads the general pasteboard; tests can supply a private named board.
+    @MainActor public static func readMac(from pasteboard: NSPasteboard = .general) async throws -> Self? {
+        try Task.checkCancellation()
+        // Capture the first image item's bytes before suspending. Later
+        // pasteboard changes cannot replace this operation's chosen image.
+        guard let snapshot = captureMacSnapshot(from: pasteboard) else { return nil }
+        return try await decode(snapshot)
     }
     #else
     /// Select the first item containing an image. Later items are not read as

@@ -1,6 +1,7 @@
 import UPicLocalization
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import UPicUI
 import UPicDomain
 import Observation
@@ -11,6 +12,7 @@ import Observation
     @Environment(\.scenePhase) private var scenePhase
     @State private var statusMenu: MacStatusMenuController?
     @State private var shortcuts = MacKeyboardShortcuts.shared
+    @State private var screenshotPrefs = MacScreenshotPreferences.shared
     private var libraryReady: Bool { AppEnvironment.model?.snapshotGeneration != nil }
     private var uploadReady: Bool { AppEnvironment.model?.canUploadToSelectedDestination == true }
     var body: some Scene {
@@ -53,7 +55,7 @@ import Observation
                 Button(L10n.tr("粘贴并上传")) { delegate.pasteAndUpload() }
                     .keyboardShortcut(shortcuts.swiftUIShortcut(for: .paste))
                     .disabled(!uploadReady)
-                Button(L10n.tr("截图并上传…")) { delegate.captureScreenshot() }
+                Button(screenshotPrefs.tool.menuItemTitle) { delegate.captureScreenshot() }
                     .keyboardShortcut(shortcuts.swiftUIShortcut(for: .screenshot))
                     .disabled(!uploadReady)
             }
@@ -69,6 +71,8 @@ import Observation
     private weak var appDelegate: MacAppDelegate?
     private var progressItem: NSMenuItem?
     private var progressSeparator: NSMenuItem?
+    private var dropOverlay: MacStatusItemDropOverlayView?
+    private var isDragHighlighted = false
     private var tracker = UploadStatusTracker()
     private var summary = UploadStatusSummary()
     private var feedbackTimer: Timer?
@@ -83,6 +87,22 @@ import Observation
             button.toolTip = "uPic"
             button.setAccessibilityLabel("uPic")
             button.setAccessibilityIdentifier("upic.status")
+            let overlay = MacStatusItemDropOverlayView(
+                frame: button.bounds,
+                onHighlightChanged: { [weak self] highlighted in
+                    self?.setDragHighlighted(highlighted)
+                },
+                onDropFiles: { [weak self] urls in
+                    self?.appDelegate?.uploadDroppedFiles(urls)
+                },
+                onDropImageSnapshot: { [weak self] snapshot in
+                    self?.appDelegate?.uploadDroppedImageSnapshot(snapshot)
+                }
+            )
+            overlay.autoresizingMask = [.width, .height]
+            overlay.toolTip = button.toolTip
+            button.addSubview(overlay)
+            dropOverlay = overlay
         }
         let menu = NSMenu(title: "uPic")
         menu.autoenablesItems = false
@@ -91,6 +111,17 @@ import Observation
         statusItem.menu = menu
         rebuild(menu)
         observeModel()
+    }
+
+    private func setDragHighlighted(_ highlighted: Bool) {
+        guard isDragHighlighted != highlighted else { return }
+        isDragHighlighted = highlighted
+        if let button = statusItem.button {
+            button.highlight(highlighted)
+            button.image = highlighted
+                ? (MacMenuImages.symbol("arrow.up.circle.fill") ?? MacUploadGlyph.image(size: 19))
+                : statusImage()
+        }
     }
 
     /// Observe the app's existing queue snapshots; this never starts a second
@@ -110,11 +141,14 @@ import Observation
         summary = tracker.observe(jobs: model?.snapshot.jobs ?? [], generation: model?.snapshotGeneration)
         let idle = summary.phase == .idle
         if let button = statusItem.button {
-            button.image = statusImage()
+            button.image = isDragHighlighted
+                ? (MacMenuImages.symbol("arrow.up.circle.fill") ?? MacUploadGlyph.image(size: 19))
+                : statusImage()
             button.title = summary.isActive ? (summary.percentage.map { "\($0)%" } ?? "") : ""
             button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
             button.imagePosition = button.title.isEmpty ? .imageOnly : .imageLeading
             button.toolTip = summary.title
+            dropOverlay?.toolTip = summary.title
             button.setAccessibilityLabel("uPic")
             button.setAccessibilityValue(summary.title)
             statusItem.length = button.title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
@@ -201,7 +235,9 @@ import Observation
         MacKeyboardShortcuts.shared.apply(to: paste, for: .paste)
         paste.isEnabled = uploadReady
         menu.addItem(paste)
-        let screenshot = item(L10n.tr("截图并上传…"), symbol: "camera.viewfinder") { [weak self] in self?.appDelegate?.captureScreenshot() }
+        let screenshot = item(MacScreenshotPreferences.shared.tool.menuItemTitle, symbol: "camera.viewfinder") { [weak self] in
+            self?.appDelegate?.captureScreenshot()
+        }
         MacKeyboardShortcuts.shared.apply(to: screenshot, for: .screenshot)
         screenshot.isEnabled = uploadReady
         menu.addItem(screenshot)
@@ -336,6 +372,102 @@ private struct MacMainContent: View {
             }
         }.frame(minWidth: 760, minHeight: 480)
             .background(MainWindowReference { delegate.registerMainWindow($0) })
+    }
+}
+
+/// Transparent drag-and-drop receiver layered over `NSStatusBarButton` so
+/// dropping files or images onto the menu bar cloud icon uploads immediately
+/// without replacing the system window delegate or interrupting menu clicks.
+@MainActor private final class MacStatusItemDropOverlayView: NSView {
+    private let onHighlightChanged: @MainActor (Bool) -> Void
+    private let onDropFiles: @MainActor ([URL]) -> Void
+    private let onDropImageSnapshot: @MainActor (ClipboardImagePayload.MacImageSnapshot) -> Void
+
+    private static let supportedDraggedTypes: [NSPasteboard.PasteboardType] = [
+        .fileURL,
+        .png,
+        .tiff,
+        NSPasteboard.PasteboardType(UTType.jpeg.identifier),
+        NSPasteboard.PasteboardType(UTType.gif.identifier),
+        NSPasteboard.PasteboardType(UTType.heic.identifier),
+        NSPasteboard.PasteboardType(UTType.webP.identifier),
+        NSPasteboard.PasteboardType(UTType.image.identifier),
+    ]
+
+    init(frame: NSRect,
+         onHighlightChanged: @escaping @MainActor (Bool) -> Void,
+         onDropFiles: @escaping @MainActor ([URL]) -> Void,
+         onDropImageSnapshot: @escaping @MainActor (ClipboardImagePayload.MacImageSnapshot) -> Void) {
+        self.onHighlightChanged = onHighlightChanged
+        self.onDropFiles = onDropFiles
+        self.onDropImageSnapshot = onDropImageSnapshot
+        super.init(frame: frame)
+        registerForDraggedTypes(Self.supportedDraggedTypes)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Status item drop overlay is created in code.") }
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
+    override func mouseDragged(with event: NSEvent) { superview?.mouseDragged(with: event) }
+    override func mouseUp(with event: NSEvent) { superview?.mouseUp(with: event) }
+    override func rightMouseDown(with event: NSEvent) { superview?.rightMouseDown(with: event) }
+    override func rightMouseUp(with event: NSEvent) { superview?.rightMouseUp(with: event) }
+    override func otherMouseDown(with event: NSEvent) { superview?.otherMouseDown(with: event) }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard canAccept(sender.draggingPasteboard) else { return [] }
+        onHighlightChanged(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        canAccept(sender.draggingPasteboard) ? .copy : []
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        onHighlightChanged(false)
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        onHighlightChanged(false)
+    }
+
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        canAccept(sender.draggingPasteboard)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        onHighlightChanged(false)
+        let pasteboard = sender.draggingPasteboard
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] {
+            let files = urls.filter(\.isFileURL)
+            if !files.isEmpty {
+                onDropFiles(files)
+                return true
+            }
+        }
+        if let snapshot = ClipboardImagePayload.captureMacSnapshot(from: pasteboard) {
+            onDropImageSnapshot(snapshot)
+            return true
+        }
+        return false
+    }
+
+    private func canAccept(_ pasteboard: NSPasteboard) -> Bool {
+        if pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) {
+            return true
+        }
+        for item in pasteboard.pasteboardItems ?? [] {
+            if item.types.contains(where: { UTType($0.rawValue)?.conforms(to: .image) == true }) {
+                return true
+            }
+        }
+        return NSImage.canInit(with: pasteboard)
     }
 }
 

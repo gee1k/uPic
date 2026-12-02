@@ -8,11 +8,13 @@ import OSLog
 import UPicUI
 
 @MainActor final class MacAppDelegate: NSObject, NSApplicationDelegate, SCContentSharingPickerObserver {
-    private enum ScreenshotState { case idle, authorizing, selecting, capturing }
+    private enum ScreenshotState { case idle, authorizing, selecting, capturing, awaitingExternal }
     private var screenshotState = ScreenshotState.idle
     private var screenshotSelection: UploadSelection?
     private var screenshotRequestID: UUID?
     private var screenshotPreparationTask: Task<Void, Never>?
+    private var areaSelectionSession: MacAreaSelectionSession?
+    private var externalScreenshotWatchTask: Task<Void, Never>?
     private let finderAuthorization = FinderAuthorizationPresenter()
     private var finderRequestTask: Task<Void, Never>?
     private var pendingFinderRequests: [FinderUploadRequest] = []
@@ -121,17 +123,27 @@ import UPicUI
         stopObservingMainWindow()
         MacKeyboardShortcuts.shared.stop()
         screenshotPreparationTask?.cancel()
+        externalScreenshotWatchTask?.cancel()
+        areaSelectionSession?.cancel()
         finderRequestTask?.cancel()
         SCContentSharingPicker.shared.remove(self)
         SCContentSharingPicker.shared.isActive = false
     }
     func application(_ application: NSApplication, open urls: [URL]) {
-        if urls.contains(where: { FinderUploadRequest.isRequest($0) || ShareNotificationInbox.receiptID(from: $0) != nil }) {
+        if urls.contains(where: {
+            FinderUploadRequest.isRequest($0)
+                || ShareNotificationInbox.receiptID(from: $0) != nil
+                || MacScreenshotCallback.parse($0) != nil
+        }) {
             receivedBackgroundUpload = true
         }
         MacUploadNotifications.shared.receive(urls)
-        for url in urls where FinderUploadRequest.isRequest(url) {
-            receiveFinderRequest(url)
+        for url in urls {
+            if FinderUploadRequest.isRequest(url) {
+                receiveFinderRequest(url)
+            } else if let callback = MacScreenshotCallback.parse(url) {
+                handleScreenshotCallback(callback)
+            }
         }
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
@@ -266,10 +278,42 @@ import UPicUI
             revealPendingInteraction()
         }
     }
+    func uploadDroppedFiles(_ urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
+        guard let model = AppEnvironment.model else { showMainWindow(); return }
+        guard model.snapshotGeneration == nil || readyUploadSelection(in: model) != nil else { return }
+        guard let request = model.requestExternalUpload(files) else { revealPendingInteraction(); return }
+        Task {
+            _ = await request.value
+            revealPendingInteraction()
+        }
+    }
+
+    func uploadDroppedImageSnapshot(_ snapshot: ClipboardImagePayload.MacImageSnapshot) {
+        guard let model = AppEnvironment.model else { showMainWindow(); return }
+        guard let selection = readyUploadSelection(in: model) else { return }
+        Task {
+            do {
+                guard let payload = try await ClipboardImagePayload.decode(snapshot) else { return }
+                await uploadImagePayload(payload, isScreenshot: false, using: selection, model: model)
+            } catch {
+                model.error = error.localizedDescription
+            }
+            revealPendingInteraction()
+        }
+    }
+
     func captureScreenshot() {
+        // Re-triggering while waiting for a third-party app resets the stale watcher cleanly.
+        if screenshotState == .awaitingExternal, let request = screenshotRequestID {
+            endScreenshotCapture(request: request)
+        }
         guard screenshotState == .idle else { return }
         guard let model = AppEnvironment.model else { showMainWindow(); return }
         guard let selection = readyUploadSelection(in: model) else { return }
+        let tool = MacScreenshotPreferences.shared.tool
+        let customTemplate = MacScreenshotPreferences.shared.customURLTemplate
         let request = UUID()
         screenshotRequestID = request
         screenshotSelection = selection
@@ -284,22 +328,222 @@ import UPicUI
                 revealPendingInteraction()
                 return
             }
-            // No screen content is requested until access and the captured
-            // target have passed the same preflight as the file/photo pickers.
-            screenshotState = .selecting
-            var configuration = SCContentSharingPickerConfiguration()
-            configuration.allowedPickerModes = [.singleWindow, .singleDisplay]
-            SCContentSharingPicker.shared.defaultConfiguration = configuration
-            SCContentSharingPicker.shared.isActive = true
-            SCContentSharingPicker.shared.present()
+            // No screen content or external app is invoked until access and the
+            // captured target pass the same preflight as file/photo pickers.
+            switch tool {
+            case .area:
+                startAreaScreenshot(request: request, selection: selection, model: model)
+            case .systemPicker:
+                screenshotState = .selecting
+                var configuration = SCContentSharingPickerConfiguration()
+                configuration.allowedPickerModes = [.singleWindow, .singleDisplay]
+                SCContentSharingPicker.shared.defaultConfiguration = configuration
+                SCContentSharingPicker.shared.isActive = true
+                SCContentSharingPicker.shared.present()
+            case .cleanShotX, .shottr, .longshot, .screenFloat, .customURL:
+                startExternalScreenshot(tool: tool, customTemplate: customTemplate,
+                                        request: request, selection: selection, model: model)
+            }
         }
     }
+
+    private func startAreaScreenshot(request: UUID, selection: UploadSelection, model: AppModel) {
+        guard MacScreenshotPreferences.hasScreenRecordingPermission() else {
+            _ = MacScreenshotPreferences.requestScreenRecordingPermission()
+            model.error = L10n.tr("自由框选截图需要“屏幕录制”权限。请在系统设置 → 隐私与安全性 → 录屏与系统录音中允许 uPic，或在设置中切换为“内置 · 窗口或屏幕”。")
+            endScreenshotCapture(request: request)
+            revealPendingInteraction()
+            return
+        }
+        screenshotState = .selecting
+        let session = MacAreaSelectionSession()
+        areaSelectionSession = session
+        session.begin { [weak self] selectedGlobalRect in
+            guard let self, self.screenshotRequestID == request else { return }
+            self.areaSelectionSession = nil
+            guard let selectedGlobalRect else {
+                self.endScreenshotCapture(request: request)
+                return
+            }
+            self.screenshotState = .capturing
+            Task { @MainActor [weak self] in
+                guard let self, self.screenshotRequestID == request else { return }
+                defer { self.endScreenshotCapture(request: request) }
+                do {
+                    // Let WindowServer finish removing the overlay before capturing pixels.
+                    try await Task.sleep(for: .milliseconds(70))
+                    let primaryHeight = NSScreen.screens.first?.frame.height
+                        ?? CGDisplayBounds(CGMainDisplayID()).height
+                    guard let cgRect = MacScreenshotGeometry.cgRect(
+                        fromAppKitRect: selectedGlobalRect,
+                        primaryScreenHeight: primaryHeight
+                    ) else { throw MacInteractionError.invalidCapture }
+                    let config = SCScreenshotConfiguration()
+                    config.showsCursor = false
+                    config.dynamicRange = .sdr
+                    let output = try await SCScreenshotManager.captureScreenshot(rect: cgRect, configuration: config)
+                    guard let image = output.sdrImage else { throw MacInteractionError.invalidCapture }
+                    try await self.uploadCapturedImage(image, using: selection, model: model)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    model.error = error.localizedDescription
+                }
+                self.revealPendingInteraction()
+            }
+        }
+    }
+
+    private func startExternalScreenshot(tool: MacScreenshotTool, customTemplate: String,
+                                         request: UUID, selection: UploadSelection, model: AppModel) {
+        guard let launchURL = tool.launchURL(customTemplate: customTemplate) else {
+            model.error = L10n.tr("请先在设置中填写有效的第三方截图 URL Scheme。")
+            endScreenshotCapture(request: request)
+            revealPendingInteraction()
+            return
+        }
+        guard NSWorkspace.shared.urlForApplication(toOpen: launchURL) != nil else {
+            model.error = L10n.tr("未检测到 \(tool.title)，请先安装并在该软件中启用 URL Scheme，或切换为其他截图方式。")
+            endScreenshotCapture(request: request)
+            revealPendingInteraction()
+            return
+        }
+        let initialChangeCount = NSPasteboard.general.changeCount
+        screenshotState = .awaitingExternal
+        guard NSWorkspace.shared.open(launchURL) else {
+            model.error = L10n.tr("无法启动 \(tool.title)，请检查其安装状态后重试。")
+            endScreenshotCapture(request: request)
+            revealPendingInteraction()
+            return
+        }
+        // Watch for a newly copied screenshot image for up to 60 seconds so tools
+        // that copy to the clipboard without an x-callback-url (CleanShot X,
+        // Shottr, ScreenFloat 2, Shortcuts) upload automatically as soon as done.
+        externalScreenshotWatchTask = Task { @MainActor [weak self] in
+            var lastChangeCount = initialChangeCount
+            let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+            while !Task.isCancelled && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, self.screenshotRequestID == request,
+                      self.screenshotState == .awaitingExternal else { return }
+                guard selection.generation == model.snapshotGeneration else {
+                    self.endScreenshotCapture(request: request)
+                    return
+                }
+                let currentChangeCount = NSPasteboard.general.changeCount
+                guard currentChangeCount != lastChangeCount else { continue }
+                lastChangeCount = currentChangeCount
+                if let payload = try? await ClipboardImagePayload.readMac(from: .general) {
+                    guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
+                    self.screenshotState = .capturing
+                    defer { self.endScreenshotCapture(request: request) }
+                    await self.uploadImagePayload(payload, isScreenshot: true, using: selection, model: model)
+                    self.revealPendingInteraction()
+                    return
+                }
+                let copiedImageFiles = Self.copiedImageFileURLs(from: .general)
+                if !copiedImageFiles.isEmpty {
+                    guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
+                    self.screenshotState = .capturing
+                    defer { self.endScreenshotCapture(request: request) }
+                    await model.upload(copiedImageFiles, to: selection.destination, expectedGeneration: selection.generation)
+                    self.revealPendingInteraction()
+                    return
+                }
+            }
+            if let self, self.screenshotRequestID == request, self.screenshotState == .awaitingExternal {
+                self.endScreenshotCapture(request: request)
+            }
+        }
+    }
+
+    private static func copiedImageFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        guard let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] else { return [] }
+        return urls.filter { url in
+            guard url.isFileURL,
+                  let type = UTType(filenameExtension: url.pathExtension) else { return false }
+            return type.conforms(to: .image)
+        }
+    }
+
+    private func handleScreenshotCallback(_ callback: MacScreenshotCallback) {
+        let pendingRequest = screenshotRequestID
+        let pendingSelection = screenshotSelection
+        switch callback {
+        case .acceptSnip:
+            if let pendingRequest { endScreenshotCapture(request: pendingRequest) }
+            guard let model = AppEnvironment.model else { showMainWindow(); return }
+            Task { @MainActor in
+                await model.prepareAutomaticSync()
+                let selection: UploadSelection?
+                if let pendingSelection, pendingSelection.generation == model.snapshotGeneration {
+                    selection = pendingSelection
+                } else {
+                    selection = readyUploadSelection(in: model)
+                }
+                guard let selection else { return }
+                do {
+                    if let payload = try await ClipboardImagePayload.readMac(from: .general) {
+                        await uploadImagePayload(payload, isScreenshot: true, using: selection, model: model)
+                    } else {
+                        let imageFiles = Self.copiedImageFileURLs(from: .general)
+                        if !imageFiles.isEmpty {
+                            await model.upload(imageFiles, to: selection.destination, expectedGeneration: selection.generation)
+                        } else {
+                            model.error = L10n.tr("剪贴板中没有可上传的截图。")
+                        }
+                    }
+                } catch {
+                    model.error = error.localizedDescription
+                }
+                revealPendingInteraction()
+            }
+        case .snipError(_, let message):
+            if let pendingRequest { endScreenshotCapture(request: pendingRequest) }
+            let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !trimmed.isEmpty, trimmed.lowercased() != "cancel", trimmed.lowercased() != "cancelled" {
+                AppEnvironment.model?.error = trimmed
+                revealPendingInteraction()
+            }
+        }
+    }
+
+    private func uploadCapturedImage(_ image: CGImage, using selection: UploadSelection, model: AppModel) async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(L10n.tr("截图-\(UUID().uuidString).png"))
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw MacInteractionError.imageWriteFailed
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw MacInteractionError.imageWriteFailed }
+        await model.upload([file], to: selection.destination, expectedGeneration: selection.generation)
+    }
+
+    private func uploadImagePayload(_ payload: ClipboardImagePayload, isScreenshot: Bool,
+                                    using selection: UploadSelection, model: AppModel) async {
+        let filename = isScreenshot
+            ? L10n.tr("截图-\(UUID().uuidString).\(payload.fileExtension)")
+            : L10n.tr("图片-\(UUID().uuidString).\(payload.fileExtension)")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try payload.data.write(to: file, options: .atomic)
+            await model.upload([file], to: selection.destination, expectedGeneration: selection.generation)
+        } catch {
+            model.error = error.localizedDescription
+        }
+    }
+
     private func observeScreenshotPreparationAccount(_ model: AppModel, request: UUID) {
         withObservationTracking {
             _ = model.snapshotGeneration
         } onChange: { [weak self, weak model] in
             Task { @MainActor in
-                guard let self, let model, self.screenshotRequestID == request, self.screenshotState == .authorizing else { return }
+                guard let self, let model, self.screenshotRequestID == request,
+                      self.screenshotState == .authorizing || self.screenshotState == .awaitingExternal else { return }
                 guard self.screenshotSelection?.generation == model.snapshotGeneration else {
                     self.endScreenshotCapture(request: request)
                     return
@@ -315,6 +559,10 @@ import UPicUI
         let hadPicker = screenshotState == .selecting || screenshotState == .capturing
         screenshotRequestID = nil
         screenshotPreparationTask?.cancel(); screenshotPreparationTask = nil
+        externalScreenshotWatchTask?.cancel(); externalScreenshotWatchTask = nil
+        let session = areaSelectionSession
+        areaSelectionSession = nil
+        session?.cancel()
         screenshotState = .idle
         screenshotSelection = nil
         if hadPicker { SCContentSharingPicker.shared.isActive = false }
@@ -350,12 +598,9 @@ import UPicUI
                 configuration.height = Int(height)
                 configuration.showsCursor = false
                 let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent(L10n.tr("截图-\(UUID().uuidString).png"))
-                defer { try? FileManager.default.removeItem(at: file) }
-                guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw MacInteractionError.imageWriteFailed }
-                CGImageDestinationAddImage(destination, image, nil)
-                guard CGImageDestinationFinalize(destination) else { throw MacInteractionError.imageWriteFailed }
-                await AppEnvironment.model?.upload([file], to: selection.destination, expectedGeneration: selection.generation)
+                if let model = AppEnvironment.model {
+                    try await self.uploadCapturedImage(image, using: selection, model: model)
+                }
             } catch { AppEnvironment.model?.error = error.localizedDescription }
             self.revealPendingInteraction()
         }

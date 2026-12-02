@@ -449,6 +449,10 @@ struct MacPreferencesView: View {
                         .padding(.bottom, 12)
                 }
             }
+            settingsGroup(L10n.tr("截图"), symbol: "camera.viewfinder", color: .blue,
+                          help: MacScreenshotPreferences.shared.tool.setupHint) {
+                MacScreenshotSettingsControl()
+            }
             settingsGroup(L10n.tr("快捷键"), symbol: "command", color: .indigo,
                           help: L10n.tr("uPic 运行时可在其他 App 中使用。")) {
                 settingsRow(L10n.tr("粘贴并上传")) { MacShortcutRecorder(action: .paste) }
