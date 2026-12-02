@@ -50,4 +50,4 @@ macOS 的文件与回执打开事件统一由 AppKit `MacAppDelegate.application
 
 `MacSystemIngressUITests.testSystemMultiFileOpenPreservesOneOrderedBatchForSelectedTarget` 使用原生 `NSWorkspace.open` 的 URL 数组检查两项同批、position 0/1、当前非默认目标、源字节与暂存字节一致，以及无重复入队。编译与单测结果不能替代真实签名 App 下的 Finder 右键联调验收。
 
-`Scripts/Validation/read_finder_fixture.py` 对指定本任务 UUID fixture 使用 SQLite `mode=ro` / `query_only`，报告 jobs、目标 ID、错误、记录数量与 staging 文件大小/哈希；不调用有恢复/预算清理副作用的 `LibraryStore.snapshot`。编译、注册、菜单出现、文件授权暂存、最终上传是独立验证状态；本机结果另记在 `docs/validation/finder-extension.md`。
+`Scripts/Validation/read_finder_fixture.py` 对指定本任务 UUID fixture 使用 SQLite `mode=ro` / `query_only`，报告 jobs、目标 ID、错误、记录数量与 staging 文件大小/哈希；不调用有恢复/预算清理副作用的 `LibraryStore.snapshot`。编译、注册、菜单出现、文件授权暂存、最终上传为独立验收环节；整体进度见 [工程与发行状态](../STATUS.md)。

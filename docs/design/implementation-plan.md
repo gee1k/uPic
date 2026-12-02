@@ -1,6 +1,6 @@
 # uPic 技术验证与实施计划
 
-产品基准为[首版产品规格](product-spec.md)。本文件保留最初的实施顺序与验收要求；当前实现和证据以[验证状态](../validation/implementation-status.md)为准。已有两端 App、六插件及系统入口实现，不能将本地通过的项目自动标为真机验收完成。
+产品基准为[首版产品规格](product-spec.md)。本文件保留最初的实施顺序与验收要求；当前实现与发行状态以[工程与发行状态](../STATUS.md)为准。已有两端 App、六插件及系统入口实现，不能将本地通过的项目自动标为真机验收完成。
 
 当前持久化定型为 SwiftData + CloudKit 自动镜像，完整配置含密钥统一存储，任务仅本机。下文保留初始阶段计划；存储候选与独立 Keychain 方案已被 [ADR 0005](../adr/0005-native-persistence-and-automatic-sync.md) 取代。传输使用 QuickJS 与原生 URLSession，见[传输 ADR](../adr/0003-native-transfer-lifecycle.md)。
 

@@ -1,5 +1,5 @@
 // Standalone, offline SwiftData concurrency regression. This is not a production
-// persistence adapter. See docs/validation/native-persistence.md for commands.
+// persistence adapter. See docs/development.md for local verification commands.
 // All loaded stores disable CloudKit, and only synthetic credentials are used.
 import Foundation
 import SwiftData

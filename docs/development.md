@@ -1,6 +1,6 @@
 # 开发指南
 
-本文工程命令更新至 2026-10-07。功能验收状态见 [implementation-status.md](validation/implementation-status.md)，产品约定见 [产品规格](design/product-spec.md)。
+本文工程命令更新至 2026-12-02。当前实现与验证状态见 [工程与发行状态](STATUS.md)，产品约定见 [产品规格](design/product-spec.md)。
 
 ## 工具与工程生成
 
@@ -89,7 +89,7 @@ App 与分享扩展在同一个 App Group 中访问数据。每次操作使用�
 
 ## StoreKit 本地交易测试
 
-`uPic-iOS-StoreKit` / `uPic-macOS-StoreKit` 是独立 hosted test schemes；试用 UI 使用 `uPic-iOS-TrialUITests`。这些专用 schemes 的 Run action 选用本地 fixture，普通两端主 App Run schemes 不绑定测试商品或测试价格。最终两端各15项测试已通过，覆盖生产 `Entitlements` 的7天免费非消耗型试用、永久购买、恢复、退款、pending、共享 reader 和多订阅者生命周期。必须先通过严格 fixture 校验，失败即停止，不回退到真实购买；早期激活失败、重跑命令及边界见 [StoreKit 测试说明](../Tests/StoreKit/README.md)。真实商店及发行包验收见 [Apple 商业化记录](validation/apple-trial-purchases.md)。Swift Package 的版本/试用/永久权益逻辑测试不依赖 StoreKitTest 服务。
+`uPic-iOS-StoreKit` / `uPic-macOS-StoreKit` 是独立 hosted test schemes；试用 UI 使用 `uPic-iOS-TrialUITests`。这些专用 schemes 的 Run action 选用本地 fixture，普通两端主 App Run schemes 不绑定测试商品或测试价格。两端各 15 项测试覆盖生产 `Entitlements` 的 7 天免费非消耗型试用、永久购买、恢复、退款、pending、共享 reader 和多订阅者生命周期。必须先通过严格 fixture 校验，失败即停止，不回退到真实购买；详情与重跑命令见 [StoreKit 测试说明](../Tests/StoreKit/README.md)，整体进度见 [工程与发行状态](STATUS.md)。Swift Package 的版本/试用/永久权益逻辑测试不依赖 StoreKitTest 服务。
 
 ## 上传生命周期
 
@@ -130,7 +130,7 @@ npm --prefix PluginSDK run package
 
 权限声明共用 `iCloud.com.svend.uPic.ios` CloudKit 容器、`group.svend.uPic` App Group 和 `$(AppIdentifierPrefix)com.svend.uPic.shared` Keychain 组。需在 Apple Developer 账号内为 App 与扩展注册并授权能力，再生成匹配证书和 provisioning profile。Mac 与 iOS 使用不同 Bundle ID 可以共用容器，实际授权须以门户及设备运行结果为准。
 
-Mac 自动签名及 SwiftData 的 Mac→两台 iPhone 双向配置、秘密、历史与缩略图交付已实测，测试也使用收到的 R2 凭据完成了上传。当前证据和发行边界见 [原生同步验证](validation/native-persistence.md)。
+Mac 自动签名及 SwiftData 的 Mac 与 iPhone 双向配置、凭据、历史与缩略图交付已实测验证。当前状态见 [工程与发行状态](STATUS.md)。
 
 ## CI
 
@@ -140,7 +140,7 @@ Mac 自动签名及 SwiftData 的 Mac→两台 iPhone 双向配置、秘密、�
 
 ## 真实 iCloud 自动同步验证
 
-使用 `uPic-macOS-CloudVerification` 和 `uPic-iOS-CloudVerification` 的明确用例，顺序与结果见 [原生持久化验证](validation/native-persistence.md)。这些测试仅在 `UPIC_LIVE_ICLOUD_TEST=1` 时运行，会使用当前登录的开发环境。每轮通过 `UPIC_LIVE_PROBE_ID` 指定一个新的共享 UUID，创建合成验证目标与历史，再用正常业务删除操作清理。R2 验收用例会上传一张极小 PNG 并保留成功历史；不购买商品、不输出真实密钥。必须按验收文档的阶段顺序选择单个方法执行。
+使用 `uPic-macOS-CloudVerification` 和 `uPic-iOS-CloudVerification` 的明确用例（详见 [工程与发行状态](STATUS.md)）。这些测试仅在 `UPIC_LIVE_ICLOUD_TEST=1` 时运行，会使用当前登录的开发环境。每轮通过 `UPIC_LIVE_PROBE_ID` 指定一个新的共享 UUID，创建合成验证目标与历史，再用正常业务删除操作清理。R2 验收用例会上传一张极小 PNG 并保留成功历史；不购买商品、不输出真实密钥。必须按阶段顺序选择单个方法执行。
 
 先在 Mac 运行迁移和自动导出用例，再在两台 iPhone 运行全新临时资料库接收用例。接收库没有旧 SQLite，也不读取 Keychain，完整配置只能从框架镜像到达。保存、改名、重启和删除测试分别验收；观察一次导出不等同于另一设备已收到。Debug 开关会关闭宿主自动恢复上传任务和 StoreKit 查询，Release 忽略。
 
