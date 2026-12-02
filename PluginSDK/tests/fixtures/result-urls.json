@@ -1,0 +1,96 @@
+[
+  {
+    "name": "default HTTPS port",
+    "url": "https://example.invalid/file.png",
+    "valid": true
+  },
+  {
+    "name": "minimum port",
+    "url": "https://example.invalid:1/file.png",
+    "valid": true
+  },
+  {
+    "name": "explicit standard port",
+    "url": "https://example.invalid:443/file.png",
+    "valid": true
+  },
+  {
+    "name": "maximum port",
+    "url": "https://example.invalid:65535/file.png",
+    "valid": true
+  },
+  {
+    "name": "zero port",
+    "url": "https://example.invalid:0/file.png",
+    "valid": false
+  },
+  {
+    "name": "overflow port",
+    "url": "https://example.invalid:65536/file.png",
+    "valid": false
+  },
+  {
+    "name": "large decimal port",
+    "url": "https://example.invalid:999999999999999999999/file.png",
+    "valid": false
+  },
+  {
+    "name": "signed query unchanged",
+    "url": "https://example.invalid/a%20b.png?tag=one&tag=two&sig=Ab%2Fz%3D+%252F#preview",
+    "valid": true
+  },
+  {
+    "name": "ASCII at 8192 bytes",
+    "prefix": "https://example.invalid/",
+    "unit": "a",
+    "count": 8168,
+    "valid": true
+  },
+  {
+    "name": "ASCII above 8192 bytes",
+    "prefix": "https://example.invalid/",
+    "unit": "a",
+    "count": 8169,
+    "valid": false
+  },
+  {
+    "name": "Unicode at 8192 bytes",
+    "prefix": "https://example.invalid/",
+    "unit": "照",
+    "count": 2722,
+    "valid": true,
+    "suffix": "aa"
+  },
+  {
+    "name": "Unicode above 8192 bytes",
+    "prefix": "https://example.invalid/",
+    "unit": "照",
+    "count": 2723,
+    "valid": false
+  },
+  {
+    "name": "supplementary Unicode at 8192 bytes",
+    "prefix": "https://example.invalid/",
+    "unit": "😀",
+    "count": 2042,
+    "valid": true
+  },
+  {
+    "name": "supplementary Unicode above 8192 bytes",
+    "prefix": "https://example.invalid/",
+    "unit": "😀",
+    "count": 2042,
+    "suffix": "a",
+    "valid": false
+  },
+  {
+    "name": "credentials forbidden",
+    "url": "https://user:password@example.invalid/file.png",
+    "valid": false
+  },
+  {
+    "name": "literal backslash forbidden",
+    "url": "https://example.invalid\\other/file.png",
+    "valid": false
+  }
+]

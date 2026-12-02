@@ -1,0 +1,150 @@
+name: Validate uPic
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugins:
+    name: Plugin protocols and packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install pinned SDK build tools
+        run: npm --prefix PluginSDK ci
+      - name: Check generated scripts and protocol tests
+        run: npm --prefix PluginSDK run check
+      - name: Verify independent Python signing vectors
+        run: python3 PluginSDK/tests/reference-vectors.py
+      - name: Test build-isolation log validation
+        run: python3 -B -m unittest discover -s Scripts/Validation/tests -p 'test_*.py'
+      - name: Check Chinese and English localization contracts
+        run: python3 Scripts/check-localization.py
+      - name: Package all six plugins
+        run: npm --prefix PluginSDK run package
+      - name: Verify ZIP layout, CRC and catalog hashes
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, zipfile
+          directory = pathlib.Path('OfficialPlugins/dist')
+          catalog = json.loads((directory / 'catalog.json').read_text())
+          assert len(catalog['plugins']) == 6
+          for plugin in catalog['plugins']:
+              archive = directory / plugin['file']
+              assert hashlib.sha256(archive.read_bytes()).hexdigest() == plugin['sha256']
+              with zipfile.ZipFile(archive) as package:
+                  assert package.testzip() is None
+                  manifest = json.loads(package.read('manifest.json'))
+                  locales = manifest.get('localizations') or {}
+                  expected = {'manifest.json', 'plugin.js', *locales.values()}
+                  assert set(package.namelist()) == expected
+                  assert package.namelist() == sorted(expected)
+                  if locales:
+                      assert manifest['sdkVersion'] == 2
+                      assert 'metadata.localization' in manifest['requiredCapabilities']
+                      assert manifest.get('defaultLocale')
+                  for path in locales.values():
+                      content = package.read(path)
+                      assert len(content) <= 256 * 1024
+                      assert isinstance(json.loads(content), dict)
+                  assert manifest['id'] == plugin['id']
+                  assert manifest['version'] == plugin['version']
+          print('Verified six installable ZIPs and SHA-256 catalog')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-validation-packages
+          path: OfficialPlugins/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  apple:
+    name: Swift tests and unsigned Apple builds
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require Xcode 26+, Swift 6.2+ and SDKs 26+
+        run: |
+          test -d "$DEVELOPER_DIR"
+          python3 - <<'PY'
+          import re, subprocess
+          def output(*command):
+              result = subprocess.check_output(command, text=True).strip()
+              print(result)
+              return result
+          xcode = output('xcodebuild', '-version')
+          assert int(re.search(r'Xcode (\d+)', xcode).group(1)) >= 26
+          compiler = output('xcrun', 'swift', '--version')
+          version = re.search(r'Swift version (\d+)\.(\d+)', compiler)
+          assert version and tuple(map(int, version.groups())) >= (6, 2)
+          for sdk in ('macosx', 'iphoneos', 'iphonesimulator'):
+              version = output('xcrun', '--sdk', sdk, '--show-sdk-version')
+              assert int(version.split('.')[0]) >= 26, f'{sdk} SDK must be 26+'
+          PY
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare plugin packages for native runtime tests
+        run: |
+          npm --prefix PluginSDK ci
+          npm --prefix PluginSDK run check
+          npm --prefix PluginSDK run package
+      - name: Generate native icons and Xcode project
+        run: |
+          swift Scripts/generate-icons.swift
+          ./Scripts/generate-project.sh
+          mkdir -p artifacts/logs
+      - name: Run all Swift Package tests
+        run: |
+          set -o pipefail
+          swift test --package-path Packages/UPicKit 2>&1 | tee artifacts/logs/swift-tests.log
+      - name: Build macOS App and share extension without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project uPic.xcodeproj -scheme uPic-macOS \
+            -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath build/macOS \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            build 2>&1 | tee artifacts/logs/macos-build.log
+          python3 Scripts/Validation/check_test_build_isolation.py artifacts/logs/macos-build.log
+      - name: Build iOS App and share extension for Simulator without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project uPic.xcodeproj -scheme uPic-iOS \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/iOS \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            build 2>&1 | tee artifacts/logs/ios-build.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apple-validation-logs
+          path: artifacts/logs/
+          if-no-files-found: warn
+          retention-days: 14

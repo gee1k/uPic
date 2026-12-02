@@ -1,0 +1,17 @@
+{
+  "id": "example.ecdsa-metadata",
+  "name": "P-256 元数据签名示例",
+  "version": "0.1.0",
+  "sdkVersion": 2,
+  "requiredCapabilities": ["crypto.ecdsa.p256.sha256", "config.multiline"],
+  "publisher": "Your Name",
+  "description": "合成 P-256/SHA-256 请求与响应签名示例，不对应真实服务。",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": ["endpoint"],
+  "fields": [
+    { "id": "endpoint", "label": "上传地址", "type": "text", "required": true },
+    { "id": "privateKey", "label": "签名私钥 PEM", "type": "secret", "required": true, "credentialRole": "secret", "multiline": true, "help": "粘贴一个未加密 P-256 SEC1 或 PKCS#8 私钥，保留完整 BEGIN/END 行及换行。" },
+    { "id": "responseKey", "label": "响应验签公钥 PEM", "type": "text", "required": true, "multiline": true, "help": "粘贴服务端提供的 P-256 SPKI PUBLIC KEY。应通过可信渠道取得，不能从待验签响应中采用公钥。" }
+  ]
+}

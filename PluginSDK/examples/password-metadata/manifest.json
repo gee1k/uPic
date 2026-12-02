@@ -1,0 +1,18 @@
+{
+  "id": "example.password-metadata",
+  "name": "密码派生元数据示例",
+  "version": "0.1.0",
+  "sdkVersion": 2,
+  "requiredCapabilities": ["crypto.pbkdf2.sha256", "crypto.hkdf.sha256", "crypto.bytes", "crypto.aes.gcm", "config.multiline"],
+  "publisher": "Your Name",
+  "description": "合成示例：密码派生请求认证密钥和响应解密密钥，不对应真实服务。",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": ["endpoint"],
+  "fields": [
+    { "id": "endpoint", "label": "上传地址", "type": "text", "required": true },
+    { "id": "password", "label": "协议密码", "type": "secret", "required": true, "credentialRole": "secret", "multiline": true, "help": "按目标协议填写；此示例保留原始空白和换行，不做 Unicode 归一化。不要使用真实账户密码测试。" },
+    { "id": "salt", "label": "协议 Salt（hex）", "type": "text", "required": true, "help": "由真实协议规定的 salt；必须和服务端约定一致。" },
+    { "id": "iterations", "label": "协议迭代次数", "type": "text", "required": true, "help": "此 32 字节派生示例要求 1–1000000 的明确整数；不自动降低或选择迭代次数。" }
+  ]
+}

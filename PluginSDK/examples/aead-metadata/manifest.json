@@ -1,0 +1,16 @@
+{
+  "id": "example.aead-metadata",
+  "name": "AEAD Metadata Example",
+  "version": "0.1.0",
+  "sdkVersion": 2,
+  "requiredCapabilities": ["crypto.aes.gcm"],
+  "publisher": "uPic SDK Example",
+  "description": "Synthetic file upload whose response contains authenticated UTF-8 JSON metadata. No real service is configured.",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": ["endpoint"],
+  "fields": [
+    { "id": "endpoint", "label": "Upload endpoint", "type": "text", "required": true },
+    { "id": "metadataKey", "label": "Metadata AES key (hex)", "type": "secret", "required": true, "credentialRole": "secret" }
+  ]
+}

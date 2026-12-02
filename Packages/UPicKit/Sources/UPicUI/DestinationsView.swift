@@ -1,0 +1,251 @@
+import SwiftUI
+import UPicLocalization
+import UPicDomain
+
+struct DestinationsView: View {
+    let model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+    @State private var editing: Destination?
+    @State private var deleting: DestinationDeletionIntent?
+    @State private var adding = false
+
+    var body: some View {
+        #if os(macOS)
+        MacDestinationsView(model: model)
+        #else
+        mobileContent
+        #endif
+    }
+
+    #if !os(macOS)
+    private var mobileContent: some View {
+        Group {
+            if model.destinations.isEmpty {
+                ScrollView {
+                    VStack(spacing: 22) {
+                        Spacer(minLength: 52)
+                        IOSTintedSymbolBadge(symbol: "externaldrive.badge.plus", color: UPicTheme.brandAzure, size: 72)
+                        VStack(spacing: 8) {
+                            Text(L10n.tr("连接存储服务"))
+                                .font(.title2.weight(.bold))
+                                .multilineTextAlignment(.center)
+                            Text(L10n.tr("连接你自己的云存储，随时切换不同的上传目标。"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 16)
+                        Button { adding = true } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "plus").font(.body.weight(.semibold))
+                                Text(L10n.tr("添加上传目标")).font(.body.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: 260, minHeight: 50)
+                            .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .shadow(color: UPicTheme.brandAzure.opacity(0.22), radius: 12, y: 5)
+                        }
+                        .buttonStyle(IOSCardPressStyle())
+                        Spacer(minLength: 40)
+                    }
+                    .padding(.horizontal, 28)
+                    .frame(maxWidth: 520, minHeight: 420)
+                    .frame(maxWidth: .infinity)
+                }
+                .background(UPicTheme.canvasBackground.ignoresSafeArea())
+            } else {
+                let useTwoColumns = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize && model.destinations.count > 1
+                ScrollView {
+                    VStack(spacing: 14) {
+                        if useTwoColumns {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 2), spacing: 14) {
+                                ForEach(model.destinations) { destination in
+                                    destinationCard(destination)
+                                }
+                            }
+                        } else {
+                            ForEach(model.destinations) { destination in
+                                destinationCard(destination)
+                            }
+                        }
+                        addDestinationCard
+                    }
+                    .padding(.horizontal, horizontalSizeClass == .regular ? 28 : UPicTheme.pageHorizontalPadding)
+                    .padding(.top, 10)
+                    .padding(.bottom, 28)
+                    .iosCenteredColumn(maxWidth: useTwoColumns ? 920 : UPicTheme.readableContentMaxWidth)
+                }
+                .background(UPicTheme.canvasBackground.ignoresSafeArea())
+            }
+        }
+        .toolbar { Button(L10n.tr("添加上传目标"), systemImage: "plus") { adding = true }.accessibilityIdentifier("destination.add") }
+        .sheet(isPresented: $adding) { DestinationEditor(model: model, existing: nil) }
+        .sheet(item: $editing) { destination in DestinationEditor(model: model, existing: destination) }
+        .confirmationDialog(L10n.tr("删除上传目标？"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            if let deleting {
+                Button(L10n.tr("删除“\(deleting.name)”"), role: .destructive) {
+                    self.deleting = nil
+                    Task { await model.deleteDestination(deleting.id, expectedGeneration: deleting.generation) }
+                }
+            }
+        } message: { Text(L10n.tr("已有历史和已上传的文件会保留。此目标的删除会同步到其他设备。")) }
+        .onChange(of: model.snapshotGeneration) { _, _ in
+            deleting = nil; editing = nil; adding = false
+        }
+    }
+
+    private func destinationCard(_ destination: Destination) -> some View {
+        let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
+        let service = StorageService.identify(destination, plugin: plugin)
+        let state = model.configurationState(for: destination)
+        let isDefault = destination.id == model.snapshot.preferences.defaultDestinationID
+        let tags = capabilityTags(for: destination, plugin: plugin)
+
+        return Button { editing = destination } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(UPicTheme.elevatedSurface)
+                        StorageServiceIcon(service: service, size: 30)
+                    }
+                    .frame(width: 48, height: 48)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(destination.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !dynamicTypeSize.isAccessibilitySize && isDefault {
+                                IOSMetadataPill(text: L10n.tr("默认"), symbol: "checkmark.circle.fill", tint: UPicTheme.brandAzure, prominent: true)
+                            }
+                        }
+                        Text(summary(for: destination, service: service, state: state))
+                            .font(.subheadline)
+                            .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if dynamicTypeSize.isAccessibilitySize && isDefault {
+                            IOSMetadataPill(text: L10n.tr("默认"), symbol: "checkmark.circle.fill", tint: UPicTheme.brandAzure, prominent: true)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+
+                if !tags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(tags, id: \.text) { tag in
+                                IOSMetadataPill(text: tag.text, symbol: tag.symbol, tint: tag.tint, prominent: tag.prominent)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .iosFlagshipCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(IOSCardPressStyle())
+        .contextMenu {
+            Button(L10n.tr("编辑上传目标"), systemImage: "pencil") { editing = destination }
+            Button(L10n.tr("设为默认"), systemImage: "checkmark") {
+                guard let generation = model.snapshotGeneration else { return }
+                Task { await model.updatePreferences(changes: [.defaultDestinationID(destination.id)], expectedGeneration: generation) }
+            }.disabled(isDefault)
+            Button(L10n.tr("删除上传目标"), systemImage: "trash", role: .destructive) {
+                guard let generation = model.snapshotGeneration else { return }
+                deleting = DestinationDeletionIntent(destination: destination, generation: generation)
+            }
+        }
+    }
+
+    private var addDestinationCard: some View {
+        Button { adding = true } label: {
+            HStack(spacing: 12) {
+                IOSTintedSymbolBadge(symbol: "plus", color: UPicTheme.brandAzure, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("添加新的存储服务"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(L10n.tr("支持 S3、R2、OSS、COS、七牛云、S.EE 等"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous)
+                    .fill(UPicTheme.surface.opacity(0.65))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
+                    .foregroundStyle(Color.primary.opacity(0.14))
+            }
+        }
+        .buttonStyle(IOSCardPressStyle())
+    }
+
+    private struct CapabilityTag {
+        let text: String
+        let symbol: String
+        var tint: Color = .secondary
+        var prominent: Bool = false
+    }
+
+    private func capabilityTags(for destination: Destination, plugin: PluginPackage?) -> [CapabilityTag] {
+        var tags: [CapabilityTag] = []
+        let capability = plugin?.manifest.effectiveFileSaveCapability ?? .serverAssigned
+        if capability == .objectKey {
+            let folderLabel: String = switch destination.fileSaveOptions.directoryMode {
+            case .byDate: L10n.tr("按日期")
+            case .custom: L10n.tr("自定义目录")
+            case .root: L10n.tr("根目录")
+            }
+            tags.append(CapabilityTag(text: folderLabel, symbol: "folder"))
+        }
+        if capability != .serverAssigned {
+            let nameLabel: String = switch destination.fileSaveOptions.nameMode {
+            case .random: L10n.tr("随机名称")
+            case .originalWithRandom: L10n.tr("原名加随机")
+            case .original: L10n.tr("保持原名")
+            case .custom: L10n.tr("自定义命名")
+            }
+            tags.append(CapabilityTag(text: nameLabel, symbol: "tag"))
+        }
+        let img = destination.imageOptions
+        if img.maximumDimension != nil || img.jpegQuality != nil || img.convertHEICToJPEG || img.removeLocation {
+            tags.append(CapabilityTag(text: L10n.tr("图片处理"), symbol: "wand.and.stars", tint: .purple, prominent: true))
+        }
+        return tags
+    }
+
+    private func summary(for destination: Destination, service: StorageService, state: ConfigurationState) -> String {
+        if state != .ready {
+            return "\(service.name) · \(state.label)"
+        }
+        if let address = destination.configuration["publicBaseURL"], let host = URL(string: address)?.host {
+            return "\(service.name) · \(host)"
+        }
+        return service.name
+    }
+    #endif
+}

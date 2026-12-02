@@ -1,0 +1,588 @@
+import UPicLocalization
+import SwiftUI
+import UPicDomain
+
+public struct ShareUploadView: View {
+    @Bindable private var model: AppModel
+    @State private var session: ShareUploadSession
+    @State private var modelStarted = false
+
+    public init(model: AppModel, context: NSExtensionContext) {
+        self.model = model
+        _session = State(initialValue: ShareUploadSession(model: model, context: context))
+    }
+
+    private var successfulOutput: String {
+        successfulJobs.compactMap { job in
+            job.resultURL.map { model.output(url: $0, filename: job.filename) }
+        }.joined(separator: "\n")
+    }
+    private var successfulJobs: [UploadJob] {
+        session.ownJobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+    }
+    private var closeTitle: String {
+        if requiresMainApp { return L10n.tr("完成") }
+        if session.phase == .accountChanged || session.phase == .closing { return L10n.tr("关闭") }
+        if session.phase == .preparing || session.phase == .submitting { return L10n.tr("取消准备") }
+        if session.hasActiveUploads { return L10n.tr("取消上传") }
+        return session.phase == .submitted ? L10n.tr("完成") : L10n.tr("取消")
+    }
+
+    public var body: some View {
+        presentation
+        .task {
+            // start() schedules monitoring; it does not await the first read.
+            // Resolve the shared entitlement and library before deciding
+            // whether this extension may prepare any attachments.
+            await model.entitlements.refresh()
+            guard !Task.isCancelled else { return }
+            await model.prepareAutomaticSync()
+            guard !Task.isCancelled else { return }
+            await model.start()
+            guard !Task.isCancelled else { model.stopMonitoring(); return }
+            modelStarted = true
+            // Entitlements are read from the main app's verified snapshot.
+            // A blocked extension does not stage attachments or purchase IAPs.
+            if !requiresMainApp { await session.prepare() }
+        }
+        .onChange(of: model.snapshotGeneration) { _, generation in
+            Task { await session.generationChanged(to: generation) }
+        }
+        .onChange(of: model.jobs) { _, _ in session.observeJobs() }
+        .onDisappear { Task { await session.close(completingRequest: false) } }
+    }
+
+    private var showsUpload: Bool {
+        !requiresMainApp && session.phase != .submitted && session.phase != .accountChanged && session.phase != .finished
+    }
+
+    private var requiresMainApp: Bool {
+        modelStarted && model.entitlements.isExtensionReader && !model.entitlements.canUpload
+            && session.phase != .submitted && session.phase != .accountChanged
+            && session.phase != .closing && session.phase != .finished
+    }
+
+    private var mainAppInstruction: some View {
+        #if os(iOS)
+        VStack(spacing: 14) {
+            UPicCloudMark(size: 56)
+            VStack(spacing: 6) {
+                Text(L10n.tr("请先打开 uPic"))
+                    .font(.title3.weight(.semibold))
+                Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("share.mainAppRequired")
+        #else
+        VStack(alignment: .leading, spacing: 16) {
+            Label(L10n.tr("请先打开 uPic"), systemImage: "arrow.up.forward.app")
+                .font(.headline)
+            Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("share.mainAppRequired")
+        #endif
+    }
+
+    @ViewBuilder private var presentation: some View {
+        #if os(macOS)
+        // A share extension supplies an NSHostingView, not a window with a
+        // SwiftUI navigation toolbar. Keep its essential actions in the view.
+        MacSharePanel(closeTitle: closeTitle,
+                      canClose: session.phase != .closing && session.phase != .finished,
+                      showsUpload: showsUpload, canUpload: session.canSubmit,
+                      isClosing: session.phase == .closing,
+                      close: { Task { await session.close() } },
+                      upload: { session.submit() },
+                      resultOutput: successfulOutput, successfulCount: successfulJobs.count,
+                      resultIsFinal: session.phase == .submitted && !session.hasActiveUploads,
+                      copy: { model.copy(successfulOutput) }) {
+            if requiresMainApp { mainAppInstruction.padding(24).frame(maxHeight: .infinity, alignment: .topLeading) }
+            else { macFields }
+        }
+        #else
+        NavigationStack {
+            Group {
+                if requiresMainApp {
+                    Form { Section { mainAppInstruction.padding(.vertical, 8) } }
+                        .formStyle(.grouped)
+                } else { fields }
+            }
+                .navigationTitle(L10n.tr("通过 uPic 上传"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(closeTitle) { Task { await session.close() } }
+                            .disabled(session.phase == .closing || session.phase == .finished)
+                            .accessibilityIdentifier("share.close")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if session.phase == .closing { ProgressView().accessibilityLabel(L10n.tr("正在关闭")) }
+                        else if showsUpload {
+                            Button(L10n.tr("上传")) { session.submit() }.disabled(!session.canSubmit)
+                                .accessibilityIdentifier("share.upload")
+                        }
+                    }
+                }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private var fields: some View {
+        Form {
+            if session.phase == .accountChanged {
+                Section {
+                    HStack(spacing: 12) {
+                        IOSTintedSymbolBadge(symbol: "person.crop.circle.badge.exclamationmark", color: .orange, size: 38)
+                        Text(L10n.tr("账户已变化"))
+                            .font(.headline)
+                    }
+                    .padding(.vertical, 2)
+                } footer: {
+                    Text(L10n.tr("本次分享已停止，请关闭后重新分享。"))
+                        .fixedSize(horizontal: false, vertical: true)
+                }.accessibilityIdentifier("share.accountChanged")
+            } else {
+                if session.phase == .submitted {
+                    IOSShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
+                                    successfulOutput: successfulOutput,
+                                    notice: uploadAccessNotice,
+                                    copyAll: { model.copy(successfulOutput) }) { job in
+                        guard let result = job.resultURL else { return false }
+                        return model.copy(model.output(url: result, filename: job.filename))
+                    }
+                } else {
+                    Section {
+                        if session.phase == .preparing {
+                            HStack(spacing: 12) {
+                                ProgressView()
+                                Text(L10n.tr("正在准备分享的文件…"))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
+                        } else {
+                            HStack(spacing: 12) {
+                                IOSTintedSymbolBadge(symbol: "doc.on.doc.fill", color: UPicTheme.brandAzure, size: 40)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(L10n.tr("\(session.files.count) 个文件"))
+                                        .font(.headline)
+                                    if !session.files.isEmpty {
+                                        Text(session.files.prefix(3).map(\.lastPathComponent).joined(separator: L10n.tr("、")) + (session.files.count > 3 ? L10n.tr(" 等") : ""))
+                                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        Picker(selection: $model.selectedDestinationID) {
+                            Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
+                            ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                IOSSettingsBadge(symbol: "externaldrive.fill", color: .indigo, size: 28)
+                                Text(L10n.tr("上传目标"))
+                            }
+                        }
+                        .disabled(session.phase != .ready && session.phase != .preparing)
+                        .accessibilityIdentifier("share.destination")
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let issue = session.targetIssue {
+                                Text(issue).fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("share.targetIssue")
+                            }
+                            if let uploadAccessNotice {
+                                Text(uploadAccessNotice).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                if let message = session.message ?? model.error {
+                    Text(message).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("share.error")
+                }
+            }
+        }.formStyle(.grouped)
+    }
+    private var uploadAccessNotice: String? {
+        model.entitlements.canUpload ? nil : L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。")
+    }
+    #endif
+
+    #if os(macOS)
+    private var macFields: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if session.phase == .accountChanged {
+                    Label(L10n.tr("账户已变化"), systemImage: "person.crop.circle.badge.exclamationmark")
+                        .font(.headline)
+                    Text(L10n.tr("本次分享已停止，请关闭后重新分享。"))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("share.accountChanged")
+                } else if session.phase == .submitted {
+                    MacShareResults(jobs: session.ownJobs, destination: session.submissionTarget) { job in
+                        guard let result = job.resultURL else { return false }
+                        return model.copy(model.output(url: result, filename: job.filename))
+                    }
+                    if session.hasActiveUploads {
+                        Label(L10n.tr("请保持窗口打开，直到上传完成。"), systemImage: "info.circle")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    if session.phase == .preparing {
+                        ProgressView(L10n.tr("正在准备分享的文件…"))
+                    } else {
+                        Label(L10n.tr("\(session.files.count) 个文件"), systemImage: "doc.on.doc")
+                            .font(.headline)
+                        if !session.files.isEmpty {
+                            Text(session.files.prefix(3).map(\.lastPathComponent).joined(separator: L10n.tr("、")) + (session.files.count > 3 ? L10n.tr(" 等") : ""))
+                                .foregroundStyle(.secondary).lineLimit(3)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text(L10n.tr("上传目标")).foregroundStyle(.secondary)
+                            Spacer(minLength: 12)
+                            Picker(L10n.tr("上传目标"), selection: $model.selectedDestinationID) {
+                                Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
+                                ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
+                            }
+                            .labelsHidden()
+                            .disabled(session.phase != .ready && session.phase != .preparing)
+                            .accessibilityIdentifier("share.destination")
+                        }
+                        if let destination = session.selectedDestination {
+                            Divider()
+                            ServiceIdentity(service: .identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID }),
+                                            title: destination.name,
+                                            subtitle: model.configurationState(for: destination).label)
+                        }
+                    }
+                    .padding(14)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                    if let issue = session.targetIssue {
+                        Text(issue).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("share.targetIssue")
+                    }
+                }
+                if let message = session.message ?? model.error {
+                    Label(message, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("share.error")
+                }
+                if !model.entitlements.canUpload {
+                    Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .accessibilityIdentifier("share.content")
+    }
+    #endif
+}
+
+#if os(macOS)
+/// An embedded share surface has no window toolbar. The header and footer are
+/// ordinary layout children, so scrolling or resizing cannot hide the actions.
+struct MacSharePanel<Content: View>: View {
+    let closeTitle: String
+    let canClose: Bool
+    let showsUpload: Bool
+    let canUpload: Bool
+    let isClosing: Bool
+    let close: () -> Void
+    let upload: () -> Void
+    var resultOutput: String = ""
+    var successfulCount: Int = 0
+    var resultIsFinal: Bool = false
+    var copy: () -> Bool = { false }
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DesktopPanelHeader(title: L10n.tr("通过 uPic 上传"), symbol: "square.and.arrow.up")
+            content().frame(maxWidth: .infinity, maxHeight: .infinity)
+            DesktopPanelFooter {
+                if !resultOutput.isEmpty && !isClosing {
+                    ShareCopyButton(title: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("复制 \(successfulCount) 个链接"),
+                                    hint: L10n.tr("按所选文件顺序合并"), identifier: "share.copySuccessful",
+                                    prominent: true, isDefault: resultIsFinal, action: copy)
+                    ShareLink(item: resultOutput) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L10n.tr("分享链接"))
+                    .accessibilityLabel(L10n.tr("分享链接"))
+                    .accessibilityIdentifier("share.shareSuccessful")
+                }
+                if isClosing {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(L10n.tr("正在关闭"))
+                }
+                Spacer(minLength: 0)
+                Button(closeTitle, action: close)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(!canClose)
+                    .accessibilityIdentifier("share.close")
+                if showsUpload && !isClosing {
+                    Button(L10n.tr("上传"), action: upload)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canUpload)
+                        .accessibilityIdentifier("share.upload")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("share.actions")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+#endif
+
+/// One completion summary is shared by both platforms. Destination names are
+/// shown once, even when the user named the target after its storage service.
+struct ShareResultSummary: View {
+    let jobs: [UploadJob]
+    let destination: Destination?
+
+    private var active: Bool { jobs.contains { !$0.state.isTerminal } }
+    private var succeeded: Int { jobs.filter { $0.state == .succeeded }.count }
+    private var allSucceeded: Bool { !jobs.isEmpty && succeeded == jobs.count }
+    private var subtitle: String {
+        let count = allSucceeded ? L10n.tr("\(jobs.count) 个文件") : L10n.tr("已完成 \(succeeded) / \(jobs.count) 个文件")
+        return count + (destination.map { " · " + $0.name } ?? "")
+    }
+    private var title: String {
+        if active || jobs.isEmpty { return L10n.tr("正在上传…") }
+        if allSucceeded { return L10n.tr("上传完成") }
+        if succeeded > 0 { return L10n.tr("部分文件未上传成功") }
+        return L10n.tr("上传未完成")
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if active || jobs.isEmpty {
+                ProgressView().controlSize(.small).frame(width: 28, height: 28)
+            } else {
+                Image(systemName: allSucceeded ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(allSucceeded ? Color.green : Color.orange)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if let destination {
+                #if os(iOS)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(UPicTheme.elevatedSurface)
+                        .frame(width: 40, height: 40)
+                    StorageServiceIcon(service: .identify(destination), size: 24)
+                }
+                .accessibilityHidden(true)
+                #else
+                StorageServiceIcon(service: .identify(destination), size: 28)
+                    .accessibilityHidden(true)
+                #endif
+            }
+        }
+        .accessibilityIdentifier("share.summary")
+    }
+}
+
+#if os(macOS)
+/// A result list shares one summary and one surface. A single result uses the
+/// fixed footer copy action; multi-file results also expose individual copies.
+struct MacShareResults: View {
+    let jobs: [UploadJob]
+    let destination: Destination?
+    let copy: (UploadJob) -> Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ShareResultSummary(jobs: jobs, destination: destination)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(jobs) { job in
+                    if job.id != jobs.first?.id { Divider().padding(.horizontal, 14) }
+                    ShareJobStatusView(job: job, showsCopy: jobs.count > 1) { copy(job) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                }
+            }
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.5)
+            }
+        }
+    }
+}
+#endif
+
+#if os(iOS)
+/// The system Form supplies the same row insets to copy and share actions.
+/// Single-file results have one copy action alongside the share action.
+struct IOSShareResults: View {
+    let jobs: [UploadJob]
+    let destination: Destination?
+    let successfulOutput: String
+    var notice: String? = nil
+    let copyAll: () -> Bool
+    let copy: (UploadJob) -> Bool
+
+    var body: some View {
+        Section {
+            ShareResultSummary(jobs: jobs, destination: destination)
+                .padding(.vertical, 4)
+        }
+        Section {
+            ForEach(jobs) { job in
+                ShareJobStatusView(job: job, showsCopy: jobs.count > 1) { copy(job) }
+            }
+        } header: { Text(L10n.tr("上传状态")) } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if jobs.contains(where: { !$0.state.isTerminal }) {
+                    Text(L10n.tr("请保持分享窗口打开，直到上传完成。"))
+                }
+                if let notice { Text(notice).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
+        if !successfulOutput.isEmpty {
+            Section {
+                ShareCopyButton(title: jobs.count == 1 ? L10n.tr("复制链接") : L10n.tr("复制全部成功链接"),
+                                hint: jobs.count == 1 ? (jobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并"),
+                                identifier: "share.copySuccessful", isFormRow: true, action: copyAll)
+                ShareLink(item: successfulOutput) {
+                    FormActionLabel(title: L10n.tr("分享链接"), symbol: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("share.shareSuccessful")
+            }
+        }
+    }
+}
+#endif
+
+struct ShareJobStatusView: View {
+    let job: UploadJob
+    var showsCopy: Bool = true
+    let copy: () -> Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if job.state == .failed {
+                Label(L10n.tr("上传失败"), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.tr("上传失败"))
+                    .accessibilityIdentifier("share.job.failure.\(job.id.uuidString)")
+            }
+            Text(job.filename)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(job.filename)
+                .accessibilityIdentifier("share.job.filename.\(job.id.uuidString)")
+            if !job.state.isTerminal { ProgressView(value: job.progress) }
+            if job.errorMessage != nil || job.state != .failed {
+                Text(job.errorMessage ?? job.state.label)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(job.errorMessage ?? job.state.label)
+                    .accessibilityIdentifier("share.job.status.\(job.id.uuidString)")
+            }
+            if showsCopy && job.state == .succeeded && job.resultURL != nil {
+                ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("share.job.\(job.id.uuidString)")
+    }
+}
+
+struct ShareCopyButton: View {
+    let title: String
+    let hint: String
+    let identifier: String
+    var prominent: Bool = false
+    var isDefault: Bool = false
+    var isFormRow: Bool = false
+    let action: () -> Bool
+    @State private var feedback = ShareCopyFeedback()
+
+    @ViewBuilder var body: some View {
+        if prominent && isDefault { button.buttonStyle(.borderedProminent).tint(.blue).keyboardShortcut(.defaultAction) }
+        else if prominent { button.buttonStyle(.borderedProminent).tint(.blue) }
+        else {
+            #if os(iOS)
+            if isFormRow { button.buttonStyle(.automatic) }
+            else { button.buttonStyle(.borderless) }
+            #else
+            button.buttonStyle(.borderless)
+            #endif
+        }
+    }
+
+    private var button: some View {
+        Button {
+            feedback.record(success: action())
+        } label: {
+            #if os(iOS)
+            FormActionLabel(title: feedback.isCopied ? L10n.tr("已复制") : title,
+                            symbol: feedback.isCopied ? "checkmark" : "doc.on.doc")
+                .frame(minHeight: isFormRow ? nil : 44)
+            #else
+            Label(feedback.isCopied ? L10n.tr("已复制") : title,
+                  systemImage: feedback.isCopied ? "checkmark" : "doc.on.doc")
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+            #endif
+        }
+        .accessibilityLabel(feedback.isCopied ? L10n.tr("已复制") : title)
+        .accessibilityHint(hint)
+        .accessibilityIdentifier(identifier)
+        .task(id: feedback.revision) {
+            guard feedback.isCopied else { return }
+            let revision = feedback.revision
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            feedback.clear(revision: revision)
+        }
+    }
+}
+
+/// Each acknowledgement belongs to one copy attempt. A delayed reset from a
+/// previous attempt must not remove a newer acknowledgement.
+struct ShareCopyFeedback {
+    private(set) var isCopied = false
+    private(set) var revision = UUID()
+
+    mutating func record(success: Bool) {
+        revision = UUID()
+        isCopied = success
+    }
+
+    mutating func clear(revision expected: UUID) {
+        guard revision == expected else { return }
+        isCopied = false
+    }
+}

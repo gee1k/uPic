@@ -1,0 +1,17 @@
+{
+  "id": "example.binary-metadata",
+  "name": "Binary Metadata Example",
+  "version": "0.1.0",
+  "sdkVersion": 2,
+  "requiredCapabilities": ["crypto.bytes", "crypto.aes.gcm"],
+  "publisher": "uPic SDK Example",
+  "description": "Synthetic file request with an HMAC over digest bytes and an encrypted binary metadata response. No real service is configured.",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": ["endpoint"],
+  "fields": [
+    { "id": "endpoint", "label": "Upload endpoint", "type": "text", "required": true },
+    { "id": "metadataKey", "label": "Metadata AES key (hex)", "type": "secret", "required": true, "credentialRole": "secret" },
+    { "id": "macKey", "label": "Request HMAC key (hex)", "type": "secret", "required": true, "credentialRole": "secret" }
+  ]
+}

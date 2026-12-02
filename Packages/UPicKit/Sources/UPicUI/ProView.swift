@@ -1,0 +1,493 @@
+import UPicLocalization
+import SwiftUI
+#if DEBUG
+import StoreKit
+#endif
+
+struct ProView: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    #if DEBUG
+    @State private var trialTransactionEvidence = ""
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            DesktopPanelHeader(title: "uPic Pro", symbol: "checkmark.seal")
+            macOffer
+            DesktopPanelFooter {
+                Spacer()
+                Button(L10n.tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("pro.done")
+            }
+        }.background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
+            .frame(width: 480, height: 470)
+            .task { if !model.entitlements.isPro { await model.entitlements.loadProducts() } }
+            #if DEBUG
+            .task { await readTrialTransactionEvidence() }
+            #endif
+        #else
+        NavigationStack {
+            offer
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("完成")) { dismiss() }.accessibilityIdentifier("pro.done")
+                } }
+        }.task { if !model.entitlements.isPro { await model.entitlements.loadProducts() } }
+            #if DEBUG
+            .task { await readTrialTransactionEvidence() }
+            #endif
+        #endif
+    }
+
+    #if !os(macOS)
+    private var offer: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                VStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(UPicTheme.brandSky.opacity(0.18))
+                            .frame(width: 108, height: 108)
+                            .blur(radius: 22)
+                        UPicCloudMark(size: 68)
+                    }
+
+                    VStack(spacing: 4) {
+                        Text(model.entitlements.isPro ? L10n.tr("已解锁 uPic Pro") : "uPic Pro")
+                            .font(.title.weight(.bold))
+                            .multilineTextAlignment(.center)
+                        Text(model.entitlements.isPro ? L10n.tr("感谢你支持 uPic。") : L10n.tr("一次购买，永久使用"))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    IOSMetadataPill(
+                        text: model.entitlements.status,
+                        symbol: model.entitlements.isPro ? "checkmark.seal.fill" : "sparkles",
+                        tint: model.entitlements.isPro ? .green : UPicTheme.brandAzure,
+                        prominent: true
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.tr("当前状态"))
+                    .accessibilityValue(iosStatusAccessibilityValue)
+                    .accessibilityIdentifier("pro.status")
+                }
+
+                VStack(spacing: 0) {
+                    iosFeatureRow(
+                        title: L10n.tr("上传照片、视频和文件"),
+                        subtitle: L10n.tr("文件从设备直传你自己的存储，不经过中转"),
+                        symbol: "arrow.up.doc.fill",
+                        tint: UPicTheme.brandAzure
+                    )
+                    Divider().padding(.leading, 68)
+                    iosFeatureRow(
+                        title: L10n.tr("内置服务与第三方插件"),
+                        subtitle: L10n.tr("覆盖主流云存储，也支持按需扩展其他服务"),
+                        symbol: "puzzlepiece.extension.fill",
+                        tint: .indigo
+                    )
+                    Divider().padding(.leading, 68)
+                    iosFeatureRow(
+                        title: L10n.tr("配置与历史通过 iCloud 同步"),
+                        subtitle: L10n.tr("多设备自动保持一致，原文件不占 iCloud 空间"),
+                        symbol: "icloud.fill",
+                        tint: .teal
+                    )
+                }
+                .iosFlagshipCard()
+
+                if !model.entitlements.isPro {
+                    VStack(spacing: 12) {
+                        if model.entitlements.trialStartedAt == nil {
+                            iosPrimaryTrialButton
+                        }
+
+                        VStack(spacing: 0) {
+                            if model.entitlements.productsLoading {
+                                HStack(spacing: 10) {
+                                    ProgressView().controlSize(.small)
+                                    Text(L10n.tr("正在读取 App Store 项目…"))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(16)
+                                .frame(maxWidth: .infinity)
+                                .accessibilityIdentifier("pro.productsLoading")
+                            } else if let product = model.entitlements.proProduct {
+                                if model.entitlements.trialStartedAt != nil {
+                                    Button {
+                                        Task { await model.entitlements.purchase() }
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "checkmark.seal.fill")
+                                            Text(L10n.tr("永久解锁 · \(product.displayPrice)"))
+                                        }
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity, minHeight: 54)
+                                        .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    }
+                                    .buttonStyle(IOSCardPressStyle())
+                                    .disabled(model.entitlements.busy)
+                                    .padding(12)
+                                    .accessibilityIdentifier("pro.purchase")
+                                } else {
+                                    Button {
+                                        Task { await model.entitlements.purchase() }
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            IOSTintedSymbolBadge(symbol: "checkmark.seal.fill", color: UPicTheme.brandAzure, size: 36)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(L10n.tr("永久解锁"))
+                                                    .font(.headline)
+                                                    .foregroundStyle(.primary)
+                                                Text(L10n.tr("一次买断，本平台永久使用"))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer(minLength: 8)
+                                            Text(product.displayPrice)
+                                                .font(.headline.monospacedDigit())
+                                                .foregroundStyle(UPicTheme.brandAzure)
+                                        }
+                                        .padding(16)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(model.entitlements.busy)
+                                    .accessibilityIdentifier("pro.purchase")
+                                }
+                                Divider().padding(.horizontal, 16)
+                            }
+
+                            if shouldOfferReload {
+                                Button { Task { await model.entitlements.loadProducts() } } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "arrow.clockwise")
+                                        Text(L10n.tr("重新载入购买项目"))
+                                    }
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(UPicTheme.brandAzure)
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(model.entitlements.busy)
+                                .accessibilityIdentifier("pro.reloadProducts")
+                                Divider().padding(.horizontal, 16)
+                            }
+
+                            Button { Task { await model.entitlements.restore() } } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.subheadline.weight(.medium))
+                                    Text(L10n.tr("恢复购买"))
+                                        .font(.subheadline.weight(.medium))
+                                }
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(model.entitlements.busy)
+                            .accessibilityIdentifier("pro.restore")
+
+                            if model.entitlements.busy {
+                                Divider().padding(.horizontal, 16)
+                                HStack(spacing: 10) {
+                                    ProgressView().controlSize(.small)
+                                    Text(L10n.tr("正在处理 App Store 请求…"))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(14)
+                            }
+                        }
+                        .iosFlagshipCard(radius: UPicTheme.tileRadius)
+                    }
+                }
+
+                if let message = model.entitlements.message {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                        .accessibilityIdentifier("pro.message")
+                }
+
+                VStack(spacing: 6) {
+                    Text(L10n.tr("没有订阅，也不会自动续费。"))
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    permanentPriceNotice
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 8)
+            }
+            .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+            .padding(.top, 6)
+            .padding(.bottom, 32)
+            .iosCenteredColumn(maxWidth: 540)
+        }
+        .background(UPicTheme.canvasBackground.ignoresSafeArea())
+    }
+
+    private var iosStatusAccessibilityValue: String {
+        #if DEBUG
+        isIsolatedUITest ? trialTransactionEvidence : model.entitlements.status
+        #else
+        model.entitlements.status
+        #endif
+    }
+
+    private var iosPrimaryTrialButton: some View {
+        let disabled = model.entitlements.trialProduct == nil || model.entitlements.proProduct == nil ||
+            model.entitlements.busy || model.entitlements.productsLoading
+        return Button {
+            Task {
+                await model.entitlements.startTrial()
+                if model.entitlements.trialStartedAt != nil && model.entitlements.remainingDays > 0 {
+                    dismiss()
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "gift.fill")
+                Text(L10n.tr("开始 7 天免费体验"))
+            }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(UPicTheme.brandGradient)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+            }
+            .shadow(color: UPicTheme.brandAzure.opacity(disabled ? 0 : 0.25), radius: 14, y: 6)
+        }
+        .buttonStyle(IOSCardPressStyle())
+        .opacity(disabled ? 0.55 : 1.0)
+        .disabled(disabled)
+        .accessibilityIdentifier("pro.startTrial")
+        #if DEBUG
+        .accessibilityValue(trialProductMetadata)
+        #endif
+    }
+
+    private func iosFeatureRow(title: String, subtitle: String, symbol: String, tint: Color) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            IOSTintedSymbolBadge(symbol: symbol, color: tint, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+    }
+    #endif
+
+    #if os(macOS)
+    private var macOffer: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                macGroup {
+                    HStack(spacing: 12) {
+                        Image(systemName: model.entitlements.isPro ? "checkmark.seal.fill" : "checkmark.seal")
+                            .font(.system(size: 24)).foregroundStyle(Color.accentColor)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(model.entitlements.isPro ? L10n.tr("已解锁 uPic Pro") : L10n.tr("一次购买，永久使用"))
+                                .font(.headline)
+                            Text(model.entitlements.isPro ? L10n.tr("感谢你支持 uPic。") : L10n.tr("没有订阅，也不会自动续费。"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Divider()
+                    LabeledContent(L10n.tr("当前状态"), value: model.entitlements.status)
+                        .font(.callout).accessibilityIdentifier("pro.status")
+                        #if DEBUG
+                        .accessibilityValue(isIsolatedUITest ? trialTransactionEvidence : model.entitlements.status)
+                        #endif
+                }
+                if !model.entitlements.isPro {
+                    macGroup {
+                        if model.entitlements.trialStartedAt == nil {
+                            VStack(alignment: .leading, spacing: 8) {
+                                permanentPriceNotice
+                                trialButton.buttonStyle(.borderedProminent)
+                                Text(L10n.tr("通过 App Store 确认后即可免费体验 7 天。没有订阅，到期不会自动收费。"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        HStack(spacing: 12) {
+                            macPurchase
+                            Spacer(minLength: 8)
+                            Button(L10n.tr("恢复购买")) { Task { await model.entitlements.restore() } }
+                                .buttonStyle(.borderless)
+                                .disabled(model.entitlements.busy)
+                                .accessibilityIdentifier("pro.restore")
+                        }
+                        if shouldOfferReload { reloadProductsButton.buttonStyle(.borderless) }
+                        if model.entitlements.busy {
+                            ProgressView(L10n.tr("正在处理 App Store 请求…")).controlSize(.small)
+                        }
+                    }
+                }
+                if let message = model.entitlements.message {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("pro.message")
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    feature(L10n.tr("上传照片、视频和文件"), icon: "arrow.up.doc")
+                    feature(L10n.tr("内置服务与第三方插件"), icon: "puzzlepiece.extension")
+                    feature(L10n.tr("配置与历史通过 iCloud 同步"), icon: "icloud")
+                }.font(.callout).padding(.horizontal, 4)
+                Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var macPurchase: some View {
+        if model.entitlements.productsLoading {
+            ProgressView(L10n.tr("正在读取 App Store 项目…")).controlSize(.small)
+                .accessibilityIdentifier("pro.productsLoading")
+        } else if let product = model.entitlements.proProduct {
+            let purchase = Button(L10n.tr("永久解锁 · \(product.displayPrice)")) {
+                Task { await model.entitlements.purchase() }
+            }.disabled(model.entitlements.busy)
+                .accessibilityIdentifier("pro.purchase")
+            if model.entitlements.trialStartedAt == nil { purchase.buttonStyle(.bordered) }
+            else { purchase.buttonStyle(.borderedProminent) }
+        }
+    }
+
+    private func macGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        DesktopPanelGroup(content: content)
+    }
+    #endif
+
+    private var trialButton: some View {
+        Button {
+            Task {
+                await model.entitlements.startTrial()
+                // Cancellation, a pending approval, and failed verification must
+                // leave this offer open so the user can retry or restore access.
+                if model.entitlements.trialStartedAt != nil && model.entitlements.remainingDays > 0 {
+                    dismiss()
+                }
+            }
+        } label: {
+            #if os(iOS)
+            HStack(spacing: 8) {
+                Image(systemName: "gift")
+                Text(L10n.tr("开始 7 天免费体验"))
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 32)
+            #else
+            Text(L10n.tr("开始 7 天免费体验"))
+            #endif
+        }
+        .disabled(model.entitlements.trialProduct == nil || model.entitlements.proProduct == nil ||
+            model.entitlements.busy || model.entitlements.productsLoading)
+        .accessibilityIdentifier("pro.startTrial")
+        #if DEBUG
+        .accessibilityValue(trialProductMetadata)
+        #endif
+    }
+
+    #if DEBUG
+    /// Read-only evidence from the app's own StoreKit context. This never
+    /// changes ownership and is absent from Release builds and ordinary runs.
+    private var isIsolatedUITest: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        if let namespace = environment["UPIC_TEST_STORAGE_NAME"], namespace.hasPrefix("uPic-"),
+           UUID(uuidString: String(namespace.suffix(36))) != nil { return true }
+        guard let path = environment["UPIC_TEST_DATA_DIR"] else { return false }
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        return (url.pathComponents.contains("uPic-UI-Fixtures") || url.pathComponents.contains("PhotosPickerFixtures"))
+            && UUID(uuidString: String(url.lastPathComponent.suffix(36))) != nil
+    }
+
+    private var trialProductMetadata: String {
+        guard isIsolatedUITest, let pro = model.entitlements.proProduct, let trial = model.entitlements.trialProduct else { return "" }
+        let products = [pro, trial].reduce(into: [String: [String: String]]()) { metadata, product in
+            metadata[product.id] = ["id": product.id, "name": product.displayName,
+                "type": product.type == .nonConsumable ? "NonConsumable" : "Other", "price": product.price.description]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: products, options: .sortedKeys) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func readTrialTransactionEvidence() async {
+        guard isIsolatedUITest else { return }
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result,
+                  transaction.productID == model.entitlements.trialProductID else { continue }
+            trialTransactionEvidence = [transaction.productID, transaction.environment == .xcode ? "xcode" : "other",
+                transaction.productType == .nonConsumable ? "NonConsumable" : "Other",
+                transaction.revocationDate == nil ? "active" : "revoked"].joined(separator: "|")
+        }
+    }
+    #endif
+
+    @ViewBuilder private var permanentPriceNotice: some View {
+        if let product = model.entitlements.proProduct {
+            Text(L10n.tr("永久解锁价格：\(product.displayPrice)。体验结束后可自行选择购买。"))
+                #if os(macOS)
+                .font(.caption).foregroundStyle(.secondary)
+                #endif
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("pro.permanentPriceNotice")
+        }
+    }
+
+    private var shouldOfferReload: Bool {
+        !model.entitlements.productsLoading && (model.entitlements.proProduct == nil ||
+            (model.entitlements.trialStartedAt == nil && model.entitlements.trialProduct == nil))
+    }
+
+    private var reloadProductsButton: some View {
+        Button { Task { await model.entitlements.loadProducts() } } label: {
+            FormActionLabel(title: L10n.tr("重新载入购买项目"), symbol: "arrow.clockwise")
+        }
+            .disabled(model.entitlements.busy)
+            .accessibilityIdentifier("pro.reloadProducts")
+    }
+
+    private func feature(_ title: String, icon: String) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: icon).foregroundStyle(.secondary)
+        }
+    }
+}

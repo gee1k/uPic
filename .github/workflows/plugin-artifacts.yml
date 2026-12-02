@@ -1,0 +1,80 @@
+name: Prepare plugin release artifacts (no publish)
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin to package (version comes from its manifest)
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - s3
+          - oss
+          - cos
+          - qiniu
+          - see
+          - imgur
+
+# This workflow only prepares reviewable artifacts. It has no release write
+# permission, signing keys, npm credentials or deployed update URL.
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify and package
+        run: |
+          npm --prefix PluginSDK ci
+          npm --prefix PluginSDK run check
+          python3 PluginSDK/tests/reference-vectors.py
+          npm --prefix PluginSDK run package
+      - name: Select independently versioned artifacts
+        env:
+          PLUGIN_SELECTION: ${{ inputs.plugin }}
+        run: |
+          node --input-type=module <<'JS'
+          import { mkdir, readFile, copyFile, writeFile } from 'node:fs/promises';
+          import { createHash } from 'node:crypto';
+          import { join, basename } from 'node:path';
+          const selection = process.env.PLUGIN_SELECTION;
+          if (!['all', 's3', 'oss', 'cos', 'qiniu', 'see', 'imgur'].includes(selection)) {
+            throw new Error('Unknown plugin selection');
+          }
+          const source = 'OfficialPlugins/dist';
+          const destination = 'artifacts/plugin-release';
+          const catalog = JSON.parse(await readFile(join(source, 'catalog.json'), 'utf8'));
+          catalog.plugins = catalog.plugins.filter(plugin =>
+            selection === 'all' || plugin.id === `app.upic.${selection}`);
+          if (catalog.plugins.length !== (selection === 'all' ? 6 : 1)) {
+            throw new Error('Missing requested package');
+          }
+          await mkdir(destination, { recursive: true });
+          for (const plugin of catalog.plugins) {
+            if (basename(plugin.file) !== plugin.file) throw new Error('Invalid package path');
+            const archive = await readFile(join(source, plugin.file));
+            if (createHash('sha256').update(archive).digest('hex') !== plugin.sha256) {
+              throw new Error('Package checksum mismatch');
+            }
+            await copyFile(join(source, plugin.file), join(destination, plugin.file));
+          }
+          await writeFile(join(destination, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+          console.log(`Prepared ${catalog.plugins.length} package(s); nothing was published.`);
+          JS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-release-candidate-${{ inputs.plugin }}-${{ github.run_number }}
+          path: artifacts/plugin-release/
+          if-no-files-found: error
+          retention-days: 14

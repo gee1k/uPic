@@ -1,0 +1,53 @@
+{
+  "name": "@upic/plugin-sdk",
+  "version": "0.14.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Provider-neutral ESM helpers, documented ABI types and portable uPic plugin build tools",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run typecheck && npm run check:types && node scripts/build.mjs --check && node --test tests/*.test.mjs",
+    "package": "node scripts/package.mjs",
+    "update": "node scripts/sign-update.mjs",
+    "typecheck": "tsc --project tsconfig.json",
+    "build:types": "node scripts/types.mjs",
+    "check:types": "node scripts/types.mjs --check",
+    "prepack": "npm run check:types"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  },
+  "type": "module",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/index.mjs"
+    }
+  },
+  "bin": {
+    "upic-plugin-build": "./scripts/build.mjs",
+    "upic-plugin-package": "./scripts/package.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.18.0",
+    "esbuild": "0.28.2",
+    "eslint-scope": "9.1.2"
+  },
+  "files": [
+    "src",
+    "types.d.ts",
+    "index.d.ts",
+    "scripts",
+    "template",
+    "examples",
+    "README.md",
+    "LICENSE",
+    "docs",
+    "declarations"
+  ]
+}

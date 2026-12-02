@@ -1,0 +1,241 @@
+import UPicLocalization
+import Foundation
+import SwiftUI
+import UPicDomain
+
+/// Shared, draft-only controls. Saving belongs to DestinationEditor; previews
+/// use fixed sample metadata and never consume random values or create jobs.
+struct FileSaveOptionsEditor: View {
+    @Binding var options: FileSaveOptions
+    let capability: FileSaveCapability
+    @State private var previewDate = Date.now
+    @FocusState private var focusedTemplate: TemplateKind?
+    private let previewID = UUID(uuidString: "7a3c8e91-5b24-4d60-a172-3f9b6e084c25")!
+
+    var body: some View {
+        #if os(iOS)
+        Section {
+            fields
+        } header: {
+            Text(L10n.tr("文件保存"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if capability == .serverAssigned {
+                    Text(L10n.tr("文件地址由此服务生成，不支持自定义目录和文件名。"))
+                        .accessibilityIdentifier("destination.fileSave.serverAssigned")
+                } else {
+                    Text(L10n.tr("以“旅行照片.jpg”为例"))
+                    if options.nameMode == .custom {
+                        Text(L10n.tr("扩展名会按实际上传格式自动补齐。"))
+                    }
+                    if mayReplaceExistingFile {
+                        Text(L10n.tr("同名文件可能被替换。使用随机名称或随机后缀可减少重名。"))
+                            .accessibilityIdentifier("destination.fileSave.overwriteHint")
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        #else
+        fields
+        #endif
+    }
+
+    @ViewBuilder private var fields: some View {
+        if capability == .serverAssigned {
+            #if os(macOS)
+            Text(L10n.tr("文件地址由此服务生成，不支持自定义目录和文件名。"))
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.tr("文件地址由此服务生成，不支持自定义目录和文件名。"))
+                .accessibilityIdentifier("destination.fileSave.serverAssigned")
+            #endif
+        } else {
+            if capability == .objectKey {
+                #if os(macOS)
+                ConfigurationFieldRow(L10n.tr("保存目录")) {
+                    directoryPicker
+                }
+                #else
+                directoryPicker
+                #endif
+                if options.directoryMode == .custom {
+                    templateField(L10n.tr("目录模板"), text: $options.directoryTemplate,
+                        placeholder: "blog/{year}/{month}/{day}", kind: .directory)
+                }
+            }
+            #if os(macOS)
+            ConfigurationFieldRow(L10n.tr("文件命名")) { namePicker }
+            #else
+            namePicker
+            #endif
+            if options.nameMode == .custom {
+                templateField(L10n.tr("名称模板"), text: $options.nameTemplate,
+                    placeholder: "{filename}-{random}", kind: .name)
+                #if os(macOS)
+                note(L10n.tr("扩展名会按实际上传格式自动补齐。"))
+                #endif
+            }
+            #if os(macOS)
+            if mayReplaceExistingFile {
+                note(L10n.tr("同名文件可能被替换。使用随机名称或随机后缀可减少重名。"))
+                    .accessibilityIdentifier("destination.fileSave.overwriteHint")
+            }
+            #endif
+            preview
+        }
+    }
+
+    private var directoryPicker: some View {
+        Picker(L10n.tr("保存目录"), selection: $options.directoryMode) {
+            Text(L10n.tr("根目录")).tag(FileSaveOptions.DirectoryMode.root)
+            Text(L10n.tr("按日期")).tag(FileSaveOptions.DirectoryMode.byDate)
+            Text(L10n.tr("自定义")).tag(FileSaveOptions.DirectoryMode.custom)
+        }.accessibilityIdentifier("destination.fileSave.directoryMode")
+    }
+
+    private var namePicker: some View {
+        Picker(L10n.tr("文件命名"), selection: $options.nameMode) {
+            Text(L10n.tr("随机名称")).tag(FileSaveOptions.NameMode.random)
+            Text(L10n.tr("原名加随机后缀")).tag(FileSaveOptions.NameMode.originalWithRandom)
+            Text(L10n.tr("保留原文件名")).tag(FileSaveOptions.NameMode.original)
+            Text(L10n.tr("自定义")).tag(FileSaveOptions.NameMode.custom)
+        }.accessibilityIdentifier("destination.fileSave.nameMode")
+    }
+
+    private enum TemplateKind: String { case directory, name }
+    private func templateField(_ title: String, text: Binding<String>, placeholder: String,
+                               kind: TemplateKind) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ConfigurationFieldRow(title, longValue: true) {
+                TextField(title, text: text, prompt: Text(placeholder))
+                    .autocorrectionDisabled()
+                    .focused($focusedTemplate, equals: kind)
+                    .onSubmit { focusedTemplate = nil }
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Template")
+            }
+            Menu {
+                ForEach(tokens(for: kind), id: \.0) { token, label in
+                    Button("\(label)  {\(token)}") { text.wrappedValue += "{\(token)}" }
+                }
+            } label: {
+                #if os(iOS)
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                        .font(.caption.weight(.bold))
+                    Text(L10n.tr("添加变量"))
+                        .font(.subheadline.weight(.medium))
+                }
+                .foregroundStyle(UPicTheme.brandAzure)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+                #else
+                FormActionLabel(title: L10n.tr("添加变量"), symbol: "plus")
+                #endif
+            }
+            .fixedSize()
+            .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Variables")
+            #if os(macOS)
+            .controlSize(.small)
+            .padding(.leading, 128)
+            #endif
+        }
+    }
+
+    private func tokens(for kind: TemplateKind) -> [(String, String)] {
+        let date = [("year", L10n.tr("年")), ("month", L10n.tr("月")), ("day", L10n.tr("日")),
+                    ("hour", L10n.tr("时")), ("minute", L10n.tr("分")), ("second", L10n.tr("秒"))]
+        return kind == .directory ? date : [("filename", L10n.tr("原文件名")), ("random", L10n.tr("随机标识")), ("uuid", "UUID")] + date
+    }
+
+    private var sampleLocation: Result<FileSaveLocation, Error> {
+        Result {
+            try options.validate(capability: capability)
+            var previewOptions = options
+            if capability == .filename { previewOptions.directoryMode = .root }
+            return try previewOptions.resolve(filename: L10n.tr("旅行照片.jpg"), date: previewDate,
+                identifier: previewID, timeZone: .current)
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        switch sampleLocation {
+        case let .success(location):
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: capability == .objectKey ? "folder" : "doc.text")
+                        .font(.caption2.weight(.semibold))
+                    Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                        .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(.secondary)
+                Text(location.objectKey)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(UPicTheme.elevatedSurface)
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                    .accessibilityValue(location.objectKey)
+                    .accessibilityIdentifier("destination.fileSave.preview")
+            }
+            .padding(.vertical, 4)
+            #else
+            VStack(alignment: .leading, spacing: 6) {
+                Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(location.objectKey)
+                    .font(.system(.footnote, design: .monospaced))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                    .accessibilityValue(location.objectKey)
+                    .accessibilityIdentifier("destination.fileSave.preview")
+                Text(L10n.tr("以“旅行照片.jpg”为例"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .padding(.leading, 128)
+            #endif
+        case let .failure(error):
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                Text(error.localizedDescription)
+                    .font(.footnote).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("destination.fileSave.error")
+        }
+    }
+
+    private var mayReplaceExistingFile: Bool {
+        options.nameMode == .original || (options.nameMode == .custom
+            && !options.nameTemplate.contains("{random}") && !options.nameTemplate.contains("{uuid}"))
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            .padding(.leading, 128)
+            #endif
+    }
+}

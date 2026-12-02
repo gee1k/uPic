@@ -1,0 +1,62 @@
+{
+  "version": "0.1.7",
+  "sdkVersion": 2,
+  "publisher": "uPic",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": [
+    "endpoint"
+  ],
+  "fields": [
+    {
+      "id": "endpoint",
+      "label": "上传地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://upload.qiniup.com",
+      "help": "填写空间所在区域的 HTTPS 上传域名；本版不自动查询区域。"
+    },
+    {
+      "id": "bucket",
+      "label": "存储空间",
+      "type": "text",
+      "required": true
+    },
+    {
+      "id": "publicBaseURL",
+      "label": "公开访问地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://images.example.com",
+      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+    },
+    {
+      "id": "accessKey",
+      "label": "Access Key ID",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "identifier"
+    },
+    {
+      "id": "secretKey",
+      "label": "Secret Access Key",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "secret"
+    }
+  ],
+  "id": "app.upic.qiniu",
+  "name": "七牛云 Kodo",
+  "description": "连接七牛云存储空间，生成可直接访问的分享链接。",
+  "homepage": "https://developer.qiniu.com/kodo/manual/upload-token",
+  "requiredCapabilities": [
+    "upload.naming",
+    "metadata.localization"
+  ],
+  "fileSaveCapability": "objectKey",
+  "defaultLocale": "zh-Hans",
+  "localizations": {
+    "en": "locales/en.json",
+    "zh-Hans": "locales/zh-Hans.json"
+  }
+}

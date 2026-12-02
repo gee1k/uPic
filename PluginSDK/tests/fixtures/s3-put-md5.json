@@ -1,0 +1,18 @@
+{
+  "description": "Independent Python hashlib/hmac vector; public synthetic keys, exact binary PUT body, nondefault port, Unicode key and temporary token.",
+  "bodyHex": "00ff800a0d616263",
+  "sha256": "a14385469695fbae13c964e696ee89fd6cc824ef498d0bdfb03a4498de5c4db7",
+  "md5": "9c8a11472cf868dad2bbf6aa1a57e0b5",
+  "contentMD5": "nIoRRyz4aNrSu/aqGlfgtQ==",
+  "timestamp": "20200913T122740Z",
+  "nowSeconds": 1600000060,
+  "endpoint": "https://bucket.storage.example:9443/bucket",
+  "publicBaseURL": "https://cdn.example/images",
+  "region": "us-east-1",
+  "objectKey": "folder/照片 +%.png",
+  "accessKey": "test-access",
+  "secretKey": "test-secret",
+  "sessionToken": "test/session+token=",
+  "canonicalSHA256": "6e10ed9ad7945b13cbec237547c38864e8ceef7734f46bed369431367c28ba3e",
+  "signature": "62abcad3163e80d1f1e2d7369e092fa6df702c3fd6a1c765fb56b9675065f297"
+}

@@ -1,0 +1,873 @@
+import UPicLocalization
+import SwiftUI
+import UniformTypeIdentifiers
+import UPicDomain
+import UPicPlugins
+
+struct PluginsView: View {
+    let model: AppModel
+    let onClose: (() -> Void)?
+
+    init(model: AppModel, onClose: (() -> Void)? = nil) {
+        self.model = model; self.onClose = onClose
+    }
+
+    @State var importing = false
+    @State var remoteURL = ""
+    @State var installing = false
+    @State var installationTask: Task<Void, Never>?
+    @State var installationRevision = UUID()
+    @State var pending: PluginPackage?
+    @State var pendingSelection: String?
+    @State var repairTarget: PluginRepairTarget?
+    @State var installationNotice: String?
+    @State var trusted: Set<String> = []
+    @State var unavailableVersions: Set<String> = []
+    @State var automaticUpdates: [String: Bool] = [:]
+    @State var trustedUpdateSources: [String: PluginUpdateSource] = [:]
+    @State var busy: Set<String> = []
+    @State var trustStateLoaded = false
+    @State var authorizationLoadError: String?
+    @State var authorizationLoadRevision = UUID()
+    @State var batchReview: [PluginPackage] = []
+    @State var reviewedVersions: Set<String> = []
+    @State var reviewErrors: [String: String] = [:]
+    @State var reviewNotices: [String: String] = [:]
+    @State var approvingBatch = false
+    @State var deactivating: PluginPackage?
+    @State var selectedPlugin: PluginPackage?
+    @State var showingURLInstall = false
+
+    enum PermissionMode {
+        case loading, inspection, versionApproval, updateSourceApproval
+    }
+
+    private var missingDestinations: [Destination] {
+        model.destinations.filter { destination in
+            !(model.plugins + model.pendingPlugins + model.disabledPlugins).contains { $0.manifest.id == destination.pluginID }
+        }
+    }
+
+    private var versions: [String] {
+        (model.plugins + model.pendingPlugins).map(versionKey)
+            + model.disabledPlugins.map { "disabled:" + versionKey($0) }
+            + model.pluginIssues.map { "issue:" + $0.id }
+    }
+
+    private var reviewCandidates: [PluginPackage] {
+        guard trustStateLoaded else { return [] }
+        var seen = Set<String>()
+        return (model.plugins + model.pendingPlugins).filter {
+            !unavailableVersions.contains(versionKey($0)) && !trusted.contains(versionKey($0))
+                && seen.insert(versionKey($0)).inserted
+        }.sorted {
+            $0.manifest.id == $1.manifest.id
+                ? $0.manifest.version.compare($1.manifest.version, options: .numeric) == .orderedDescending
+                : $0.manifest.id < $1.manifest.id
+        }
+    }
+
+    var body: some View {
+        pageContent
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, .folder, .package, .data]) { result in
+            switch result {
+            case .success(let url): install(url, repair: repairTarget)
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { model.error = error.localizedDescription }
+                repairTarget = nil
+            }
+        }
+        .sheet(isPresented: Binding(get: { pending != nil || !batchReview.isEmpty || selectedPlugin != nil || showingURLInstall },
+            set: { if !$0 { dismissReview(); batchReview = []; selectedPlugin = nil; showingURLInstall = false; repairTarget = nil } })) {
+            if let pending { permissionReview(pending) }
+            else if !batchReview.isEmpty { batchPermissionReview }
+            else if let selectedPlugin { pluginDetails(currentVersion(of: selectedPlugin)) }
+            else { urlInstall }
+        }
+        .task(id: versions) { await loadState() }
+        .confirmationDialog(L10n.tr("停用这个插件？"), isPresented: deactivationBinding(inDetails: false)) {
+            deactivationActions
+        } message: { Text(L10n.tr("停用后不能发起新的上传。配置、历史和已入队任务会保留；已有任务仍使用原先信任的固定版本。")) }
+    }
+
+    @ViewBuilder private var pageContent: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(L10n.tr("已安装插件")).font(.headline)
+                Spacer()
+                installMenu.menuStyle(.button).buttonStyle(.bordered).controlSize(.regular)
+            }.padding(.horizontal, 20).frame(height: 52)
+            Divider()
+            List { listSections }
+                .listStyle(.inset(alternatesRowBackgrounds: false))
+                .environment(\.defaultMinListRowHeight, 54)
+                .scrollContentBackground(.hidden)
+                .background(Color(nsColor: .controlBackgroundColor))
+            Divider()
+            HStack(spacing: 8) {
+                Text(L10n.tr("\(model.plugins.count + model.disabledPlugins.count) 个插件")).font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                if installing {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.tr("正在安装插件…")).font(.callout).foregroundStyle(.secondary)
+                    Button(L10n.tr("取消")) { cancelInstallation() }
+                        .accessibilityIdentifier("plugin.install.cancel")
+                }
+                if let onClose {
+                    Button(L10n.tr("完成"), action: onClose).keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("destination.plugins.done")
+                }
+            }.padding(.horizontal, 20).frame(height: 48)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
+        #else
+        List { listSections }
+            .listStyle(.insetGrouped)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle(L10n.tr("插件"))
+            .toolbar { ToolbarItem(placement: .primaryAction) { installMenu } }
+            .safeAreaInset(edge: .bottom) {
+                if installing {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                            .tint(UPicTheme.brandAzure)
+                        Text(L10n.tr("正在安装插件…"))
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        Button { cancelInstallation() } label: {
+                            Text(L10n.tr("取消"))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.primary.opacity(0.07), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("plugin.install.cancel")
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+                    .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+                    .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                    .padding(.bottom, 10)
+                }
+            }
+        #endif
+    }
+
+    private var installMenu: some View {
+        Menu {
+            Button(L10n.tr("从文件安装…"), systemImage: "doc.badge.plus") { beginInstallation(fromURL: false) }
+            Button(L10n.tr("从网址安装…"), systemImage: "link") { beginInstallation(fromURL: true) }
+        } label: { Label(L10n.tr("安装插件"), systemImage: "plus") }
+            .disabled(installing).accessibilityIdentifier("plugin.install")
+    }
+
+    @ViewBuilder private var listSections: some View {
+        if let installationNotice {
+            Section {
+                Label {
+                    Text(installationNotice)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+                .accessibilityIdentifier("plugin.install.result")
+            }
+        }
+        if !model.pluginIssues.isEmpty {
+            Section {
+                ForEach(model.pluginIssues) { issue in
+                    #if os(iOS)
+                    HStack(alignment: .top, spacing: 12) {
+                        IOSTintedSymbolBadge(symbol: "exclamationmark.triangle.fill", color: .orange, size: 36)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
+                                    .font(.subheadline.weight(.semibold))
+                                if let version = issue.version {
+                                    IOSMetadataPill(text: "v\(version)", tint: .orange, prominent: true)
+                                }
+                            }
+                            Text(issue.message)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let target = repairTarget(for: issue) {
+                                Menu {
+                                    Button(L10n.tr("从文件选择原包…")) { beginInstallation(repair: target, fromURL: false) }
+                                    Button(L10n.tr("从网址下载原包…")) { beginInstallation(repair: target, fromURL: true) }
+                                } label: {
+                                    Text(L10n.tr("重新安装版本 \(target.version)…"))
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(UPicTheme.brandAzure)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+                                }
+                                .disabled(installing)
+                                .accessibilityIdentifier("plugin.repair.\(target.id)@\(target.version)")
+                            }
+                            if let id = issue.pluginID, !(model.installedPluginVersions[id] ?? []).isEmpty {
+                                repairVersionMenu(id: id)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("plugin.issue.\(issue.id)")
+                    #else
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label {
+                            Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
+                                .font(.callout.weight(.medium))
+                        } icon: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
+                        if let version = issue.version {
+                            Text(L10n.tr("版本 \(version)")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(issue.message).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let target = repairTarget(for: issue) {
+                            Menu(L10n.tr("重新安装版本 \(target.version)…")) {
+                                Button(L10n.tr("从文件选择原包…")) { beginInstallation(repair: target, fromURL: false) }
+                                Button(L10n.tr("从网址下载原包…")) { beginInstallation(repair: target, fromURL: true) }
+                            }.disabled(installing)
+                                .accessibilityIdentifier("plugin.repair.\(target.id)@\(target.version)")
+                        }
+                        if let id = issue.pluginID, !(model.installedPluginVersions[id] ?? []).isEmpty {
+                            repairVersionMenu(id: id)
+                        }
+                    }.padding(.vertical, 4)
+                        .accessibilityIdentifier("plugin.issue.\(issue.id)")
+                    #endif
+                }
+                Text(L10n.tr("请从原发布者重新下载所列版本的原始安装包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
+                    .font(.caption).foregroundStyle(.secondary)
+                installMenu
+            } header: { Text(L10n.tr("需要修复")) }
+        }
+        if authorizationLoadError != nil {
+            Section { authorizationRecovery }
+        }
+        if !reviewCandidates.isEmpty {
+            Section {
+                #if os(iOS)
+                Button {
+                    reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
+                } label: {
+                    HStack(spacing: 12) {
+                        IOSSettingsBadge(symbol: "checklist", color: .orange)
+                        Text(L10n.tr("审核待确认版本（\(reviewCandidates.count)）"))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .tint(.primary)
+                #else
+                Button(L10n.tr("审核待确认版本（\(reviewCandidates.count)）"), systemImage: "checklist") {
+                    reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
+                }
+                #endif
+            }
+        }
+        if !missingDestinations.isEmpty {
+            Section {
+                ForEach(missingDestinations) { destination in missingPlugin(destination) }
+            } header: { Text(L10n.tr("尚未安装")) }
+        }
+        if !reviewCandidates.isEmpty {
+            Section {
+                ForEach(reviewCandidates, id: \.directory) { plugin in
+                    Button { review(plugin) } label: {
+                        detailRowLabel(plugin)
+                    }.buttonStyle(.plain)
+                    .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
+                    #if os(iOS)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
+                    #endif
+                }
+            } header: { Text(L10n.tr("待确认")) }
+        }
+        Section {
+            ForEach(model.plugins.filter { !trustStateLoaded || trusted.contains(versionKey($0)) }, id: \.manifest.id) { plugin in installedPlugin(plugin) }
+        } header: {
+            #if os(iOS)
+            Text(L10n.tr("已启用"))
+            #else
+            if !model.pendingPlugins.isEmpty || !model.disabledPlugins.isEmpty { Text(L10n.tr("已启用")) }
+            #endif
+        }
+        if !model.disabledPlugins.isEmpty {
+            Section {
+                ForEach(model.disabledPlugins, id: \.manifest.id) { plugin in
+                    HStack(spacing: 12) {
+                        Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }.buttonStyle(.plain)
+                        Button {
+                            Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
+                        } label: {
+                            #if os(iOS)
+                            Text(L10n.tr("启用"))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(UPicTheme.brandAzure)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+                            #else
+                            Text(L10n.tr("启用"))
+                            #endif
+                        }
+                        #if os(iOS)
+                        .buttonStyle(.plain)
+                        #endif
+                        .disabled(busy.contains(plugin.manifest.id))
+                        .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
+                    }
+                    #if os(iOS)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
+                    #endif
+                }
+            } header: { Text(L10n.tr("已停用")) }
+        }
+    }
+
+    func pluginRow(_ plugin: PluginPackage) -> some View {
+        #if os(iOS)
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(UPicTheme.elevatedSurface)
+                    .frame(width: 42, height: 42)
+                StorageServiceIcon(service: .identify(plugin), size: 26)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(plugin.localizedManifest().name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    IOSMetadataPill(
+                        text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                        tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                        prominent: true
+                    )
+                    Text("v\(plugin.manifest.version)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        #else
+        HStack(spacing: 12) {
+            StorageServiceIcon(service: .identify(plugin), size: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(plugin.localizedManifest().name).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装")) · \(plugin.manifest.version)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+        }.padding(.vertical, 3).contentShape(Rectangle())
+        #endif
+    }
+
+    private func installedPlugin(_ plugin: PluginPackage) -> some View {
+        HStack(spacing: 4) {
+            Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }
+                .buttonStyle(.plain).accessibilityIdentifier("plugin.details.\(plugin.manifest.id)")
+                .accessibilityHint(L10n.tr("查看插件详情"))
+            Menu {
+                Button(L10n.tr("插件详情")) { selectedPlugin = plugin }
+                Button(L10n.tr("查看当前版本权限")) { review(plugin) }
+                versionMenu(plugin)
+                Button(L10n.tr("停用插件"), role: .destructive) { deactivating = plugin }
+            } label: {
+                #if os(iOS)
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold)).foregroundStyle(Color.secondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                #else
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                #endif
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .accessibilityLabel(L10n.tr("管理插件"))
+                .disabled(busy.contains(plugin.manifest.id))
+                .accessibilityIdentifier("plugin.manage.\(plugin.manifest.id)")
+        }
+        #if os(iOS)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
+        #endif
+    }
+
+    private func detailRowLabel(_ plugin: PluginPackage, showsDisclosure: Bool = true) -> some View {
+        HStack(spacing: 8) {
+            pluginRow(plugin)
+            #if os(iOS)
+            if showsDisclosure {
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            #endif
+        }
+        #if os(iOS)
+        .frame(minHeight: 44)
+        #endif
+        .contentShape(Rectangle())
+    }
+
+    private func currentVersion(of plugin: PluginPackage) -> PluginPackage {
+        (model.plugins + model.disabledPlugins).first { $0.manifest.id == plugin.manifest.id } ?? plugin
+    }
+
+    @ViewBuilder func versionMenu(_ plugin: PluginPackage) -> some View {
+        let installed = model.installedPluginVersions[plugin.manifest.id] ?? []
+        if installed.count > 1 {
+            Menu(L10n.tr("切换已安装版本")) {
+                ForEach(installed, id: \.directory) { candidate in
+                    if unavailableVersions.contains(versionKey(candidate)) {
+                        Button(L10n.tr("\(candidate.manifest.version) · 暂不可用")) { }.disabled(true)
+                    } else if trusted.contains(versionKey(candidate)) {
+                        Button(candidate.manifest.version + (candidate.manifest.version == plugin.manifest.version ? L10n.tr(" · 当前版本") : "")) {
+                            Task { _ = await model.selectPluginVersion(id: plugin.manifest.id, version: candidate.manifest.version); await refresh() }
+                        }.disabled(candidate.manifest.version == plugin.manifest.version)
+                    } else { Button(L10n.tr("\(candidate.manifest.version) · 先审核权限")) { review(candidate, useAfterApproval: true) } }
+                }
+            }.disabled(!trustStateLoaded || busy.contains(plugin.manifest.id))
+        }
+    }
+
+    func deactivationBinding(inDetails: Bool) -> Binding<Bool> {
+        Binding(get: { deactivating != nil && (selectedPlugin != nil) == inDetails },
+                set: { if !$0 { deactivating = nil } })
+    }
+
+    @ViewBuilder var deactivationActions: some View {
+        if let plugin = deactivating {
+            Button(L10n.tr("停用 \(plugin.localizedManifest().name)"), role: .destructive) {
+                Task {
+                    let disabled = await model.setPluginEnabled(id: plugin.manifest.id, enabled: false)
+                    deactivating = nil
+                    if disabled { selectedPlugin = nil }
+                    await refresh()
+                }
+            }
+        }
+    }
+
+    func serviceDescription(_ plugin: PluginPackage) -> String {
+        plugin.localizedManifest().description
+    }
+
+    private func missingPlugin(_ destination: Destination) -> some View {
+        DisclosureGroup {
+            LabeledContent(L10n.tr("插件标识"), value: destination.pluginID).textSelection(.enabled)
+            if let version = destination.configuredPluginVersion { LabeledContent(L10n.tr("配置版本"), value: version) }
+            if let source = destination.pluginSourceURL, let url = packageURL(source) {
+                Button(L10n.tr("从已保存的来源安装")) { install(url, expectedID: destination.pluginID) }.disabled(installing)
+                Text(url.host ?? "").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(L10n.tr("没有可恢复的 HTTPS 来源，请从插件包或发布者提供的地址安装。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let message = model.pluginUpdateMessages[destination.pluginID] {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                #if os(iOS)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(UPicTheme.elevatedSurface)
+                        .frame(width: 42, height: 42)
+                    StorageServiceIcon(service: .identify(destination), size: 26)
+                }
+                #else
+                StorageServiceIcon(service: .identify(destination), size: 30)
+                #endif
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(destination.name).fontWeight(.medium)
+                    Text(L10n.tr("此上传目标需要安装插件")).font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(.vertical, 3)
+        }
+    }
+
+    func declaredUpdateSource(_ plugin: PluginPackage) -> PluginUpdateSource? {
+        PluginReviewAuthorization.declaredUpdateSource(plugin)
+    }
+
+    func hasTrustedUpdateSource(_ plugin: PluginPackage) -> Bool {
+        guard let declared = declaredUpdateSource(plugin) else { return false }
+        return trustedUpdateSources[plugin.manifest.id] == declared
+    }
+
+    func isDisabled(_ plugin: PluginPackage) -> Bool {
+        model.disabledPlugins.contains { $0.manifest.id == plugin.manifest.id }
+    }
+
+    func updatesUnavailable(_ plugin: PluginPackage) -> Bool {
+        !trustStateLoaded || unavailableVersions.contains(versionKey(plugin)) || isDisabled(plugin) || busy.contains(plugin.manifest.id)
+    }
+
+    func updateAvailabilityMessage(_ plugin: PluginPackage) -> String? {
+        if isDisabled(plugin) { return L10n.tr("重新启用插件后可检查更新。") }
+        if !hasTrustedUpdateSource(plugin) {
+            return plugin.manifest.updatePublicKey == nil
+                ? L10n.tr("发布者未提供签名公钥，请手动检查更新。")
+                : L10n.tr("自动更新需要先核对并信任更新来源。")
+        }
+        return nil
+    }
+
+    func permissionMode(_ plugin: PluginPackage) -> PermissionMode {
+        guard trustStateLoaded, !unavailableVersions.contains(versionKey(plugin)) else { return .loading }
+        guard trusted.contains(versionKey(plugin)) else { return .versionApproval }
+        let selected = (model.plugins + model.disabledPlugins).first { $0.manifest.id == plugin.manifest.id }
+        if !isDisabled(plugin), selected?.manifest.version == plugin.manifest.version,
+           declaredUpdateSource(plugin) != nil, !hasTrustedUpdateSource(plugin) {
+            return .updateSourceApproval
+        }
+        return .inspection
+    }
+
+    func permissionExplanation(_ plugin: PluginPackage) -> String {
+        if let notice = reviewNotices[versionKey(plugin)] { return notice }
+        if pendingSelection == versionKey(plugin) {
+            return L10n.tr("确认后将新上传改为版本 \(plugin.manifest.version)，并关闭自动更新。已有任务仍使用各自固定的版本；损坏的旧版本仍需恢复原包。请核对所列权限及更新来源。")
+        }
+        switch permissionMode(plugin) {
+        case .loading:
+            return authorizationLoadError ?? L10n.tr("正在读取本机授权状态。")
+        case .inspection:
+            return L10n.tr("此版本已在本机授权。插件可读取所配置目标的凭据，并向声明的网络地址发送上传内容。")
+        case .versionApproval:
+            return L10n.tr("发布者名称由插件提供。插件可读取所配置目标的凭据，并向声明的网络地址发送上传内容。请只信任你认可的来源。")
+        case .updateSourceApproval:
+            return L10n.tr("此版本已在本机授权。确认后，uPic 将信任下方地址及公钥对应的更新来源；新增权限仍需再次审核。")
+        }
+    }
+
+    @ViewBuilder func permissionConfirmation(_ plugin: PluginPackage) -> some View {
+        if pendingSelection == versionKey(plugin), permissionMode(plugin) != .loading {
+            Button(trusted.contains(versionKey(plugin)) ? L10n.tr("使用版本 \(plugin.manifest.version)") : L10n.tr("信任并使用 \(plugin.manifest.version)")) {
+                trust(plugin)
+            }.disabled(busy.contains(plugin.manifest.id))
+                .accessibilityIdentifier("plugin.permissions.authorize")
+        } else {
+            switch permissionMode(plugin) {
+            case .loading:
+                if authorizationLoadError != nil || unavailableVersions.contains(versionKey(plugin)) { authorizationRetry }
+                else { ProgressView().controlSize(.small).accessibilityLabel(L10n.tr("正在读取授权状态")) }
+            case .inspection:
+                Button(L10n.tr("完成")) { dismissReview() }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("plugin.permissions.done")
+            case .versionApproval, .updateSourceApproval:
+                let sourceOnly = permissionMode(plugin) == .updateSourceApproval
+                Button(sourceOnly ? L10n.tr("信任此更新来源") : declaredUpdateSource(plugin) == nil ? L10n.tr("信任此版本") : L10n.tr("信任版本与更新来源")) {
+                    trust(plugin)
+                }
+                .disabled(busy.contains(plugin.manifest.id))
+                .accessibilityIdentifier("plugin.permissions.authorize")
+            }
+        }
+    }
+
+    private var authorizationRetry: some View {
+        Button(L10n.tr("重试")) { Task { await loadState() } }
+            .accessibilityLabel(L10n.tr("重新读取插件授权状态"))
+            .accessibilityIdentifier("plugin.authorization.retry")
+    }
+
+    @ViewBuilder var authorizationRecovery: some View {
+        if let authorizationLoadError {
+            #if os(iOS)
+            HStack(alignment: .top, spacing: 12) {
+                IOSTintedSymbolBadge(symbol: "exclamationmark.shield.fill", color: .orange, size: 36)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(authorizationLoadError)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(authorizationLoadError)
+                        .accessibilityIdentifier("plugin.authorization.error")
+                    Button { Task { await loadState() } } label: {
+                        Text(L10n.tr("重试"))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(UPicTheme.brandAzure)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.tr("重新读取插件授权状态"))
+                    .accessibilityIdentifier("plugin.authorization.retry")
+                }
+            }
+            .padding(.vertical, 4)
+            #else
+            Label(authorizationLoadError, systemImage: "exclamationmark.circle")
+                .font(.callout).foregroundStyle(.secondary)
+                .accessibilityElement(children: .ignore).accessibilityLabel(authorizationLoadError)
+                .accessibilityIdentifier("plugin.authorization.error")
+            authorizationRetry
+            #endif
+        }
+    }
+
+    func versionKey(_ plugin: PluginPackage) -> String { plugin.manifest.id + "@" + plugin.manifest.version }
+
+    func review(_ plugin: PluginPackage, useAfterApproval: Bool = false) {
+        pendingSelection = useAfterApproval ? versionKey(plugin) : nil
+        reviewNotices.removeValue(forKey: versionKey(plugin))
+        pending = plugin
+    }
+
+    func dismissReview() { pending = nil; pendingSelection = nil }
+
+    private func repairTarget(for issue: PluginCatalogIssue) -> PluginRepairTarget? {
+        guard let id = issue.pluginID, let version = issue.version else { return nil }
+        let name = model.installedPluginVersions[id]?.first?.localizedManifest().name ?? issue.bundleName ?? id
+        return PluginRepairTarget(id: id, version: version, name: name)
+    }
+
+    private func beginInstallation(repair: PluginRepairTarget? = nil, fromURL: Bool) {
+        guard !installing else { return }
+        repairTarget = repair
+        installationNotice = nil
+        if fromURL { remoteURL = ""; showingURLInstall = true }
+        else { importing = true }
+    }
+
+    private func repairVersionMenu(id: String) -> some View {
+        Menu(L10n.tr("选择其他已安装版本")) {
+            ForEach(model.installedPluginVersions[id] ?? [], id: \.directory) { candidate in
+                Button(candidate.manifest.version + (trusted.contains(versionKey(candidate)) ? "" : L10n.tr(" · 先审核权限"))) {
+                    if trusted.contains(versionKey(candidate)) {
+                        Task { _ = await model.selectPluginVersion(id: id, version: candidate.manifest.version); await refresh() }
+                    } else { review(candidate, useAfterApproval: true) }
+                }.disabled(unavailableVersions.contains(versionKey(candidate)))
+            }
+        }.disabled(!trustStateLoaded || busy.contains(id))
+            .accessibilityIdentifier("plugin.repair.version.\(id)")
+    }
+
+    var urlValidationMessage: String? {
+        guard !remoteURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, packageURL(remoteURL) == nil else { return nil }
+        return L10n.tr("请填写完整的 HTTPS 插件包地址，不包含账号、密码或片段。")
+    }
+
+    func packageURL(_ value: String) -> URL? {
+        try? PluginNetworkPolicy.securePackageURL(value.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func loadState() async {
+        let revision = UUID()
+        authorizationLoadRevision = revision
+        trustStateLoaded = false
+        authorizationLoadError = nil
+        var trusted = Set<String>(), unavailable = Set<String>()
+        var sources: [String: PluginUpdateSource] = [:], automatic: [String: Bool] = [:]
+        for candidate in model.installedPluginVersions.values.flatMap({ $0 }) {
+            do {
+                if try await model.catalog.isTrusted(candidate) { trusted.insert(versionKey(candidate)) }
+            } catch { unavailable.insert(versionKey(candidate)) }
+        }
+        for plugin in model.plugins + model.disabledPlugins {
+            do {
+                if try await model.catalog.isTrusted(plugin) { trusted.insert(versionKey(plugin)) }
+                automatic[plugin.manifest.id] = try await model.catalog.automaticUpdatesEnabled(for: plugin.manifest.id)
+                if let source = try await model.catalog.updateSource(for: plugin.manifest.id) { sources[plugin.manifest.id] = source }
+            } catch {
+                unavailable.insert(versionKey(plugin))
+                trusted.remove(versionKey(plugin))
+                sources.removeValue(forKey: plugin.manifest.id)
+                automatic.removeValue(forKey: plugin.manifest.id)
+            }
+        }
+        guard !Task.isCancelled, authorizationLoadRevision == revision else { return }
+        self.trusted = trusted.subtracting(unavailable)
+        unavailableVersions = unavailable
+        automaticUpdates = automatic; trustedUpdateSources = sources; trustStateLoaded = true
+        authorizationLoadError = unavailable.isEmpty ? nil : L10n.tr("部分插件的授权状态无法读取，请重试。")
+    }
+
+    func refresh() async { await model.refresh(); await loadState() }
+
+    private func trust(_ plugin: PluginPackage) {
+        let mode = permissionMode(plugin)
+        let selectAfterReview = pendingSelection == versionKey(plugin)
+        guard mode == .versionApproval || mode == .updateSourceApproval || selectAfterReview else { return }
+        busy.insert(plugin.manifest.id)
+        Task {
+            defer { busy.remove(plugin.manifest.id) }
+            do {
+                if selectAfterReview {
+                    let outcome = try await PluginReviewAuthorization.authorizeAndSelectVersion(plugin, catalog: model.catalog)
+                    let enabled = try await model.catalog.isEnabled(for: plugin.manifest.id)
+                    let message = PluginReviewAuthorization.selectionMessage(version: plugin.manifest.version, enabled: enabled, outcome: outcome)
+                    model.pluginUpdateMessages[plugin.manifest.id] = message
+                    installationNotice = message
+                    reviewNotices.removeValue(forKey: versionKey(plugin))
+                    dismissReview()
+                } else if mode == .updateSourceApproval {
+                    try await PluginReviewAuthorization.authorizeUpdateSource(plugin, catalog: model.catalog)
+                    model.pluginUpdateMessages[plugin.manifest.id] = L10n.tr("已信任此签名更新来源")
+                    reviewNotices.removeValue(forKey: versionKey(plugin))
+                    dismissReview()
+                } else {
+                    let outcome = try await PluginReviewAuthorization.authorizeVersion(plugin, catalog: model.catalog)
+                    let message = outcome.message(version: plugin.manifest.version)
+                    model.pluginUpdateMessages[plugin.manifest.id] = message
+                    if outcome == .complete {
+                        reviewNotices.removeValue(forKey: versionKey(plugin))
+                        dismissReview()
+                    } else {
+                        reviewNotices[versionKey(plugin)] = message
+                    }
+                }
+            } catch { model.error = error.localizedDescription }
+            await refresh()
+        }
+    }
+
+    func trustReviewedPlugins() {
+        let selected = batchReview.filter {
+            reviewedVersions.contains(versionKey($0)) && !unavailableVersions.contains(versionKey($0))
+        }
+        guard !selected.isEmpty else { return }
+        approvingBatch = true
+        Task {
+            defer { approvingBatch = false }
+            var completed = Set<String>()
+            for plugin in selected {
+                let key = versionKey(plugin)
+                busy.insert(plugin.manifest.id)
+                do {
+                    let outcome = try await PluginReviewAuthorization.authorizeVersion(plugin, catalog: model.catalog)
+                    completed.insert(key)
+                    reviewErrors.removeValue(forKey: key)
+                    let message = outcome.message(version: plugin.manifest.version)
+                    model.pluginUpdateMessages[plugin.manifest.id] = message
+                    if outcome != .complete { reviewNotices[key] = message }
+                } catch { reviewErrors[key] = error.localizedDescription }
+                reviewedVersions.remove(key)
+                busy.remove(plugin.manifest.id)
+            }
+            batchReview.removeAll { completed.contains(versionKey($0)) }
+            await refresh()
+        }
+    }
+
+    func setAutomaticUpdates(_ enabled: Bool, for plugin: PluginPackage) {
+        guard !updatesUnavailable(plugin) else { return }
+        busy.insert(plugin.manifest.id)
+        Task {
+            defer { busy.remove(plugin.manifest.id) }
+            do {
+                try await model.catalog.setAutomaticUpdates(for: plugin.manifest.id, enabled: enabled)
+                automaticUpdates[plugin.manifest.id] = enabled
+                await refresh()
+            } catch { model.pluginUpdateMessages[plugin.manifest.id] = error.localizedDescription }
+        }
+    }
+
+    func checkForUpdate(_ plugin: PluginPackage) {
+        guard !updatesUnavailable(plugin) else { return }
+        let id = plugin.manifest.id
+        busy.insert(id)
+        model.pluginUpdateMessages[id] = L10n.tr("正在检查更新…")
+        Task {
+            defer { busy.remove(id) }
+            do {
+                let update: PluginPackage?
+                if try await model.catalog.updateSource(for: id) != nil {
+                    update = try await model.catalog.downloadVerifiedUpdate(for: id)
+                } else if let offer = try await model.catalog.checkForUpdate(for: plugin) {
+                    update = try await model.catalog.install(update: offer)
+                } else { update = nil }
+                if let update {
+                    model.pluginUpdateMessages[id] = L10n.tr("版本 \(update.manifest.version) 已下载，请确认权限")
+                    review(update)
+                } else { model.pluginUpdateMessages[id] = L10n.tr("当前已是最新版本") }
+                await refresh()
+            } catch { model.pluginUpdateMessages[id] = error.localizedDescription }
+        }
+    }
+
+    func install(_ url: URL, expectedID: String? = nil, repair: PluginRepairTarget? = nil) {
+        guard !installing else { return }
+        let revision = UUID()
+        installationRevision = revision
+        installing = true
+        installationTask = Task {
+            let scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                if installationRevision == revision { installing = false; installationTask = nil }
+            }
+            do {
+                let plugin: PluginPackage
+                if let repair { plugin = try await repair.install(from: url, catalog: model.catalog) }
+                else { plugin = try await model.catalog.install(from: url, expectedID: expectedID) }
+                guard installationRevision == revision, !Task.isCancelled else {
+                    // Installation may have committed just before cancellation.
+                    // Keep that untrusted package and refresh its actual state.
+                    Task { await model.refresh() }
+                    return
+                }
+                await refresh()
+                guard installationRevision == revision, !Task.isCancelled else { return }
+                if let repair {
+                    let isTrusted = try await model.catalog.isTrusted(plugin)
+                    let enabled = try await model.catalog.isEnabled(for: plugin.manifest.id)
+                    guard installationRevision == revision, !Task.isCancelled else { return }
+                    let message = repair.completionMessage(trusted: isTrusted, enabled: enabled)
+                    installationNotice = message
+                    model.pluginUpdateMessages[plugin.manifest.id] = message
+                    if !isTrusted {
+                        review(plugin)
+                        reviewNotices[versionKey(plugin)] = message
+                    }
+                } else {
+                    review(plugin)
+                }
+                repairTarget = nil
+                showingURLInstall = false
+            } catch {
+                guard installationRevision == revision, !Task.isCancelled else { return }
+                if error is CancellationError { return }
+                let message = repair?.failureMessage(error) ?? error.localizedDescription
+                if let id = repair?.id ?? expectedID { model.pluginUpdateMessages[id] = message }
+                model.error = message
+            }
+        }
+    }
+
+    func cancelInstallation() {
+        let wasInstalling = installing
+        installationRevision = UUID()
+        installationTask?.cancel()
+        installationTask = nil
+        installing = false
+        showingURLInstall = false
+        repairTarget = nil
+        if wasInstalling { Task { await loadState() } }
+    }
+}

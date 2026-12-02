@@ -1,0 +1,7 @@
+{
+  "plugin.name": "Custom upload service example",
+  "plugin.description": "Development template; replace the request, signing and response logic with your service protocol.",
+  "fields.endpoint.label": "Upload endpoint",
+  "fields.endpoint.placeholder": "https://upload.example.invalid/upload",
+  "fields.token.label": "Access token"
+}

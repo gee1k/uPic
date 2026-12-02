@@ -1,0 +1,1434 @@
+import SwiftUI
+import UPicLocalization
+import PhotosUI
+import UniformTypeIdentifiers
+import UPicData
+import UPicDomain
+import UPicEngine
+#if os(macOS)
+import AppKit
+#endif
+
+struct UploadView: View {
+    @Bindable var model: AppModel
+    var addDestination: () -> Void
+    var managePlugins: () -> Void
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showingPhotos = false
+    @State private var photoDestination: Destination?
+    @State private var photoGeneration: UUID?
+    @State private var photoPreparation: Task<Void, Never>?
+    @State private var photoAuthorization: Task<Void, Never>?
+    @State private var photoAuthorizationRevision = UUID()
+    @State private var preparedPhotoCount = 0
+    @State private var photoCount = 0
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var dropPreparation: Task<Void, Never>?
+    @State private var dropSelection: UploadSelection?
+    @State private var dropRevision = UUID()
+    @State private var preparedDropCount = 0
+    @State private var dropCount = 0
+    @State private var previewRecord: UploadRecord?
+    @State private var detailRecord: UploadRecord?
+    #endif
+    @State private var targeted = false
+    @State private var adding = false
+    @State private var importingLegacy = false
+    @State private var legacyOnDeviceSummary: LegacyOnDeviceSummary?
+    @State private var editingDestination: Destination?
+    @State private var showingPlugins = false
+    private var batches: [UploadBatch] { UploadBatch.group(model.jobs) }
+    private var destination: Destination? { model.destinations.first { $0.id == model.selectedDestinationID } }
+    private var targetIsReady: Bool { model.canUploadToSelectedDestination }
+
+    var body: some View {
+        rootContent
+            .sheet(isPresented: $adding) { DestinationEditor(model: model, existing: nil) }
+            .sheet(isPresented: $importingLegacy, onDismiss: {
+                Task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
+            }) { LegacyImportView(model: model, autoLoadOnDevice: true) }
+            .sheet(item: $editingDestination) { DestinationEditor(model: model, existing: $0) }
+            #if os(iOS)
+            .sheet(isPresented: $showingPlugins) {
+                NavigationStack {
+                    PluginsView(model: model)
+                        .navigationTitle(L10n.tr("插件"))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) { showingPlugins = false } } }
+                }
+            }
+            .sheet(item: $previewRecord) { record in
+                HistoryPreviewView(
+                    record: record,
+                    thumbnailData: historyThumbnailData(model: model, record: record),
+                    copy: { model.copy(model.output(url: record.url, filename: record.filename)) }
+                )
+            }
+            .sheet(item: $detailRecord) { record in
+                HistoryDetailView(model: model, record: record)
+            }
+            #endif
+            .onChange(of: photoItems) { _, items in
+                handlePhotoItemsChange(items)
+            }
+            .onChange(of: model.snapshotGeneration) { _, _ in
+                cancelPhotoSelection()
+                #if os(iOS)
+                cancelDrop()
+                previewRecord = nil
+                detailRecord = nil
+                #endif
+            }
+            .onChange(of: model.destinations) { _, destinations in
+                #if os(iOS)
+                if let selection = dropSelection,
+                   !destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) {
+                    cancelDrop()
+                    model.uploadNotice = L10n.tr("上传目标已更改，请重新拖入文件。")
+                }
+                #endif
+                guard let captured = photoDestination,
+                      !destinations.contains(where: { $0.id == captured.id && $0.revision == captured.revision }) else { return }
+                cancelPhotoSelection()
+                model.uploadNotice = L10n.tr("上传目标已更改，请重新选择照片。")
+            }
+    }
+
+    private var rootContent: some View {
+        Group {
+            if model.destinations.isEmpty && model.jobs.isEmpty { welcome }
+            else {
+                #if os(macOS)
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        targetPicker.fixedSize(horizontal: true, vertical: false)
+                            .disabled(model.isPreparingFileSelection)
+                        Spacer(minLength: 16)
+                        Button(L10n.tr("粘贴"), systemImage: "doc.on.clipboard") { pasteClipboard() }
+                            .help(MacKeyboardShortcuts.shared.displayText(for: .paste).map { L10n.tr("粘贴并上传（\($0)）") } ?? L10n.tr("粘贴并上传"))
+                            .disabled(!targetIsReady || model.isPreparingFileSelection)
+                        Button(L10n.tr("选择文件…"), systemImage: "folder") { model.requestFileSelection() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!targetIsReady || model.isPreparingFileSelection)
+                    }.padding(.horizontal, 20).frame(minHeight: 64)
+                    if model.isPreparingFileSelection {
+                        HStack {
+                            ProgressView(L10n.tr("正在准备上传…")).controlSize(.small)
+                            Spacer()
+                            Button(L10n.tr("取消")) { model.cancelFileSelectionRequest() }
+                        }.padding(.horizontal, 20).padding(.bottom, 12)
+                            .accessibilityIdentifier("upload.fileAuthorization")
+                    }
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text(L10n.tr("上传任务")).font(.subheadline.weight(.medium))
+                            Spacer()
+                            if !model.jobs.isEmpty {
+                                Text(L10n.tr("\(model.jobs.count) 个文件")).font(.caption).foregroundStyle(.secondary)
+                                uploadMenu.menuStyle(.borderlessButton).fixedSize()
+                            }
+                        }.padding(.horizontal, 16).frame(height: 34)
+                        Divider()
+                        Group {
+                            if batches.isEmpty {
+                                VStack(spacing: 10) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 30, weight: .light)).foregroundStyle(.tertiary)
+                                    Text(targeted ? L10n.tr("松开即可上传") : L10n.tr("将文件拖到这里"))
+                                        .font(.callout).foregroundStyle(.secondary)
+                                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                ScrollView { activity.padding(.horizontal, 16).padding(.vertical, 6) }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(targeted ? Color.accentColor.opacity(0.06) : Color(nsColor: .textBackgroundColor))
+                    }
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.5) }
+                    .padding(.horizontal, 20)
+                    HStack {
+                        if let notice = model.uploadNotice {
+                            Text(notice).lineLimit(1).accessibilityIdentifier("upload.notice")
+                        } else if !model.jobs.isEmpty {
+                            Text(L10n.tr("\(model.jobs.filter { $0.state == .succeeded }.count) 个文件已完成"))
+                        }
+                        Spacer()
+                        Picker(L10n.tr("链接格式"), selection: Binding(
+                            get: { model.snapshot.preferences.outputFormat },
+                            set: { format in
+                                guard let generation = model.snapshotGeneration else { return }
+                                Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
+                            })) {
+                                ForEach(OutputFormat.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.fixedSize().controlSize(.small)
+                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).frame(height: 48)
+                }
+                .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
+                .dropDestination(for: URL.self) { urls, _ in
+                    guard !urls.isEmpty, urls.allSatisfy(\.isFileURL), let selection = model.captureUploadSelection() else { return false }
+                    Task { await model.upload(urls, to: selection.destination, expectedGeneration: selection.generation) }
+                    return true
+                } isTargeted: { targeted = $0 }
+                #else
+                iosWorkbench
+                #endif
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("upload.page")
+        #if os(iOS)
+        .onDrop(of: IOSDropFiles.acceptedTypeIdentifiers, isTargeted: $targeted, perform: receiveDrop)
+        .overlay {
+            if targeted && targetIsReady && !isPreparingInput {
+                ZStack {
+                    UPicTheme.brandAzure.opacity(0.14).ignoresSafeArea()
+                    VStack(spacing: 10) {
+                        UPicCloudMark(size: 56)
+                        Text(L10n.tr("松开即可上传"))
+                            .font(.headline)
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 22)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .strokeBorder(UPicTheme.brandAzure.opacity(0.35), lineWidth: 1.5)
+                    }
+                }.allowsHitTesting(false)
+            }
+        }
+        .onDisappear { cancelDrop() }
+        .toolbar {
+            if !model.destinations.isEmpty || !model.jobs.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 10) {
+                        if !model.destinations.isEmpty {
+                            iosOutputFormatMenu
+                        }
+                        if !model.jobs.isEmpty {
+                            uploadMenu
+                        }
+                    }
+                }
+            }
+        }
+        #endif
+    }
+
+    private func handlePhotoItemsChange(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty, photoPreparation == nil,
+              let destination = photoDestination, let generation = photoGeneration else { return }
+        preparedPhotoCount = 0; photoCount = items.count
+        photoPreparation = Task {
+            var urls: [URL] = []
+            defer {
+                TemporaryUploadFiles.cleanUp(urls)
+                photoItems = []; photoPreparation = nil
+                photoDestination = nil; photoGeneration = nil
+            }
+            do {
+                for item in items {
+                    try Task.checkCancellation()
+                    guard let file = try await item.loadTransferable(type: PickedFile.self) else {
+                        throw UPicError.message(L10n.tr("无法读取所选照片，请重新选择。"))
+                    }
+                    urls.append(file.url)
+                    try Task.checkCancellation()
+                    preparedPhotoCount += 1
+                }
+                await model.upload(urls, to: destination, expectedGeneration: generation)
+            } catch is CancellationError {
+                // Cancellation is an intentional action, not an error alert.
+            } catch {
+                if !Task.isCancelled { model.error = L10n.tr("无法读取所选照片，请稍后重试。") }
+            }
+        }
+    }
+
+    private func cancelPhotoSelection() {
+        showingPhotos = false
+        photoAuthorizationRevision = UUID()
+        photoAuthorization?.cancel(); photoAuthorization = nil
+        photoPreparation?.cancel()
+        if photoPreparation == nil {
+            photoDestination = nil; photoGeneration = nil; photoItems = []
+        }
+    }
+
+    private func beginPhotoSelection() {
+        #if os(iOS)
+        guard dropPreparation == nil else { return }
+        #endif
+        guard photoAuthorization == nil, photoPreparation == nil, !model.isPreparingFileSelection,
+              let selection = model.captureUploadSelection() else { return }
+        let revision = UUID()
+        photoAuthorizationRevision = revision
+        photoDestination = selection.destination; photoGeneration = selection.generation
+        photoAuthorization = Task {
+            defer { if photoAuthorizationRevision == revision { photoAuthorization = nil } }
+            guard await model.authorizeFilePreparation(selection), !Task.isCancelled,
+                  photoAuthorizationRevision == revision else { return }
+            showingPhotos = true
+        }
+    }
+
+    private var uploadMenu: some View {
+        Menu {
+            Button(L10n.tr("取消所有上传"), systemImage: "xmark.circle") { Task { await model.cancelActiveUploads() } }
+                .disabled(!model.jobs.contains { !$0.state.isTerminal })
+            Button(L10n.tr("清除已完成任务"), systemImage: "checkmark.circle") { Task { await model.clearCompletedUploads() } }
+                .disabled(!model.jobs.contains { $0.state == .succeeded })
+        } label: { Label(L10n.tr("任务操作"), systemImage: "ellipsis.circle") }
+        .help(L10n.tr("管理本机上传任务")).accessibilityIdentifier("upload.taskActions")
+    }
+
+    private func pasteClipboard() {
+        let selection = model.captureUploadSelection()
+        Task { await model.paste(selection: selection) }
+    }
+
+    #if os(iOS)
+    private var isPreparingInput: Bool {
+        photoPreparation != nil || photoAuthorization != nil || dropPreparation != nil || model.isPreparingFileSelection
+    }
+
+    /// Capture the target before asking a provider for bytes. A later target
+    /// selection or account change must never redirect an in-flight drop.
+    private func receiveDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard !isPreparingInput, !showingPhotos, IOSDropFiles.canReceive(providers),
+              let selection = model.captureUploadSelection() else { return false }
+        let revision = UUID()
+        dropRevision = revision; dropSelection = selection
+        preparedDropCount = 0; dropCount = providers.count
+        dropPreparation = Task {
+            defer {
+                if dropRevision == revision { dropPreparation = nil; dropSelection = nil }
+            }
+            guard await model.authorizeFilePreparation(selection), !Task.isCancelled,
+                  dropRevision == revision else { return }
+            do {
+                let batch = try await IOSDropFiles.receive(providers) { prepared, _ in
+                    if dropRevision == revision { preparedDropCount = prepared }
+                }
+                defer { IOSDropFiles.cleanUp(batch) }
+                try Task.checkCancellation()
+                guard dropRevision == revision, model.snapshotGeneration == selection.generation else { return }
+                guard !batch.files.isEmpty else {
+                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+                    return
+                }
+                let jobs = await model.upload(batch.files, to: selection.destination, expectedGeneration: selection.generation)
+                if !jobs.isEmpty, !batch.failures.isEmpty, !Task.isCancelled, model.snapshotGeneration == selection.generation {
+                    model.uploadNotice = L10n.tr("有 \(batch.failures.count) 个文件无法读取，其余文件已加入上传队列。")
+                }
+            } catch is CancellationError {
+                // An intentional cancellation has no alert and no retained files.
+            } catch {
+                if !Task.isCancelled, model.snapshotGeneration == selection.generation {
+                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+                }
+            }
+        }
+        return true
+    }
+
+    private func cancelDrop() {
+        dropRevision = UUID()
+        dropPreparation?.cancel(); dropPreparation = nil; dropSelection = nil
+        targeted = false
+    }
+
+    private var iosOutputFormatMenu: some View {
+        let generation = model.snapshotGeneration
+        let formatBinding = Binding<OutputFormat>(
+            get: { model.snapshot.preferences.outputFormat },
+            set: { format in
+                guard let generation, generation == model.snapshotGeneration else { return }
+                Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
+            }
+        )
+        return Menu {
+            Picker(L10n.tr("链接格式"), selection: formatBinding) {
+                ForEach(OutputFormat.allCases, id: \.self) { format in
+                    Text(format.label).tag(format)
+                }
+            }.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "link")
+                    .font(.caption.weight(.semibold))
+                Text(model.snapshot.preferences.outputFormat.label)
+                    .font(.subheadline.weight(.medium))
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .accessibilityLabel(L10n.tr("链接格式"))
+        .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+        .accessibilityIdentifier("upload.outputFormat")
+    }
+
+    private var iosWorkbench: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                targetPicker
+                    .disabled(isPreparingInput)
+                    .padding(16)
+                    .iosFlagshipCard()
+
+                if model.isPreparingFileSelection {
+                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.fileAuthorization") {
+                        model.cancelFileSelectionRequest()
+                    }
+                    .padding(16)
+                    .iosFlagshipCard()
+                }
+                if photoAuthorization != nil {
+                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.photoAuthorization") {
+                        cancelPhotoSelection()
+                    }
+                    .padding(16)
+                    .iosFlagshipCard()
+                }
+                if photoPreparation != nil {
+                    UploadPreparationRow(title: L10n.tr("正在准备照片 \(preparedPhotoCount)/\(photoCount)"),
+                        subtitle: L10n.tr("上传到 \(photoDestination?.name ?? "")"), identifier: "upload.photoPreparation") {
+                        photoPreparation?.cancel()
+                    }
+                    .padding(16)
+                    .iosFlagshipCard()
+                }
+                if dropPreparation != nil {
+                    UploadPreparationRow(title: L10n.tr("正在接收文件 \(preparedDropCount)/\(dropCount)"),
+                        subtitle: dropSelection?.destination.name, identifier: "upload.dropPreparation") {
+                        cancelDrop()
+                    }
+                    .padding(16)
+                    .iosFlagshipCard()
+                }
+
+                iosHeroDeck
+
+                if let notice = model.uploadNotice {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(UPicTheme.brandAzure)
+                            .padding(.top, 1)
+                        Text(notice)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("upload.notice")
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .iosFlagshipCard(radius: UPicTheme.tileRadius)
+                }
+
+                if !batches.isEmpty {
+                    iosUploadQueueSection
+                } else if !model.records.isEmpty {
+                    iosRecentSection
+                }
+            }
+            .padding(.horizontal, horizontalSizeClass == .regular ? 28 : UPicTheme.pageHorizontalPadding)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
+            .iosCenteredColumn(maxWidth: UPicTheme.readableContentMaxWidth)
+        }
+        .background(UPicTheme.canvasBackground.ignoresSafeArea())
+    }
+
+    private var iosHeroDeck: some View {
+        let disabled = isPreparingInput || !targetIsReady
+        return VStack(spacing: 12) {
+            Button {
+                beginPhotoSelection()
+            } label: {
+                HStack(spacing: 16) {
+                    ZStack {
+                        Circle()
+                            .fill(.white.opacity(0.20))
+                            .frame(width: 54, height: 54)
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.tr("选择照片"))
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(L10n.tr("相册直传，即刻生成链接"))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.88))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.right")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(.white.opacity(0.18), in: Circle())
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous)
+                        .fill(UPicTheme.brandGradient)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous)
+                        .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+                }
+                .shadow(color: UPicTheme.brandAzure.opacity(disabled ? 0 : 0.24), radius: 14, y: 6)
+            }
+            .buttonStyle(IOSCardPressStyle())
+            .photosPicker(isPresented: $showingPhotos, selection: $photoItems, selectionBehavior: .ordered,
+                          matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 12) {
+                        iosFileTile
+                        iosPasteTile
+                    }
+                } else {
+                    HStack(spacing: 12) {
+                        iosFileTile
+                        iosPasteTile
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "hand.draw")
+                    .font(.caption)
+                Text(L10n.tr("支持从其他 App 直接拖入照片或文件"))
+                    .font(.caption)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+        }
+        .opacity(disabled ? 0.52 : 1.0)
+        .disabled(disabled)
+    }
+
+    private var iosFileTile: some View {
+        Button { model.requestFileSelection() } label: {
+            iosSecondaryActionTile(
+                title: L10n.tr("选择文件"),
+                subtitle: L10n.tr("文档与任意格式"),
+                symbol: "folder.fill",
+                tint: .indigo
+            )
+        }
+        .buttonStyle(IOSCardPressStyle())
+    }
+
+    private var iosPasteTile: some View {
+        Button { pasteClipboard() } label: {
+            iosSecondaryActionTile(
+                title: L10n.tr("粘贴并上传"),
+                subtitle: L10n.tr("剪贴板图片或文本"),
+                symbol: "doc.on.clipboard.fill",
+                tint: .teal
+            )
+        }
+        .buttonStyle(IOSCardPressStyle())
+    }
+
+    private func iosSecondaryActionTile(title: String, subtitle: String, symbol: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            IOSTintedSymbolBadge(symbol: symbol, color: tint, size: 42)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .iosFlagshipCard(radius: UPicTheme.tileRadius)
+    }
+
+    private var iosUploadQueueSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L10n.tr("上传任务"))
+                    .font(.title3.weight(.bold))
+                Spacer()
+                Text(L10n.tr("\(model.jobs.count) 个文件"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
+                    if index > 0 { Divider().padding(.horizontal, 16) }
+                    UploadBatchView(model: model, batch: batch)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+            }
+            .iosFlagshipCard()
+        }
+    }
+
+    private var iosRecentSection: some View {
+        let recent = Array(model.records.prefix(6))
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.tr("最近上传"))
+                .font(.title3.weight(.bold))
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 12) {
+                    ForEach(recent) { record in
+                        iosRecentCard(record, fullWidth: true)
+                    }
+                }
+            } else if horizontalSizeClass == .regular {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+                    ForEach(recent) { record in
+                        iosRecentCard(record, fullWidth: true)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(recent) { record in
+                            iosRecentCard(record, fullWidth: false)
+                        }
+                    }
+                    .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                    .padding(.vertical, 4)
+                }
+                .padding(.horizontal, -UPicTheme.pageHorizontalPadding)
+            }
+        }
+    }
+
+    private func iosRecentCard(_ record: UploadRecord, fullWidth: Bool) -> some View {
+        let supportsPreview = HistoryPreviewRequest.supports(record)
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                Button {
+                    if supportsPreview { previewRecord = record } else { detailRecord = record }
+                } label: {
+                    Rectangle()
+                        .fill(UPicTheme.elevatedSurface)
+                        .frame(height: fullWidth ? 164 : 126)
+                        .overlay {
+                            ThumbnailView(model: model, record: record)
+                        }
+                        .clipped()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(supportsPreview ? L10n.tr("预览图片") : L10n.tr("查看详情"))
+                .accessibilityHint(record.filename)
+
+                CopyLinkButton(filename: record.filename, elevatedBackdrop: true) {
+                    model.copy(model.output(url: record.url, filename: record.filename))
+                }
+                .padding(4)
+            }
+
+            Button { detailRecord = record } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(record.filename)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(fullWidth ? 2 : 1)
+                        .truncationMode(.middle)
+                    HStack(spacing: 4) {
+                        Text(record.destinationName)
+                            .lineLimit(1)
+                        Text("·")
+                        Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                            .lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(width: fullWidth ? nil : 178)
+        .clipShape(RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
+        .iosFlagshipCard(radius: UPicTheme.tileRadius)
+    }
+    #endif
+
+    private var welcome: some View {
+        #if os(iOS)
+        ScrollView {
+            VStack(spacing: 24) {
+                Spacer(minLength: 40)
+                ZStack {
+                    Circle()
+                        .fill(UPicTheme.brandSky.opacity(0.16))
+                        .frame(width: 148, height: 148)
+                        .blur(radius: 26)
+                    UPicCloudMark(size: 84)
+                }
+                VStack(spacing: 10) {
+                    Text(L10n.tr("连接存储服务"))
+                        .font(.title2.weight(.bold))
+                        .multilineTextAlignment(.center)
+                    Text(L10n.tr("添加上传目标，将文件上传到你的存储空间。"))
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+
+                Button { adding = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                            .font(.body.weight(.semibold))
+                        Text(L10n.tr("添加上传目标"))
+                            .font(.body.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: 280, minHeight: 52)
+                    .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: UPicTheme.brandAzure.opacity(0.24), radius: 12, y: 5)
+                }
+                .buttonStyle(IOSCardPressStyle())
+
+                if let summary = legacyOnDeviceSummary, summary.hasImportableData {
+                    Button { importingLegacy = true } label: {
+                        HStack(spacing: 12) {
+                            IOSTintedSymbolBadge(symbol: "arrow.down.doc.fill", color: .orange, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.tr("导入本机旧版数据…"))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(welcomeLegacySubtitle(for: summary))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: 280)
+                        .iosFlagshipCard(radius: 16)
+                    }
+                    .buttonStyle(IOSCardPressStyle())
+                    .accessibilityIdentifier("welcome.importLegacy")
+                }
+                Spacer(minLength: 40)
+            }
+            .padding(.horizontal, 28)
+            .frame(maxWidth: 520, minHeight: 460)
+            .frame(maxWidth: .infinity)
+        }
+        .background(UPicTheme.canvasBackground.ignoresSafeArea())
+        .task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
+        #else
+        ContentUnavailableView {
+            Label(L10n.tr("连接存储服务"), systemImage: "externaldrive.badge.plus")
+        } description: {
+            Text(L10n.tr("添加上传目标，将文件上传到你的存储空间。"))
+        } actions: {
+            Button(L10n.tr("添加上传目标"), systemImage: "plus") { adding = true }
+                .buttonStyle(.borderedProminent)
+            if let summary = legacyOnDeviceSummary, summary.hasImportableData {
+                Button(L10n.tr("导入本机旧版数据…"), systemImage: "arrow.down.doc") { importingLegacy = true }
+                    .accessibilityIdentifier("welcome.importLegacy")
+            }
+        }
+        .task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
+        #endif
+    }
+
+    #if os(iOS)
+    private func welcomeLegacySubtitle(for summary: LegacyOnDeviceSummary) -> String {
+        if summary.importableDestinationCount > 0 && summary.historyCount > 0 {
+            return L10n.tr("检测到 \(summary.importableDestinationCount) 个目标、\(summary.historyCount) 条历史")
+        }
+        if summary.importableDestinationCount > 0 {
+            return L10n.tr("检测到 \(summary.importableDestinationCount) 个可导入目标")
+        }
+        return L10n.tr("检测到 \(summary.historyCount) 条旧版历史")
+    }
+    #endif
+
+    private var targetPicker: some View {
+        let generation = model.snapshotGeneration
+        let selection = Binding<UUID?>(get: { model.selectedDestinationID }, set: { id in
+            guard let generation, generation == model.snapshotGeneration,
+                  id == nil || model.destinations.contains(where: { $0.id == id }) else { return }
+            model.selectedDestinationID = id
+        })
+        return VStack(alignment: .leading, spacing: 10) {
+            Menu {
+                Picker(L10n.tr("上传目标"), selection: selection) {
+                    Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
+                    ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
+                }.pickerStyle(.inline)
+                Divider()
+                Button(L10n.tr("添加上传目标"), systemImage: "plus") { adding = true }
+                Button(L10n.tr("管理上传目标"), systemImage: "slider.horizontal.3", action: addDestination)
+            } label: {
+                HStack(spacing: 12) {
+                    if let destination {
+                        let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
+                        let service = StorageService.identify(destination, plugin: plugin)
+                        #if os(macOS)
+                        StorageServiceIcon(service: service, size: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(destination.name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                            Text(service.name).font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: 200, alignment: .leading)
+                        #else
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(UPicTheme.elevatedSurface)
+                            StorageServiceIcon(service: service, size: 28)
+                        }
+                        .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(destination.name)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                if model.configurationState(for: destination) == .ready {
+                                    Circle()
+                                        .fill(.green)
+                                        .frame(width: 7, height: 7)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            let host = destination.configuration["publicBaseURL"].flatMap(URL.init(string:))?.host
+                            Text(host.map { "\(service.name) · \($0)" } ?? service.name)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        #endif
+                    } else {
+                        Label(L10n.tr("选择上传目标"), systemImage: "externaldrive")
+                            .font(.headline)
+                    }
+                    #if os(iOS)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(UPicTheme.elevatedSurface, in: Circle())
+                    #else
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                    #endif
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel(L10n.tr("上传到：\(destination?.name ?? L10n.tr("未选择"))"))
+                .accessibilityIdentifier("upload.destination")
+                .accessibilityValue(destination?.name ?? L10n.tr("未选择"))
+            if let destination {
+                let state = model.configurationState(for: destination)
+                if state == .missing || state == .invalidFileSaveRule {
+                    Button { editingDestination = destination } label: {
+                        #if os(iOS)
+                        iosTargetIssueRow(state == .missing ? L10n.tr("补全连接信息") : L10n.tr("调整文件保存规则"))
+                        #else
+                        Label(state == .missing ? L10n.tr("补全连接信息") : L10n.tr("调整文件保存规则"), systemImage: "exclamationmark.circle")
+                            .font(.callout).foregroundStyle(.orange)
+                        #endif
+                    }.buttonStyle(.borderless)
+                } else if state != .ready {
+                    Button {
+                        #if os(macOS)
+                        managePlugins()
+                        #else
+                        showingPlugins = true
+                        #endif
+                    } label: {
+                        #if os(iOS)
+                        iosTargetIssueRow(state.label)
+                        #else
+                        Label(state.label, systemImage: "exclamationmark.circle")
+                            .font(.callout).foregroundStyle(.orange)
+                        #endif
+                    }.buttonStyle(.borderless)
+                        .accessibilityHint(L10n.tr("打开插件管理以恢复上传"))
+                }
+            }
+        }
+    }
+
+    #if os(iOS)
+    private func iosTargetIssueRow(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.orange)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.orange.opacity(0.75))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+    #endif
+
+    #if os(macOS)
+    private var activity: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(batches) { batch in
+                UploadBatchView(model: model, batch: batch)
+                Divider()
+            }
+        }
+    }
+    #endif
+}
+
+#if os(iOS)
+/// Keep preparation feedback ahead of disabled sources and cancellation local.
+struct UploadPreparationRow: View {
+    let title: String
+    var subtitle: String? = nil
+    let identifier: String
+    let cancel: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) {
+                    status
+                    cancelButton.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    status
+                    Spacer(minLength: 8)
+                    cancelButton
+                }
+            }
+        }.accessibilityElement(children: .contain).accessibilityIdentifier(identifier)
+    }
+
+    private var status: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(UPicTheme.brandAzure.opacity(0.12))
+                    .frame(width: 36, height: 36)
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(UPicTheme.brandAzure)
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(identifier + ".status")
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private var cancelButton: some View {
+        Button(action: cancel) {
+            Text(L10n.tr("取消"))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Color.primary.opacity(0.065), in: Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }.buttonStyle(.borderless).accessibilityIdentifier(identifier + ".cancel")
+    }
+}
+#endif
+
+private struct UploadBatch: Identifiable {
+    let id: UUID
+    let jobs: [UploadJob]
+    var createdAt: Date { jobs.map(\.createdAt).min() ?? .distantPast }
+    var successfulJobs: [UploadJob] { jobs.filter { $0.state == .succeeded && $0.resultURL != nil } }
+
+    static func group(_ jobs: [UploadJob]) -> [UploadBatch] {
+        Dictionary(grouping: jobs, by: \.batchID).map { id, jobs in
+            UploadBatch(id: id, jobs: jobs.sorted {
+                if $0.position != $1.position { return $0.position < $1.position }
+                if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            })
+        }.sorted {
+            $0.createdAt == $1.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.createdAt > $1.createdAt
+        }
+    }
+}
+
+private struct UploadBatchView: View {
+    let model: AppModel
+    let batch: UploadBatch
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var accessibleLayout: Bool {
+        #if os(iOS)
+        dynamicTypeSize.isAccessibilitySize
+        #else
+        false
+        #endif
+    }
+    private var output: String {
+        batch.successfulJobs.compactMap { job in
+            job.resultURL.map { model.output(url: $0, filename: job.filename) }
+        }.joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if batch.jobs.count > 1 {
+                Group {
+                    if accessibleLayout {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(batch.jobs.first?.destination.name ?? L10n.tr("上传"))
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack {
+                                Text(batch.createdAt, format: .dateTime.hour().minute()).foregroundStyle(.secondary)
+                                Spacer()
+                                batchActions
+                            }
+                        }
+                    } else {
+                        HStack {
+                            Text(batch.jobs.first?.destination.name ?? L10n.tr("上传"))
+                            Text(batch.createdAt, format: .dateTime.hour().minute()).foregroundStyle(.secondary)
+                            Spacer()
+                            batchActions
+                        }
+                    }
+                }.font(.caption)
+            }
+            ForEach(batch.jobs) { job in JobRow(model: model, job: job) }
+        }.padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var batchActions: some View {
+        if batch.successfulJobs.count > 1 {
+            Menu {
+                Button(L10n.tr("复制全部链接"), systemImage: "doc.on.doc") { model.copy(output) }
+                ShareLink(item: output) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(minWidth: accessibleLayout ? 44 : nil, minHeight: accessibleLayout ? 44 : nil)
+                    .contentShape(Rectangle())
+            }
+                .menuStyle(.borderlessButton).fixedSize().help(L10n.tr("批量操作"))
+                .accessibilityLabel(L10n.tr("批量链接操作"))
+        }
+    }
+}
+
+private struct JobRow: View {
+    let model: AppModel
+    let job: UploadJob
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var accessibleLayout: Bool {
+        #if os(iOS)
+        dynamicTypeSize.isAccessibilitySize
+        #else
+        false
+        #endif
+    }
+    @State private var confirmRetry = false
+    @State private var confirmOriginalConfiguration = false
+    @State private var errorExpanded = false
+    private var currentTarget: Destination? { model.destinations.first { $0.id == job.destination.id } }
+    private var retryNotice: String? {
+        UploadRetryPolicy.notice(for: job, currentTarget: currentTarget,
+            activePluginVersion: model.plugins.first { $0.manifest.id == job.destination.pluginID }?.manifest.version)
+    }
+
+    var body: some View {
+        Group {
+            if accessibleLayout {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        thumbnail
+                        Text(job.state.label).font(.caption).foregroundStyle(.secondary)
+                    }
+                    filename
+                    details
+                    action.frame(minWidth: 44, minHeight: 44)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        thumbnail
+                        VStack(alignment: .leading, spacing: 4) {
+                            filename
+                            #if os(macOS)
+                            HStack(spacing: 6) {
+                                Text(job.destination.name)
+                                Text("·")
+                                Text(job.createdAt, format: .dateTime.hour().minute())
+                            }.font(.caption).foregroundStyle(.secondary)
+                            #else
+                            iosJobStateBadge
+                            #endif
+                        }
+                        Spacer(minLength: 12)
+                        #if os(macOS)
+                        if job.state == .succeeded {
+                            Label(L10n.tr("已完成"), systemImage: "checkmark.circle.fill")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .labelStyle(.titleAndIcon)
+                        } else {
+                            Text(job.state.label).font(.caption).foregroundStyle(job.state == .failed ? .red : .secondary)
+                        }
+                        #endif
+                        action
+                    }
+                    // Details follow the file identity without reserving the
+                    // action column for the entire expanded paragraph.
+                    #if os(iOS)
+                    details.padding(.leading, 56)
+                    #else
+                    details.padding(.leading, 48)
+                    #endif
+                }
+            }
+        }.buttonStyle(.borderless)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("upload.job.\(job.id.uuidString)")
+        .contextMenu {
+            if let url = job.resultURL {
+                ShareLink(item: model.output(url: url, filename: job.filename)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
+            }
+            if job.state.isTerminal {
+                Button(L10n.tr("移除本机任务"), role: .destructive) {
+                    guard let generation = model.snapshotGeneration else { return }
+                    Task { do { try await model.uploader.discard(job.id, expectedGeneration: generation); await model.refresh() } catch { model.error = error.localizedDescription } }
+                }
+            }
+        }
+        .confirmationDialog(L10n.tr("远端可能已经有这个文件。确认重新上传？"), isPresented: $confirmRetry) {
+            Button(L10n.tr("仍然重新上传")) { retry(true) }
+        } message: { Text(L10n.tr("请先检查存储服务中的文件。重试可能产生重复文件。") + (retryNotice.map { "\n\n" + $0 } ?? "")) }
+        .alert(L10n.tr("重试上传"), isPresented: $confirmOriginalConfiguration) {
+            Button(L10n.tr("使用原配置")) { retry(false) }
+            if let currentTarget {
+                Button(L10n.tr("重新选择文件…")) {
+                    model.selectedDestinationID = currentTarget.id
+                    model.requestFileSelection()
+                }
+            }
+            Button(L10n.tr("取消"), role: .cancel) { }
+        } message: { Text(retryNotice ?? L10n.tr("这项任务会使用入队时的配置与插件版本。")) }
+    }
+
+    #if os(iOS)
+    private var iosJobStateColor: Color {
+        switch job.state {
+        case .succeeded: .green
+        case .failed: .red
+        case .cancelled, .uncertain: .orange
+        case .queued, .preparing, .uploading, .finishing: UPicTheme.brandAzure
+        }
+    }
+
+    private var iosJobStateSymbol: String? {
+        switch job.state {
+        case .succeeded: "checkmark.circle.fill"
+        case .failed: "exclamationmark.circle.fill"
+        case .cancelled, .uncertain: "exclamationmark.triangle.fill"
+        case .queued, .preparing, .uploading, .finishing: nil
+        }
+    }
+
+    private var iosJobStateBadge: some View {
+        HStack(spacing: 4) {
+            if let symbol = iosJobStateSymbol {
+                Image(systemName: symbol)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(iosJobStateColor)
+            } else {
+                Circle()
+                    .fill(iosJobStateColor)
+                    .frame(width: 6, height: 6)
+            }
+            Text(job.state.label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(job.state == .failed ? .red : .secondary)
+        }
+    }
+    #endif
+
+    private var thumbnail: some View {
+        Group {
+            if let record = model.records.first(where: { $0.id == job.id })
+                ?? job.resultURL.flatMap({ url in model.records.first(where: { $0.url == url }) }) {
+                ThumbnailView(model: model, record: record)
+            } else {
+                #if os(iOS)
+                Image(systemName: job.state == .failed ? "exclamationmark.triangle.fill" : "doc.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(job.state == .failed ? .red : UPicTheme.brandAzure)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(job.state == .failed ? Color.red.opacity(0.12) : UPicTheme.elevatedSurface)
+                #else
+                Image(systemName: job.state == .failed ? "exclamationmark.triangle" : "doc")
+                    .font(.system(size: 20)).foregroundStyle(job.state == .failed ? .red : .secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                #endif
+            }
+        }
+        #if os(iOS)
+        .frame(width: 44, height: 44)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        #else
+        .frame(width: 36, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        #endif
+    }
+
+    private var filename: some View {
+        Text(job.filename)
+            #if os(iOS)
+            .font(.subheadline.weight(.medium))
+            #else
+            .font(.callout)
+            #endif
+            .lineLimit(accessibleLayout ? nil : 1).truncationMode(.middle)
+            .fixedSize(horizontal: false, vertical: accessibleLayout)
+            .accessibilityIdentifier("upload.job.filename.\(job.id.uuidString)")
+    }
+
+    @ViewBuilder private var details: some View {
+        if !job.state.isTerminal {
+            ProgressView(value: job.progress)
+                #if os(iOS)
+                .tint(UPicTheme.brandAzure)
+                #endif
+        }
+        if let error = job.errorMessage {
+            let title = job.state == .failed ? L10n.tr("错误详情") : L10n.tr("详情")
+            DisclosureGroup(title, isExpanded: $errorExpanded) {
+                Text(error).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    #if os(iOS)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(UPicTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    #endif
+                    .accessibilityIdentifier("upload.job.error.\(job.id.uuidString)")
+            }
+            .disclosureGroupStyle(ErrorDisclosureStyle(identifier: "upload.job.errorDisclosure.\(job.id.uuidString)", title: title))
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        if let retryNotice {
+            Text(retryNotice).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("upload.retry.configurationNotice")
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        if let url = job.resultURL {
+            CopyLinkButton(filename: job.filename) { model.copy(model.output(url: url, filename: job.filename)) }
+        } else if !job.state.isTerminal {
+            Button {
+                guard let generation = model.snapshotGeneration else { return }
+                Task {
+                    do { try await model.uploader.cancel(job.id, expectedGeneration: generation); await model.refresh() }
+                    catch { model.error = error.localizedDescription }
+                }
+            } label: { actionLabel(L10n.tr("取消"), emphasized: false) }
+                .accessibilityIdentifier("upload.job.cancel.\(job.id.uuidString)")
+        } else {
+            Button {
+                if job.state == .failed {
+                    if retryNotice != nil { confirmOriginalConfiguration = true } else { retry(false) }
+                } else { confirmRetry = true }
+            } label: { actionLabel(L10n.tr("重试"), emphasized: true) }
+                .accessibilityIdentifier("upload.job.retry.\(job.id.uuidString)")
+        }
+    }
+
+    private func actionLabel(_ title: String, emphasized: Bool) -> some View {
+        #if os(iOS)
+        Text(title)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(emphasized ? UPicTheme.brandAzure : .secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                Capsule()
+                    .fill(emphasized ? UPicTheme.brandAzure.opacity(0.12) : Color.primary.opacity(0.065))
+            )
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        #else
+        Text(title).contentShape(Rectangle())
+        #endif
+    }
+
+    private func retry(_ confirmed: Bool) {
+        guard let generation = model.snapshotGeneration else { return }
+        Task { await model.retryUpload(job.id, acknowledgePossibleDuplicate: confirmed, expectedGeneration: generation) }
+    }
+
+    /// Several jobs share one List cell. Give each disclosure its own button
+    /// instead of allowing the automatic list-row action to toggle its siblings.
+    private struct ErrorDisclosureStyle: DisclosureGroupStyle {
+        let identifier: String
+        let title: String
+
+        func makeBody(configuration: Configuration) -> some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    withAnimation { configuration.isExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        configuration.label
+                        Spacer(minLength: 8)
+                        Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
+                            .imageScale(.small)
+                            .accessibilityHidden(true)
+                    }
+                    #if os(iOS)
+                    .frame(minHeight: 44)
+                    #endif
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(title)
+                .accessibilityValue(configuration.isExpanded ? L10n.tr("已展开") : L10n.tr("已折叠"))
+                .accessibilityIdentifier(identifier)
+                if configuration.isExpanded { configuration.content }
+            }
+        }
+    }
+}
+
+/// Feedback stays local to the action, so copying never interrupts navigation.
+struct CopyLinkButton: View {
+    let filename: String
+    var showsTitle = false
+    var elevatedBackdrop = false
+    var prominent = false
+    let action: () -> Bool
+    @State private var copyRevision = 0
+    @State private var copied = false
+
+    var body: some View {
+        Group {
+            #if os(iOS)
+            if prominent { button.buttonStyle(IOSCardPressStyle()) }
+            else if showsTitle { button.buttonStyle(.automatic) }
+            else { button.buttonStyle(.borderless) }
+            #else
+            if showsTitle { button.buttonStyle(.automatic) }
+            else { button.buttonStyle(.borderless) }
+            #endif
+        }
+        .help(copied ? L10n.tr("已复制") : L10n.tr("复制链接"))
+        .accessibilityLabel(copied ? L10n.tr("已复制") : L10n.tr("复制链接"))
+        .accessibilityHint(filename)
+        .task(id: copyRevision) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copied = false
+        }
+    }
+
+    private var button: some View {
+        Button {
+            copyRevision += 1
+            copied = action()
+        } label: {
+            Group {
+                #if os(iOS)
+                if prominent {
+                    HStack(spacing: 8) {
+                        Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc.fill")
+                            .font(.body.weight(.semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(copied ? L10n.tr("已复制") : L10n.tr("复制链接"))
+                            .font(.headline)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous)
+                            .fill(copied ? AnyShapeStyle(Color.green.gradient) : AnyShapeStyle(UPicTheme.brandGradient))
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous)
+                            .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+                    }
+                    .shadow(color: (copied ? Color.green : UPicTheme.brandAzure).opacity(0.24), radius: 12, y: 5)
+                    .animation(.snappy(duration: 0.2), value: copied)
+                } else if showsTitle {
+                    FormActionLabel(title: copied ? L10n.tr("已复制") : L10n.tr("复制链接"), symbol: copied ? "checkmark" : "doc.on.doc")
+                } else if elevatedBackdrop {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(copied ? .green : .primary)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 34, height: 34)
+                        .background(.thickMaterial, in: Circle())
+                        .overlay { Circle().strokeBorder(.white.opacity(0.4), lineWidth: 0.5) }
+                        .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+                        .frame(minWidth: 44, minHeight: 44)
+                } else {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                #else
+                if showsTitle {
+                    Label(copied ? L10n.tr("已复制") : L10n.tr("复制链接"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                } else {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 22, height: 24)
+                }
+                #endif
+            }
+                .contentShape(Rectangle())
+        }
+    }
+}

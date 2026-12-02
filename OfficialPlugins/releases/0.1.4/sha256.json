@@ -1,0 +1,8 @@
+{
+  "app.upic.cos-0.1.4.upicplugin": "bdee34f1acab590b1284160b5b93d6027e59be51dd56c15bb0a2806f1b8bc787",
+  "app.upic.imgur-0.1.4.upicplugin": "996ed317097d596674ba38b48ae55da78a23897704bcc4b766ca16072ea62b50",
+  "app.upic.oss-0.1.4.upicplugin": "1fe1650ba04d7807fad8e91b64c4a7f6ca496170008ee6499e9c2059a5f1a4a5",
+  "app.upic.qiniu-0.1.4.upicplugin": "76a66f64932678b6220fb8494a294098269ea1e48dbcde1b7c29992ca69fc5e5",
+  "app.upic.s3-0.1.4.upicplugin": "44a6d751441a6f6a53101b41789926cf6d50e561ad21ef40822c4faf5adc0930",
+  "app.upic.see-0.1.4.upicplugin": "e1ae3945dbea61a10ea864b309ce8a5cadd4bd7250dec42ba54317c332cd36a3"
+}

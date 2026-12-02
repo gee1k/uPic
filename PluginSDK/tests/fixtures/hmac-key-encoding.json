@@ -1,0 +1,159 @@
+{
+  "valid": [
+    {
+      "algorithm": "sha256",
+      "key": "",
+      "message": "uPic\u0000签名😀",
+      "hex": "6d2f216393f8bbfd491e280e8f99187284eb26901c9ce9ac10d1b09a55e121d1",
+      "base64": "bS8hY5P4u/1JHigOj5kYcoTrJpAcnOmsENGwmlXhIdE="
+    },
+    {
+      "algorithm": "sha256",
+      "key": "00",
+      "message": "uPic\u0000签名😀",
+      "hex": "6d2f216393f8bbfd491e280e8f99187284eb26901c9ce9ac10d1b09a55e121d1",
+      "base64": "bS8hY5P4u/1JHigOj5kYcoTrJpAcnOmsENGwmlXhIdE="
+    },
+    {
+      "algorithm": "sha256",
+      "key": "01",
+      "message": "uPic\u0000签名😀",
+      "hex": "addd1451e66e841c221d6e92be7efd76f9804be8e7bbb48ada9b60fc45dbd6d9",
+      "base64": "rd0UUeZuhBwiHW6Svn79dvmAS+jnu7SK2ptg/EXb1tk="
+    },
+    {
+      "algorithm": "sha256",
+      "key": "00aAFF10",
+      "message": "uPic\u0000签名😀",
+      "hex": "3dc54de55398c41699c4253553150a2159430fae9656389ec6151be71304d211",
+      "base64": "PcVN5VOYxBaZxCU1UxUKIVlDD66WVjiexhUb5xME0hE="
+    },
+    {
+      "algorithm": "sha1",
+      "key": "",
+      "message": "uPic\u0000签名😀",
+      "hex": "58051f1c0a6752a3c9138eb7d1911d07f8d174d8",
+      "base64": "WAUfHApnUqPJE4630ZEdB/jRdNg="
+    },
+    {
+      "algorithm": "sha1",
+      "key": "00",
+      "message": "uPic\u0000签名😀",
+      "hex": "58051f1c0a6752a3c9138eb7d1911d07f8d174d8",
+      "base64": "WAUfHApnUqPJE4630ZEdB/jRdNg="
+    },
+    {
+      "algorithm": "sha1",
+      "key": "01",
+      "message": "uPic\u0000签名😀",
+      "hex": "b77cffbddb50f52227c7e1ed15464212d943813e",
+      "base64": "t3z/vdtQ9SInx+HtFUZCEtlDgT4="
+    },
+    {
+      "algorithm": "sha1",
+      "key": "00aAFF10",
+      "message": "uPic\u0000签名😀",
+      "hex": "cac26418a2107343e708400cc883e08a3c85d348",
+      "base64": "ysJkGKIQc0PnCEAMyIPgijyF00g="
+    },
+    {
+      "algorithm": "md5",
+      "key": "",
+      "message": "uPic\u0000签名😀",
+      "hex": "a3a668453cc2338d3c4334837ec74abf",
+      "base64": "o6ZoRTzCM408QzSDfsdKvw=="
+    },
+    {
+      "algorithm": "md5",
+      "key": "00",
+      "message": "uPic\u0000签名😀",
+      "hex": "a3a668453cc2338d3c4334837ec74abf",
+      "base64": "o6ZoRTzCM408QzSDfsdKvw=="
+    },
+    {
+      "algorithm": "md5",
+      "key": "01",
+      "message": "uPic\u0000签名😀",
+      "hex": "7b10f6a1b5d4b9daee9433dcbcbf74e3",
+      "base64": "exD2obXUudrulDPcvL904w=="
+    },
+    {
+      "algorithm": "md5",
+      "key": "00aAFF10",
+      "message": "uPic\u0000签名😀",
+      "hex": "d2bb8b3f448701d66f1404cec8b3dbf9",
+      "base64": "0ruLP0SHAdZvFATOyLPb+Q=="
+    },
+    {
+      "algorithm": "sha384",
+      "key": "",
+      "message": "uPic\u0000签名😀",
+      "hex": "3e95d171f384313499d70aeef2f9f6574ed0214557eb9e4c793a4bb09ff8bae25d7b8f45984ecd55248f0e651961a7d7",
+      "base64": "PpXRcfOEMTSZ1wru8vn2V07QIUVX655MeTpLsJ/4uuJde49FmE7NVSSPDmUZYafX"
+    },
+    {
+      "algorithm": "sha384",
+      "key": "00",
+      "message": "uPic\u0000签名😀",
+      "hex": "3e95d171f384313499d70aeef2f9f6574ed0214557eb9e4c793a4bb09ff8bae25d7b8f45984ecd55248f0e651961a7d7",
+      "base64": "PpXRcfOEMTSZ1wru8vn2V07QIUVX655MeTpLsJ/4uuJde49FmE7NVSSPDmUZYafX"
+    },
+    {
+      "algorithm": "sha384",
+      "key": "01",
+      "message": "uPic\u0000签名😀",
+      "hex": "170e69fd3730afa1fb495ea3cedf3325d8c9fe7c3b1430fe45b655137e866ca1dfe7f65662bc510902450efff81a1ee1",
+      "base64": "Fw5p/Tcwr6H7SV6jzt8zJdjJ/nw7FDD+RbZVE36GbKHf5/ZWYrxRCQJFDv/4Gh7h"
+    },
+    {
+      "algorithm": "sha384",
+      "key": "00aAFF10",
+      "message": "uPic\u0000签名😀",
+      "hex": "f84bd18934359b47c60462a1ca7ea94d6188f534737d40b95d63d5d528dac014b4e3c642c04345ccbf3720697dd1cc17",
+      "base64": "+EvRiTQ1m0fGBGKhyn6pTWGI9TRzfUC5XWPV1SjawBS048ZCwENFzL83IGl90cwX"
+    },
+    {
+      "algorithm": "sha512",
+      "key": "",
+      "message": "uPic\u0000签名😀",
+      "hex": "8f8ffab5a71a8e145986f3089e7dd36b1c9b1f59a8c8d2565452809626785b64af097d3de377864a8276a72a3d85a95926a2ad3497c6880f7a49d4749643bc8f",
+      "base64": "j4/6tacajhRZhvMInn3TaxybH1moyNJWVFKAliZ4W2SvCX0943eGSoJ2pyo9halZJqKtNJfGiA96SdR0lkO8jw=="
+    },
+    {
+      "algorithm": "sha512",
+      "key": "00",
+      "message": "uPic\u0000签名😀",
+      "hex": "8f8ffab5a71a8e145986f3089e7dd36b1c9b1f59a8c8d2565452809626785b64af097d3de377864a8276a72a3d85a95926a2ad3497c6880f7a49d4749643bc8f",
+      "base64": "j4/6tacajhRZhvMInn3TaxybH1moyNJWVFKAliZ4W2SvCX0943eGSoJ2pyo9halZJqKtNJfGiA96SdR0lkO8jw=="
+    },
+    {
+      "algorithm": "sha512",
+      "key": "01",
+      "message": "uPic\u0000签名😀",
+      "hex": "67fa35809882b2776506be34853fb98fd0b776b8e6369a0503b7921357632eac36140e333e76d83fb6faa657ffa986755883606166b2f38be7e5a911f37b0ccc",
+      "base64": "Z/o1gJiCsndlBr40hT+5j9C3drjmNpoFA7eSE1djLqw2FA4zPnbYP7b6plf/qYZ1WINgYWay84vn5akR83sMzA=="
+    },
+    {
+      "algorithm": "sha512",
+      "key": "00aAFF10",
+      "message": "uPic\u0000签名😀",
+      "hex": "f7e2b5b4e7db265a2db162fc284c2d731183b362d7ba747d21389282df64ad059b2455f7e18b411da5d015102a964836c7e4810109e5850ed161b9f19597a797",
+      "base64": "9+K1tOfbJlotsWL8KEwtcxGDs2LXunR9ITiSgt9krQWbJFX34YtBHaXQFRAqlkg2x+SBAQnlhQ7RYbnxlZenlw=="
+    }
+  ],
+  "invalid": [
+    "+1",
+    "+f",
+    "-0",
+    "00+1",
+    "+1-0",
+    " 1",
+    "1 ",
+    "0x01",
+    "1",
+    "zz",
+    "00\n",
+    "＋1",
+    "SECRET"
+  ]
+}

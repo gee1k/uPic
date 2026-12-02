@@ -1,0 +1,178 @@
+import Foundation
+
+public struct PluginField: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case text, secret, choice, toggle }
+    /// Input and presentation semantics: iOS shows identifiers as readable text;
+    /// keys and tokens stay masked. Both still belong exclusively to ctx.secrets.
+    public enum CredentialRole: String, Codable, Sendable { case identifier, secret }
+    public struct Option: Codable, Equatable, Sendable {
+        public var value: String
+        public var label: String
+        public init(value: String, label: String) { self.value = value; self.label = label }
+    }
+    public var id: String
+    public var label: String
+    public var type: Kind
+    public var required: Bool
+    public var placeholder: String?
+    public var defaultValue: String?
+    public var help: String?
+    public var options: [Option]?
+    public var credentialRole: CredentialRole?
+    /// Native multiline editing for text/secret fields. True requires protocol 2
+    /// and config.multiline; nil/false preserves the existing single-line editor.
+    /// Values retain their original whitespace and line endings when saved.
+    public var multiline: Bool?
+    public init(id: String, label: String, type: Kind = .text, required: Bool = false,
+                placeholder: String? = nil, defaultValue: String? = nil,
+                help: String? = nil, options: [Option]? = nil, credentialRole: CredentialRole? = nil,
+                multiline: Bool? = nil) {
+        self.id = id; self.label = label; self.type = type; self.required = required
+        self.placeholder = placeholder; self.defaultValue = defaultValue; self.help = help; self.options = options
+        self.credentialRole = credentialRole
+        self.multiline = multiline
+    }
+}
+
+/// Naming supported by a storage protocol, not a grant of file access.
+public enum FileSaveCapability: String, Codable, Sendable {
+    case serverAssigned, filename, objectKey
+}
+
+public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var version: String
+    /// Manifest protocol version. Version 2 adds enforced runtime requirements;
+    /// its hooks and JSON payloads retain version 1's invocation contract.
+    public var sdkVersion: Int
+    /// Required native features, not permissions. Nonempty declarations require
+    /// protocol 2 so older hosts reject the package rather than ignore this key.
+    public var requiredCapabilities: [String]?
+    /// Omitted declarations preserve server-assigned naming. Client-controlled
+    /// names/keys require protocol 2 and the upload.naming host capability.
+    public var fileSaveCapability: FileSaveCapability?
+    public var effectiveFileSaveCapability: FileSaveCapability { fileSaveCapability ?? .serverAssigned }
+    public var publisher: String
+    public var description: String
+    /// BCP-47 language of the inline display copy. Required when catalogs are declared.
+    /// IDs, defaults, permissions and stored configuration are never localized.
+    public var defaultLocale: String?
+    /// Optional language-to-package-path map, e.g. ["en": "locales/en.json"].
+    /// Static UTF-8 JSON catalogs contain display overrides using stable keys.
+    public var localizations: [String: String]?
+    public var entry: String
+    public var homepage: String?
+    public var updateURL: String?
+    public var updatePublicKey: String?
+    public var allowedHosts: [String]
+    public var endpointFields: [String]
+    public var fields: [PluginField]
+    public init(id: String, name: String, version: String = "1.0.0", sdkVersion: Int = 1,
+                publisher: String = "uPic", description: String = "", entry: String = "plugin.js",
+                homepage: String? = nil, updateURL: String? = nil, updatePublicKey: String? = nil, allowedHosts: [String] = [],
+                endpointFields: [String] = [], fields: [PluginField] = [], requiredCapabilities: [String]? = nil,
+                fileSaveCapability: FileSaveCapability? = nil,
+                defaultLocale: String? = nil, localizations: [String: String]? = nil) {
+        self.id = id; self.name = name; self.version = version; self.sdkVersion = sdkVersion
+        self.publisher = publisher; self.description = description; self.entry = entry
+        self.homepage = homepage; self.updateURL = updateURL; self.updatePublicKey = updatePublicKey; self.allowedHosts = allowedHosts
+        self.endpointFields = endpointFields; self.fields = fields
+        self.requiredCapabilities = requiredCapabilities
+        self.fileSaveCapability = fileSaveCapability
+        self.defaultLocale = defaultLocale; self.localizations = localizations
+    }
+}
+
+public struct PluginPackage: Equatable, Sendable {
+    public var manifest: PluginManifest
+    public var directory: URL
+    public var isBundled: Bool
+    /// Validated catalogs captured with the immutable package snapshot; rendering does no I/O.
+    public let localizationCatalogs: [String: [String: String]]
+    public init(manifest: PluginManifest, directory: URL, isBundled: Bool = false,
+                localizationCatalogs: [String: [String: String]] = [:]) {
+        self.manifest = manifest; self.directory = directory; self.isBundled = isBundled
+        self.localizationCatalogs = localizationCatalogs
+    }
+}
+
+public struct UploadFileInfo: Codable, Equatable, Sendable {
+    /// Rendered upload basename, using the processed file's actual extension.
+    /// The host retains the original display name separately in the job/history.
+    public var name: String
+    public var size: Int64
+    public var mimeType: String
+    public var sha256: String
+    public var md5: String
+    public init(name: String, size: Int64, mimeType: String, sha256: String, md5: String) {
+        self.name = name; self.size = size; self.mimeType = mimeType; self.sha256 = sha256; self.md5 = md5
+    }
+}
+
+public struct PluginContext: Codable, Sendable {
+    public var config: [String: String]
+    public var secrets: [String: String]
+    public var file: UploadFileInfo
+    /// Decoded, rendered task key. Plugins encode it for their own wire protocol.
+    public var objectKey: String
+    public var timestamp: String
+    public var nowSeconds: Int64
+    public init(config: [String: String], secrets: [String: String], file: UploadFileInfo,
+                objectKey: String, now: Date = .now) {
+        self.config = config; self.secrets = secrets; self.file = file; self.objectKey = objectKey
+        self.timestamp = ISO8601DateFormatter().string(from: now)
+        self.nowSeconds = Int64(now.timeIntervalSince1970)
+    }
+}
+
+public struct UploadBody: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case file, multipart }
+    public var kind: Kind
+    public var fields: [String: String]?
+    public var fileField: String?
+    public init(kind: Kind, fields: [String: String]? = nil, fileField: String? = nil) {
+        self.kind = kind; self.fields = fields; self.fileField = fileField
+    }
+}
+
+public struct PreparedUpload: Codable, Equatable, Sendable {
+    public var url: String
+    public var method: String
+    public var headers: [String: String]
+    public var body: UploadBody
+    public var idempotent: Bool
+    public var expiresAt: Int64?
+    public var resultURL: String?
+    public init(url: String, method: String, headers: [String: String] = [:], body: UploadBody,
+                idempotent: Bool = false, expiresAt: Int64? = nil, resultURL: String? = nil) {
+        self.url = url; self.method = method; self.headers = headers; self.body = body
+        self.idempotent = idempotent; self.expiresAt = expiresAt; self.resultURL = resultURL
+    }
+}
+
+public struct PluginResponse: Codable, Equatable, Sendable {
+    public var status: Int
+    public var headers: [String: String]
+    public var body: String
+    public init(status: Int, headers: [String: String] = [:], body: String) {
+        self.status = status; self.headers = headers; self.body = body
+    }
+}
+
+public struct UploadResult: Codable, Equatable, Sendable {
+    public var url: String
+    public var remoteID: String?
+    public init(url: String, remoteID: String? = nil) { self.url = url; self.remoteID = remoteID }
+}
+
+public protocol PluginExecuting: Sendable {
+    func prepare(plugin: PluginPackage, context: PluginContext) async throws -> PreparedUpload
+    func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload,
+                response: PluginResponse) async throws -> UploadResult
+}
+
+public enum UPicError: LocalizedError, Sendable {
+    case message(String)
+    public var errorDescription: String? { if case .message(let message) = self { return message }; return nil }
+}

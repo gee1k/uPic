@@ -1,0 +1,633 @@
+import UPicLocalization
+import SwiftUI
+import UniformTypeIdentifiers
+import UPicDomain
+import UPicData
+
+/// Bounded off-actor JSON reader so large exports never block the UI thread
+/// or open directories/special files.
+enum LegacyImportFileReader {
+    static let maximumBytes = 32 * 1024 * 1024
+
+    @concurrent static func read(_ url: URL) async throws -> Data {
+        try Task.checkCancellation()
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true else { throw LegacyImportError.invalidFormat }
+        if let size = values.fileSize, size > maximumBytes { throw LegacyImportError.tooLarge }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var data = Data()
+        while true {
+            try Task.checkCancellation()
+            let chunk = try handle.read(upToCount: min(256 * 1024, maximumBytes + 1 - data.count)) ?? Data()
+            if chunk.isEmpty { break }
+            data.append(chunk)
+            guard data.count <= maximumBytes else { throw LegacyImportError.tooLarge }
+        }
+        return data
+    }
+}
+
+/// Off-actor bridge for read-only on-device 1.x detection and preview so SQLite
+/// reads never run on the main actor.
+enum LegacyOnDeviceReader {
+    @concurrent static func detect() async -> LegacyOnDeviceSummary? {
+        guard !Task.isCancelled else { return nil }
+        return LegacyOnDeviceMigration.detectCurrentDevice()
+    }
+
+    @concurrent static func preview() async throws -> LegacyImportPreview {
+        try Task.checkCancellation()
+        return try LegacyOnDeviceMigration.previewCurrentDevice()
+    }
+
+    @concurrent static func remove() async throws -> LegacyOnDeviceCleanupReport {
+        try Task.checkCancellation()
+        return try LegacyOnDeviceMigration.removeCurrentDeviceData()
+    }
+}
+
+struct LegacyImportView: View {
+    let model: AppModel
+    var autoLoadOnDevice = false
+
+    private enum ImportSource: Equatable {
+        case none
+        case onDevice
+        case jsonFile(String)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var choosing = false
+    @State private var preview: LegacyImportPreview?
+    @State private var data: Data?
+    @State private var source: ImportSource = .none
+    @State private var onDeviceSummary: LegacyOnDeviceSummary?
+    @State private var epoch = "auto"
+    @State private var generation: UUID?
+    @State private var error: String?
+    @State private var completed: String?
+    @State private var busy = false
+    @State private var cleaningUp = false
+    @State private var confirmingCleanup = false
+    @State private var readTask: Task<Void, Never>?
+    @State private var probeTask: Task<Void, Never>?
+    @State private var readRevision = UUID()
+    @State private var didAutoLoad = false
+
+    private var isLoadingOrImporting: Bool { busy || cleaningUp || readTask != nil }
+
+    private func canOfferCleanup(for summary: LegacyOnDeviceSummary) -> Bool {
+        completed != nil || !model.destinations.isEmpty || !model.records.isEmpty || !summary.hasImportableData
+    }
+
+    private func formattedByteCount(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+    }
+
+    private var selectedFileName: String? {
+        if case let .jsonFile(name) = source { return name }
+        return nil
+    }
+
+    private var existingItemCountInPreview: Int {
+        guard let preview else { return 0 }
+        let existingDestinations = Set(model.destinations.map(\.id))
+        let existingRecords = Set(model.records.map(\.id))
+        let matchedDestinations = preview.destinations.filter { existingDestinations.contains($0.id) }.count
+        let matchedRecords = preview.records.filter { existingRecords.contains($0.id) }.count
+        return matchedDestinations + matchedRecords
+    }
+
+    var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            DesktopPanelHeader(title: L10n.tr("导入旧版数据"), symbol: "square.and.arrow.down")
+            formContent
+            DesktopPanelFooter {
+                Spacer()
+                Button(L10n.tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(isLoadingOrImporting)
+                Button(L10n.tr("导入")) { Task { await performImport() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(preview == nil || isLoadingOrImporting || completed != nil || generation == nil)
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(width: 520, height: 580)
+        .modifier(importLifecycle)
+        #else
+        NavigationStack {
+            formContent
+                .navigationTitle(L10n.tr("导入旧版数据"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("完成")) { dismiss() }.disabled(isLoadingOrImporting) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.tr("导入")) { Task { await performImport() } }
+                            .disabled(preview == nil || isLoadingOrImporting || completed != nil || generation == nil)
+                    }
+                }
+        }
+        .modifier(importLifecycle)
+        #endif
+    }
+
+    private var formContent: some View {
+        Form {
+            if let onDeviceSummary {
+                onDeviceSection(summary: onDeviceSummary)
+            }
+            if let completed {
+                Section {
+                    Label(completed, systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .font(.callout)
+                }
+            }
+            if let error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .font(.callout)
+                }
+            }
+            if isLoadingOrImporting {
+                Section {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(cleaningUp ? L10n.tr("正在清理本机旧版数据…") : busy ? L10n.tr("正在导入…") : L10n.tr("正在读取旧版数据…")).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if source == .onDevice, let preview {
+                previewSection(preview)
+            }
+            jsonFileSection(hasOnDeviceOption: onDeviceSummary != nil)
+            if source != .onDevice, let preview {
+                previewSection(preview)
+            }
+        }.formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func onDeviceSection(summary: LegacyOnDeviceSummary) -> some View {
+        Section {
+            #if os(iOS)
+            HStack(alignment: .top, spacing: 14) {
+                IOSTintedSymbolBadge(symbol: "arrow.down.doc.fill", color: UPicTheme.brandAzure, size: 46)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.tr("发现本机旧版 uPic 数据"))
+                        .font(.headline)
+                    Text(onDeviceDescription(for: summary))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 4)
+
+            Button { loadOnDeviceData() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.body.weight(.semibold))
+                    Text(source == .onDevice ? L10n.tr("重新读取本机数据") : L10n.tr("读取本机旧版数据"))
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(isLoadingOrImporting)
+            .padding(.vertical, 2)
+            .accessibilityIdentifier("legacyImport.readOnDevice")
+
+            if canOfferCleanup(for: summary) {
+                Button(role: .destructive) { confirmingCleanup = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "trash")
+                            .font(.subheadline.weight(.semibold))
+                        Text(cleanupButtonTitle(for: summary))
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoadingOrImporting)
+                .padding(.vertical, 2)
+                .accessibilityIdentifier("legacyImport.cleanupOnDevice")
+            }
+            #else
+            Label(L10n.tr("发现本机旧版 uPic 数据"), systemImage: "arrow.down.doc").font(.headline)
+            Text(onDeviceDescription(for: summary)).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button(source == .onDevice ? L10n.tr("重新读取本机数据") : L10n.tr("读取本机旧版数据"), systemImage: "arrow.down.circle") {
+                    loadOnDeviceData()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isLoadingOrImporting)
+                .accessibilityIdentifier("legacyImport.readOnDevice")
+
+                if canOfferCleanup(for: summary) {
+                    Button(cleanupButtonTitle(for: summary), systemImage: "trash", role: .destructive) {
+                        confirmingCleanup = true
+                    }
+                    .disabled(isLoadingOrImporting)
+                    .accessibilityIdentifier("legacyImport.cleanupOnDevice")
+                }
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func jsonFileSection(hasOnDeviceOption: Bool) -> some View {
+        Section {
+            #if os(iOS)
+            if !hasOnDeviceOption {
+                HStack(alignment: .top, spacing: 14) {
+                    IOSTintedSymbolBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 46)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.tr("带回旧版配置与历史"))
+                            .font(.headline)
+                        Text(L10n.tr("选择旧版导出的 JSON 文件，确认预览后再导入。原位升级时会自动检测本机旧版数据，已有项目会自动跳过。"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 4)
+            } else {
+                Text(L10n.tr("如果你在旧版导出过 JSON 备份，也可以从文件导入。"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button { choosing = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.fill")
+                        .font(.body.weight(.semibold))
+                    Text(selectedFileName == nil ? L10n.tr("选择 JSON 文件…") : L10n.tr("重新选择文件…"))
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(UPicTheme.brandAzure)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(UPicTheme.brandAzure.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(isLoadingOrImporting)
+            .padding(.vertical, 2)
+
+            if let selectedFileName {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text.fill")
+                        .font(.caption)
+                        .foregroundStyle(UPicTheme.brandAzure)
+                    Text(selectedFileName)
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            DisclosureGroup {
+                Picker(L10n.tr("数字日期的起点"), selection: $epoch) {
+                    Text(L10n.tr("不转换数字日期")).tag("auto")
+                    Text(L10n.tr("Unix · 1970 年")).tag("unix")
+                    Text(L10n.tr("Apple · 2001 年")).tag("apple")
+                }.disabled(isLoadingOrImporting)
+                Text(L10n.tr("通常无需调整。只有导出文件以数字保存日期时，才需要选择对应起点。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            } label: {
+                HStack(spacing: 12) {
+                    IOSSettingsBadge(symbol: "calendar.badge.clock", color: .indigo, size: 28)
+                    Text(L10n.tr("日期格式（可选）"))
+                }
+            }
+            #else
+            if !hasOnDeviceOption {
+                Label(L10n.tr("带回旧版配置与历史"), systemImage: "square.and.arrow.down").font(.headline)
+                Text(L10n.tr("选择旧版导出的 JSON 文件，确认预览后再导入。原位升级时会自动检测本机旧版数据，已有项目会自动跳过。")).foregroundStyle(.secondary)
+            } else {
+                Text(L10n.tr("如果你在旧版导出过 JSON 备份，也可以从文件导入。")).foregroundStyle(.secondary)
+            }
+            Button(selectedFileName == nil ? L10n.tr("选择 JSON 文件…") : L10n.tr("重新选择文件…"), systemImage: "doc") { choosing = true }
+                .disabled(isLoadingOrImporting)
+            if let selectedFileName { Text(selectedFileName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            DisclosureGroup(L10n.tr("日期格式（可选）")) {
+                Picker(L10n.tr("数字日期的起点"), selection: $epoch) {
+                    Text(L10n.tr("不转换数字日期")).tag("auto")
+                    Text(L10n.tr("Unix · 1970 年")).tag("unix")
+                    Text(L10n.tr("Apple · 2001 年")).tag("apple")
+                }.disabled(isLoadingOrImporting)
+                Text(L10n.tr("通常无需调整。只有导出文件以数字保存日期时，才需要选择对应起点。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            #endif
+        } header: {
+            if hasOnDeviceOption {
+                Text(L10n.tr("或从 JSON 文件导入"))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func previewSection(_ preview: LegacyImportPreview) -> some View {
+        Section {
+            #if os(iOS)
+            if let sourceLabel = sourceDisplayLabel {
+                LabeledContent {
+                    Text(sourceLabel).foregroundStyle(.secondary).lineLimit(1)
+                } label: {
+                    HStack(spacing: 12) {
+                        IOSSettingsBadge(symbol: source == .onDevice ? "iphone.and.arrow.left.and.arrow.right" : "doc.text.fill", color: .gray, size: 28)
+                        Text(L10n.tr("数据来源"))
+                    }
+                }
+            }
+            LabeledContent {
+                Text(String(preview.destinations.count)).monospacedDigit().foregroundStyle(.secondary)
+            } label: {
+                HStack(spacing: 12) {
+                    IOSSettingsBadge(symbol: "externaldrive.fill", color: UPicTheme.brandAzure, size: 28)
+                    Text(L10n.tr("上传目标"))
+                }
+            }
+            LabeledContent {
+                Text(String(preview.records.count)).monospacedDigit().foregroundStyle(.secondary)
+            } label: {
+                HStack(spacing: 12) {
+                    IOSSettingsBadge(symbol: "clock.fill", color: .teal, size: 28)
+                    Text(L10n.tr("历史记录"))
+                }
+            }
+            LabeledContent {
+                Text(String(preview.credentialCount)).monospacedDigit().foregroundStyle(.secondary)
+            } label: {
+                HStack(spacing: 12) {
+                    IOSSettingsBadge(symbol: "key.fill", color: .orange, size: 28)
+                    Text(L10n.tr("访问凭据"))
+                }
+            }
+            ForEach(preview.destinations.prefix(30)) { destination in
+                let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
+                let service = StorageService.identify(destination, plugin: plugin)
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(UPicTheme.elevatedSurface)
+                            .frame(width: 38, height: 38)
+                        StorageServiceIcon(service: service, size: 24)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(destination.name).font(.body.weight(.medium))
+                        Text(service.name).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            #else
+            if let sourceLabel = sourceDisplayLabel {
+                LabeledContent(L10n.tr("数据来源"), value: sourceLabel)
+            }
+            LabeledContent(L10n.tr("上传目标"), value: String(preview.destinations.count))
+            LabeledContent(L10n.tr("历史记录"), value: String(preview.records.count))
+            LabeledContent(L10n.tr("访问凭据"), value: String(preview.credentialCount))
+            ForEach(preview.destinations.prefix(30)) { destination in
+                let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
+                ServiceIdentity(service: .identify(destination, plugin: plugin), title: destination.name)
+            }
+            #endif
+        } header: {
+            Text(L10n.tr("导入预览"))
+        } footer: {
+            let existing = existingItemCountInPreview
+            if existing > 0 {
+                Text(L10n.tr("其中 \(existing) 项已存在于当前资料库，导入时会自动跳过。"))
+            }
+        }
+        if !preview.warnings.isEmpty {
+            Section(L10n.tr("需要核对")) {
+                ForEach(Array(preview.warnings.prefix(50).enumerated()), id: \.offset) {
+                    Text($0.element).font(.callout)
+                }
+            }
+        }
+    }
+
+    private var sourceDisplayLabel: String? {
+        switch source {
+        case .none: return nil
+        case .onDevice: return L10n.tr("本机旧版 uPic")
+        case let .jsonFile(name): return name
+        }
+    }
+
+    private func onDeviceDescription(for summary: LegacyOnDeviceSummary) -> String {
+        if summary.importableDestinationCount > 0 && summary.historyCount > 0 {
+            return L10n.tr("检测到 \(summary.importableDestinationCount) 个可导入目标与 \(summary.historyCount) 条历史记录。只读预览，不会修改原数据。")
+        }
+        if summary.importableDestinationCount > 0 {
+            return L10n.tr("检测到 \(summary.importableDestinationCount) 个可导入目标。只读预览，不会修改原数据。")
+        }
+        if summary.historyCount > 0 {
+            return L10n.tr("检测到 \(summary.historyCount) 条历史记录。只读预览，不会修改原数据。")
+        }
+        return L10n.tr("检测到 \(summary.unsupportedHostCount) 个旧版存储服务，但暂不支持自动转换。")
+    }
+
+    private func cleanupButtonTitle(for summary: LegacyOnDeviceSummary) -> String {
+        if summary.diskBytes > 0 {
+            let size = formattedByteCount(summary.diskBytes)
+            return L10n.tr("清理本机旧版数据（约 \(size)）…")
+        }
+        return L10n.tr("清理本机旧版数据…")
+    }
+
+    private func cleanupConfirmationMessage(for summary: LegacyOnDeviceSummary) -> String {
+        if summary.unsupportedHostCount > 0 {
+            return L10n.tr("将删除本机残留的旧版 uPic 数据并释放存储空间，不影响 2.0 中已导入的目标、历史记录与云端文件。旧版中还包含 \(summary.unsupportedHostCount) 个未自动转换的存储服务，清理后将无法再次读取，此操作无法撤销。")
+        }
+        return L10n.tr("将删除本机残留的旧版 uPic 数据并释放存储空间，不影响 2.0 中已导入的目标、历史记录与云端文件。此操作无法撤销。")
+    }
+
+    private var importLifecycle: ImportLifecycle {
+        ImportLifecycle(choosing: $choosing, confirmingCleanup: $confirmingCleanup,
+                        cleanupMessage: onDeviceSummary.map(cleanupConfirmationMessage(for:)) ?? "",
+                        isLoadingOrImporting: isLoadingOrImporting,
+                        snapshotGeneration: model.snapshotGeneration, onFileSelected: loadFile,
+                        onConfirmCleanup: { Task { await performOnDeviceCleanup() } },
+                        onAppear: handleAppear,
+                        onGenerationChanged: resetForAccountChange, onEpochChanged: updatePreview,
+                        onDisappear: cancelPendingWork, epoch: epoch)
+    }
+
+    private func handleAppear() {
+        if generation == nil { generation = model.snapshotGeneration }
+        startOnDeviceProbe()
+    }
+
+    private func startOnDeviceProbe() {
+        probeTask?.cancel()
+        probeTask = Task {
+            let detected = await LegacyOnDeviceReader.detect()
+            guard !Task.isCancelled else { return }
+            onDeviceSummary = detected
+            probeTask = nil
+            if autoLoadOnDevice, !didAutoLoad, detected != nil, preview == nil, !isLoadingOrImporting {
+                didAutoLoad = true
+                loadOnDeviceData()
+            }
+        }
+    }
+
+    private func loadOnDeviceData() {
+        guard !isLoadingOrImporting else { return }
+        let revision = UUID()
+        readRevision = revision
+        error = nil; completed = nil
+        readTask = Task {
+            defer { if readRevision == revision { readTask = nil } }
+            do {
+                let loaded = try await LegacyOnDeviceReader.preview()
+                guard !Task.isCancelled, readRevision == revision else { return }
+                data = nil
+                source = .onDevice
+                preview = loaded
+                error = nil
+                completed = nil
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, readRevision == revision else { return }
+                preview = nil; data = nil; source = .none; completed = nil
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func loadFile(_ result: Result<URL, Error>) {
+        guard !isLoadingOrImporting else { return }
+        let url: URL
+        do { url = try result.get() }
+        catch let error as CocoaError where error.code == .userCancelled { return }
+        catch {
+            preview = nil; data = nil; source = .none; completed = nil
+            self.error = error.localizedDescription
+            return
+        }
+        let revision = UUID()
+        readRevision = revision
+        error = nil; completed = nil
+        readTask = Task {
+            defer { if readRevision == revision { readTask = nil } }
+            do {
+                let bytes = try await LegacyImportFileReader.read(url)
+                guard !Task.isCancelled, readRevision == revision else { return }
+                data = bytes; source = .jsonFile(url.lastPathComponent); updatePreview()
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, readRevision == revision else { return }
+                preview = nil; data = nil; source = .none; completed = nil
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func resetForAccountChange(_ newGeneration: UUID?) {
+        cancelPendingWork()
+        generation = newGeneration
+        preview = nil; data = nil; source = .none; error = nil; completed = nil
+        if onDeviceSummary == nil { startOnDeviceProbe() }
+    }
+
+    private func cancelPendingWork() {
+        readRevision = UUID()
+        readTask?.cancel(); readTask = nil
+        probeTask?.cancel(); probeTask = nil
+    }
+
+    private func updatePreview() {
+        guard let data else { return }
+        do {
+            preview = try LegacyMigration.preview(json: data, numericDateEpoch: epoch == "unix" ? .unix : epoch == "apple" ? .appleReference : nil)
+            error = nil; completed = nil
+        } catch { preview = nil; self.error = error.localizedDescription }
+    }
+
+    private func performImport() async {
+        guard let preview, let generation, generation == model.snapshotGeneration else {
+            error = LibraryError.accountChanged.localizedDescription
+            return
+        }
+        busy = true; defer { busy = false }
+        do {
+            let report = try await model.store.importLegacy(preview, expectedGeneration: generation)
+            guard generation == model.snapshotGeneration else { return }
+            completed = L10n.tr("已导入 \(report.destinations) 个目标、\(report.records) 条历史；跳过 \(report.skippedExisting) 个已有项目。")
+            self.preview = nil; data = nil; await model.refresh()
+        } catch {
+            if generation == model.snapshotGeneration { self.error = error.localizedDescription }
+        }
+    }
+
+    private func performOnDeviceCleanup() async {
+        guard !isLoadingOrImporting else { return }
+        cleaningUp = true; defer { cleaningUp = false }
+        error = nil
+        do {
+            let report = try await LegacyOnDeviceReader.remove()
+            onDeviceSummary = nil
+            if source == .onDevice {
+                preview = nil
+                source = .none
+            }
+            if report.reclaimedBytes > 0 {
+                let size = formattedByteCount(report.reclaimedBytes)
+                completed = L10n.tr("已清理本机旧版数据，释放约 \(size)。")
+            } else {
+                completed = L10n.tr("已清理本机旧版数据。")
+            }
+        } catch is CancellationError {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private struct ImportLifecycle: ViewModifier {
+        @Binding var choosing: Bool
+        @Binding var confirmingCleanup: Bool
+        let cleanupMessage: String
+        let isLoadingOrImporting: Bool
+        let snapshotGeneration: UUID?
+        let onFileSelected: (Result<URL, Error>) -> Void
+        let onConfirmCleanup: () -> Void
+        let onAppear: () -> Void
+        let onGenerationChanged: (UUID?) -> Void
+        let onEpochChanged: () -> Void
+        let onDisappear: () -> Void
+        let epoch: String
+
+        func body(content: Content) -> some View {
+            content
+                .interactiveDismissDisabled(isLoadingOrImporting)
+                .fileImporter(isPresented: $choosing, allowedContentTypes: [.json], onCompletion: onFileSelected)
+                .alert(L10n.tr("清理本机旧版数据？"), isPresented: $confirmingCleanup) {
+                    Button(L10n.tr("清理旧版数据"), role: .destructive, action: onConfirmCleanup)
+                    Button(L10n.tr("取消"), role: .cancel) {}
+                } message: {
+                    Text(cleanupMessage)
+                }
+                .onAppear(perform: onAppear)
+                .onChange(of: snapshotGeneration) { oldGeneration, newGeneration in
+                    if oldGeneration != newGeneration { onGenerationChanged(newGeneration) }
+                }
+                .onChange(of: epoch) { _, _ in onEpochChanged() }
+                .onDisappear(perform: onDisappear)
+        }
+    }
+}

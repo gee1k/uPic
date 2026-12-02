@@ -1,0 +1,436 @@
+[
+  {
+    "name": "legacy omission",
+    "sdkVersion": 1,
+    "valid": true
+  },
+  {
+    "name": "null remains absent",
+    "sdkVersion": 1,
+    "defaultLocale": null,
+    "localizations": null,
+    "valid": true
+  },
+  {
+    "name": "empty object without gate",
+    "sdkVersion": 1,
+    "localizations": {},
+    "valid": true
+  },
+  {
+    "name": "inline language without catalog",
+    "sdkVersion": 1,
+    "defaultLocale": "zh-Hans",
+    "valid": true
+  },
+  {
+    "name": "default language need not be declared",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": true
+  },
+  {
+    "name": "mixed-case script region accepted",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "ZH-hans",
+    "localizations": {
+      "en-US": "locales/english.json",
+      "zh-Hans-CN": "locales/chinese.json"
+    },
+    "valid": true
+  },
+  {
+    "name": "maximum sixteen catalogs",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en-00": "locales/00.json",
+      "en-01": "locales/01.json",
+      "en-02": "locales/02.json",
+      "en-03": "locales/03.json",
+      "en-04": "locales/04.json",
+      "en-05": "locales/05.json",
+      "en-06": "locales/06.json",
+      "en-07": "locales/07.json",
+      "en-08": "locales/08.json",
+      "en-09": "locales/09.json",
+      "en-10": "locales/10.json",
+      "en-11": "locales/11.json",
+      "en-12": "locales/12.json",
+      "en-13": "locales/13.json",
+      "en-14": "locales/14.json",
+      "en-15": "locales/15.json"
+    },
+    "valid": true
+  },
+  {
+    "name": "seventeen catalogs rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en-00": "locales/00.json",
+      "en-01": "locales/01.json",
+      "en-02": "locales/02.json",
+      "en-03": "locales/03.json",
+      "en-04": "locales/04.json",
+      "en-05": "locales/05.json",
+      "en-06": "locales/06.json",
+      "en-07": "locales/07.json",
+      "en-08": "locales/08.json",
+      "en-09": "locales/09.json",
+      "en-10": "locales/10.json",
+      "en-11": "locales/11.json",
+      "en-12": "locales/12.json",
+      "en-13": "locales/13.json",
+      "en-14": "locales/14.json",
+      "en-15": "locales/15.json",
+      "en-16": "locales/16.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "protocol one cannot use localization",
+    "sdkVersion": 1,
+    "requiredCapabilities": [],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "protocol one cannot carry gate",
+    "sdkVersion": 1,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "protocol two needs localization gate",
+    "sdkVersion": 2,
+    "requiredCapabilities": [],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "another capability insufficient",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "config.multiline"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "missing default language rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": null,
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "default malformed language rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh_Hans",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "default whitespace rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "en\n",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "default non-text rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": 42,
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "locale whitespace rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en\n": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "locale underscore rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en_US": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "locale singleton rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en-x-test": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "case-insensitive locale duplicate rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en-US": "locales/english.json",
+      "EN-us": "locales/other.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "case-insensitive path duplicate rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json",
+      "fr": "locales/EN.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "nested path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/nested/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "parent path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/../en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "absolute path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "/locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "dotfile rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/.en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "percent path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en%2F.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "backslash path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales\\en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "path whitespace rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.json\n"
+    },
+    "valid": false
+  },
+  {
+    "name": "non-JSON suffix rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/en.txt"
+    },
+    "valid": false
+  },
+  {
+    "name": "non-text path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": false
+    },
+    "valid": false
+  },
+  {
+    "name": "array declarations rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": [],
+    "valid": false
+  },
+  {
+    "name": "string declarations rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": "locales/en.json",
+    "valid": false
+  },
+  {
+    "name": "maximum locale length accepted",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "en-abcdefgh-abcdefgh-abcdefgh-abcdefgh-abcdefgh-abcdefgh-abcdef",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": true
+  },
+  {
+    "name": "overlong locale rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "en-abcdefgh-abcdefgh-abcdefgh-abcdefgh-abcdefgh-abcdefgh-abcdefg",
+    "localizations": {
+      "en": "locales/en.json"
+    },
+    "valid": false
+  },
+  {
+    "name": "maximum catalog path accepted",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json"
+    },
+    "valid": true
+  },
+  {
+    "name": "overlong catalog path rejected",
+    "sdkVersion": 2,
+    "requiredCapabilities": [
+      "metadata.localization"
+    ],
+    "defaultLocale": "zh-Hans",
+    "localizations": {
+      "en": "locales/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json"
+    },
+    "valid": false
+  }
+]

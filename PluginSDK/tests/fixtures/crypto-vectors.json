@@ -1,0 +1,156 @@
+[
+  {
+    "name": "rfc4231-case1",
+    "algorithm": "sha384",
+    "key": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "keyEncoding": "hex",
+    "message": "Hi There",
+    "digestHex": "5e6ac3d2e0bd2b47e003f58162ae580bf03eed0d8530814c9e56dc4be1d2dd884e40e0c695fbebd850d72ae261feb003",
+    "digestBase64": "XmrD0uC9K0fgA/WBYq5YC/A+7Q2FMIFMnlbcS+HS3YhOQODGlfvr2FDXKuJh/rAD",
+    "hmacHex": "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6",
+    "hmacBase64": "r9A5RNhIlWJrCCX0q0aQfxX52tvkEB7GgqoDTHzrxZz66p6pB27ef0rxUuiy+py2"
+  },
+  {
+    "name": "rfc4231-case6",
+    "algorithm": "sha384",
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "keyEncoding": "hex",
+    "message": "Test Using Larger Than Block-Size Key - Hash Key First",
+    "digestHex": "9a9020c6622d34ce8b7c59d1882fcf0247d976bcee38f277ebf7c1abd8c507a57fe91882fad36e835737ddec5875b69f",
+    "digestBase64": "mpAgxmItNM6LfFnRiC/PAkfZdrzuOPJ36/fBq9jFB6V/6RiC+tNug1c33exYdbaf",
+    "hmacHex": "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952",
+    "hmacBase64": "Ts4IRIWBPpCI0sY6BBvFtE+e8QEqK1iPPNEfBQM6xMYMLvarQDD+gpYkjfFj9ElS"
+  },
+  {
+    "name": "empty",
+    "algorithm": "sha384",
+    "key": "",
+    "keyEncoding": "utf8",
+    "message": "",
+    "digestHex": "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b",
+    "digestBase64": "OLBgp1GsljhM2TJ+sbHjaiH9txEUvgdDTAzHv2P24donTt6/529l+9Ua0vFImLlb",
+    "hmacHex": "6c1f2ee938fad2e24bd91298474382ca218c75db3d83e114b3d4367776d14d3551289e75e8209cd4b792302840234adc",
+    "hmacBase64": "bB8u6Tj60uJL2RKYR0OCyiGMdds9g+EUs9Q2d3bRTTVRKJ516CCc1LeSMChAI0rc"
+  },
+  {
+    "name": "unicode-nul-binary-key",
+    "algorithm": "sha384",
+    "key": "AP+AAQ==",
+    "keyEncoding": "base64",
+    "message": "\u7167\u7247\u0000caf\u00e9\ud83d\ude00",
+    "digestHex": "d154cfc8aa92e1c6237b307a8982f3fdf7501325cfb2665ef787c59ff9a50e2d6b67dcba15533aa695ca6b0f530800e7",
+    "digestBase64": "0VTPyKqS4cYjezB6iYLz/fdQEyXPsmZe94fFn/mlDi1rZ9y6FVM6ppXKaw9TCADn",
+    "hmacHex": "223a700b78f6e68e9126f9291afeda717d1244f413a5076b9098e07a767afb60bd596ae0550a0c827b79e7b83e976e3c",
+    "hmacBase64": "IjpwC3j25o6RJvkpGv7acX0SRPQTpQdrkJjgenZ6+2C9WWrgVQoMgnt557g+l248"
+  },
+  {
+    "name": "block-127",
+    "algorithm": "sha384",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e",
+    "keyEncoding": "hex",
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "digestHex": "7f90015607d4c124f9b89bea8aa5b246ebfc792cda7ddf8bd6dcf69f9ff8bbdccbcbb32cebaa0b03fc93f10b61bde2a5",
+    "digestBase64": "f5ABVgfUwST5uJvqiqWyRuv8eSzafd+L1tz2n5/4u9zLy7Ms66oLA/yT8QthveKl",
+    "hmacHex": "0c29897c83d63fb92deeb84d0b725d5e46511fd9e8ae8156982b5d08cdc927590b724dcfbe9dcfa4bc408999751954c0",
+    "hmacBase64": "DCmJfIPWP7kt7rhNC3JdXkZRH9noroFWmCtdCM3JJ1kLck3Pvp3PpLxAiZl1GVTA"
+  },
+  {
+    "name": "block-128",
+    "algorithm": "sha384",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "keyEncoding": "hex",
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "digestHex": "e660584956c8b1df44c92acb7c8eccfe0dca5255627c9fb44637c15363b772e5709edcf35b07bf43531951ab2fd51130",
+    "digestBase64": "5mBYSVbIsd9EySrLfI7M/g3KUlVifJ+0RjfBU2O3cuVwntzzWwe/Q1MZUasv1REw",
+    "hmacHex": "41402c53611c55a39f5ed8f036b1faaba0ae187552d434b741ffbab85959ea1562b903647a69ce367fdd309f67b191fd",
+    "hmacBase64": "QUAsU2EcVaOfXtjwNrH6q6CuGHVS1DS3Qf+6uFlZ6hViuQNkemnONn/dMJ9nsZH9"
+  },
+  {
+    "name": "block-129",
+    "algorithm": "sha384",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+    "keyEncoding": "hex",
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "digestHex": "550bbedde5970254cd884182ac59cb3d4269183d168a44c93bb7373880269fb3729d74fe39a372a9972f6abfa8f77f50",
+    "digestBase64": "VQu+3eWXAlTNiEGCrFnLPUJpGD0WikTJO7c3OIAmn7NynXT+OaNyqZcvar+o939Q",
+    "hmacHex": "5167a80fc987bbf186873395579f91aabb2fc473929b7227b285d73297a990eb4ed8c7163a95dee5447065f6bd288008",
+    "hmacBase64": "UWeoD8mHu/GGhzOVV5+RqrsvxHOSm3InsoXXMpepkOtO2McWOpXe5URwZfa9KIAI"
+  },
+  {
+    "name": "rfc4231-case1",
+    "algorithm": "sha512",
+    "key": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "keyEncoding": "hex",
+    "message": "Hi There",
+    "digestHex": "523df363aa22c25478a478d25e6945f842509df8b77b0c755a40538a9a239ae178b3225f516bdb9e29f6d1cb7de4f2cf74e67fd85f6d9817c48890d686d51838",
+    "digestBase64": "Uj3zY6oiwlR4pHjSXmlF+EJQnfi3ewx1WkBTipojmuF4syJfUWvbnin20ct95PLPdOZ/2F9tmBfEiJDWhtUYOA==",
+    "hmacHex": "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
+    "hmacBase64": "h6p83qXvYZ1P8LQkGh1ssCN59OLOTsJ4etCzBUXhfN7aqDO31rinAgOLJ06uo/Tkvp2RTuth8XAuaWwgOhJoVA=="
+  },
+  {
+    "name": "rfc4231-case6",
+    "algorithm": "sha512",
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "keyEncoding": "hex",
+    "message": "Test Using Larger Than Block-Size Key - Hash Key First",
+    "digestHex": "eb1b535f55af440bd72ba1260befb917cd4219ae00b31326867b68d02589ab0763780a2e31e7b24e94beae733bbc40300f53eaf2ab5856e454bcba9f2d93ed30",
+    "digestBase64": "6xtTX1WvRAvXK6EmC++5F81CGa4AsxMmhnto0CWJqwdjeAouMeeyTpS+rnM7vEAwD1Pq8qtYVuRUvLqfLZPtMA==",
+    "hmacHex": "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598",
+    "hmacBase64": "gLJCY8fBo+u3FJPB3XvotJtG0fQbSu7BEhsBN4P481JrVtA34F8lmL0P0iFdah5SleZPc/Y/CuyLkVqYXXhlmA=="
+  },
+  {
+    "name": "empty",
+    "algorithm": "sha512",
+    "key": "",
+    "keyEncoding": "utf8",
+    "message": "",
+    "digestHex": "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+    "digestBase64": "z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
+    "hmacHex": "b936cee86c9f87aa5d3c6f2e84cb5a4239a5fe50480a6ec66b70ab5b1f4ac6730c6c515421b327ec1d69402e53dfb49ad7381eb067b338fd7b0cb22247225d47",
+    "hmacBase64": "uTbO6Gyfh6pdPG8uhMtaQjml/lBICm7Ga3CrWx9KxnMMbFFUIbMn7B1pQC5T37Sa1zgesGezOP17DLIiRyJdRw=="
+  },
+  {
+    "name": "unicode-nul-binary-key",
+    "algorithm": "sha512",
+    "key": "AP+AAQ==",
+    "keyEncoding": "base64",
+    "message": "\u7167\u7247\u0000caf\u00e9\ud83d\ude00",
+    "digestHex": "1c72b1fc0aa1df75f2e90b53570d0dccd65bff99ffb6862f6fb15437abec5439b1b3a989e92dbbca292c40b9d692883ef902d90566d9480442fa96f8678becc6",
+    "digestBase64": "HHKx/Aqh33Xy6QtTVw0NzNZb/5n/toYvb7FUN6vsVDmxs6mJ6S27yiksQLnWkog++QLZBWbZSARC+pb4Z4vsxg==",
+    "hmacHex": "96c3cdc05e953c8d179e6ac0c332abd74da8f0ed79acdd7b5d4e0b58ae90cbec7b99e976a290e3989b79d59cf400339d79ad5fcdea097ec4cac84c662f56c6c2",
+    "hmacBase64": "lsPNwF6VPI0XnmrAwzKr102o8O15rN17XU4LWK6Qy+x7mel2opDjmJt51Zz0ADOdea1fzeoJfsTKyExmL1bGwg=="
+  },
+  {
+    "name": "block-127",
+    "algorithm": "sha512",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e",
+    "keyEncoding": "hex",
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "digestHex": "1d5a8893e7b7ed83d485d26f88cfb846f3760279916976fe538e539fc16f7cd19ba3e1c2cd5fda78749a74205755cdf694e8fa90b2bfed8815f406af76c1d7bf",
+    "digestBase64": "HVqIk+e37YPUhdJviM+4RvN2AnmRaXb+U45Tn8FvfNGbo+HCzV/aeHSadCBXVc32lOj6kLK/7YgV9AavdsHXvw==",
+    "hmacHex": "5934f0d923de07b94834368f6dd745d1da0f21270694c1f1f7a1a2d91dce815439f2e179049046786cb362716a219a11467a5cf023d885fda9bec4589aac23da",
+    "hmacBase64": "WTTw2SPeB7lINDaPbddF0doPIScGlMHx96Gi2R3OgVQ58uF5BJBGeGyzYnFqIZoRRnpc8CPYhf2pvsRYmqwj2g=="
+  },
+  {
+    "name": "block-128",
+    "algorithm": "sha512",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "keyEncoding": "hex",
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "digestHex": "e2e22f8422b54b06e35c3ea30a383d1de7a8fbc27992923074103117020d8dd7024c3ecf7d6d1a15a6de5a75ff32fb486b9e8ced4c02ffe05822bf2cb734d0e0",
+    "digestBase64": "4uIvhCK1SwbjXD6jCjg9Heeo+8J5kpIwdBAxFwINjdcCTD7PfW0aFabeWnX/MvtIa56M7UwC/+BYIr8stzTQ4A==",
+    "hmacHex": "7c9fc56fac83705edd6d346844e55dfa1e54fbda9e201f3d468bcbe31e7bdd1e557d8331089ec710dd341f38ac803a11c784313c85ed8b1f9eb49f8e3a64ddb1",
+    "hmacBase64": "fJ/Fb6yDcF7dbTRoROVd+h5U+9qeIB89RovL4x573R5VfYMxCJ7HEN00HzisgDoRx4QxPIXtix+etJ+OOmTdsQ=="
+  },
+  {
+    "name": "block-129",
+    "algorithm": "sha512",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+    "keyEncoding": "hex",
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "digestHex": "19015483ea99fa74728fd7b13adba6b729cfa4ab7c388573efa2641d2af0577f24dd51acbaeec41a7a11d10f6c4e68a3b90e7b2348c678486a4365c9d9101cdd",
+    "digestBase64": "GQFUg+qZ+nRyj9exOtumtynPpKt8OIVz76JkHSrwV38k3VGsuu7EGnoR0Q9sTmijuQ57I0jGeEhqQ2XJ2RAc3Q==",
+    "hmacHex": "a8bc8d805612a68f7b5ad0b66dfccc876795d9191adc55da4e178d23b75a442e80671aa8ad00e6e35f4dd615946c924efb79e216e67f1b50abf3c2a3d791cb37",
+    "hmacBase64": "qLyNgFYSpo97WtC2bfzMh2eV2Rka3FXaTheNI7daRC6AZxqorQDm419N1hWUbJJO+3niFuZ/G1Cr88Kj15HLNw=="
+  }
+]

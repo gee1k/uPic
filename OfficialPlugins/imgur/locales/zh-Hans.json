@@ -1,0 +1,11 @@
+{
+  "plugin.name": "Imgur",
+  "plugin.description": "匿名上传，或使用已有访问令牌上传到你的 Imgur 账户。",
+  "fields.authMode.label": "认证方式",
+  "fields.authMode.options.clientID.label": "Client ID（匿名）",
+  "fields.authMode.options.accessToken.label": "Access Token（账号）",
+  "fields.clientID.label": "Client ID",
+  "fields.clientID.help": "认证方式选择 Client ID 时必填。",
+  "fields.accessToken.label": "Access Token",
+  "fields.accessToken.help": "认证方式选择 Access Token 时必填；本版不自动续期。"
+}

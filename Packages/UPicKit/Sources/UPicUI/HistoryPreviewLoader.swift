@@ -1,0 +1,255 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import UPicDomain
+
+/// A public-link preview never uses a storage plugin, account credentials, or cookies.
+/// Creating a request performs no I/O; the caller explicitly opens the preview before loading it.
+struct HistoryPreviewRequest: Equatable, Sendable {
+    let url: URL
+
+    init(record: UploadRecord) throws {
+        guard Self.supports(record) else { throw HistoryPreviewError.unsupportedImage }
+        guard let url = URL(string: record.url), Self.isPublicLink(url) else {
+            throw HistoryPreviewError.invalidURL
+        }
+        self.url = url
+    }
+
+    static func supports(_ record: UploadRecord) -> Bool {
+        let mime = record.mimeType.lowercased().split(separator: ";", omittingEmptySubsequences: false)
+            .first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let declaredType = UTType(mimeType: mime)
+        // Older records and some storage plugins return only a generic binary MIME.
+        // Their suffix is useful; an explicit HTML/text/SVG declaration still takes precedence.
+        let type = mime.isEmpty || mime == "application/octet-stream" || declaredType == .data
+            ? UTType(filenameExtension: (record.filename as NSString).pathExtension.lowercased())
+            : declaredType
+        guard let type, type.conforms(to: .image) else { return false }
+        return (CGImageSourceCopyTypeIdentifiers() as? [String] ?? []).contains(type.identifier)
+    }
+
+    static func isPublicLink(_ url: URL) -> Bool {
+        ["https", "http"].contains(url.scheme?.lowercased() ?? "")
+            && url.host?.isEmpty == false && url.user == nil && url.password == nil
+    }
+}
+
+enum HistoryPreviewError: Error, Equatable, Sendable {
+    case invalidURL, unsupportedImage, invalidImage, tooLarge, invalidResponse, unexpectedContent, redirectRejected
+    case httpStatus(Int)
+}
+
+/// A single decoded frame. ImageIO downsamples before decoding; animations are never expanded.
+/// CGImage is immutable and the wrapper shares only that immutable image between actors.
+struct HistoryPreviewImage: @unchecked Sendable {
+    let image: CGImage
+    let isAnimation: Bool
+    var cost: Int { image.bytesPerRow * image.height }
+}
+
+struct HistoryPreviewLimits: Sendable {
+    var maximumDownloadBytes = 24 * 1024 * 1024
+    var maximumPixelSize = 2048
+    var maximumSourcePixels: Int64 = 100_000_000
+    var timeout: TimeInterval = 20
+}
+
+/// Session-only, size-limited LRU cache. Original file bytes never persist on disk.
+/// The UI clears this cache on memory pressure; explicit cache cleanup can also call `clear()`.
+actor HistoryPreviewLoader {
+    static let shared = HistoryPreviewLoader()
+    private struct Entry {
+        let image: HistoryPreviewImage
+        let expires: Date
+        var accessed: Date
+    }
+    private var cache: [URL: Entry] = [:]
+    private let cacheBudget: Int
+    private let limits: HistoryPreviewLimits
+    private let configuration: @Sendable () -> URLSessionConfiguration
+
+    init(limits: HistoryPreviewLimits = .init(), cacheBudget: Int = 32 * 1024 * 1024,
+         configuration: @escaping @Sendable () -> URLSessionConfiguration = { .ephemeral }) {
+        self.limits = limits
+        self.cacheBudget = max(0, cacheBudget)
+        self.configuration = configuration
+    }
+
+    func load(_ request: HistoryPreviewRequest, refresh: Bool = false) async throws -> HistoryPreviewImage {
+        try Task.checkCancellation()
+        prune()
+        if !refresh, var entry = cache[request.url] {
+            entry.accessed = .now; cache[request.url] = entry
+            return entry.image
+        }
+        let operation = HistoryPreviewDownload(url: request.url, limits: limits, configuration: configuration())
+        let bytes = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in operation.start(continuation) }
+        } onCancel: { operation.cancel() }
+        try Task.checkCancellation()
+        let image = try await Self.decode(bytes, limits: limits)
+        try Task.checkCancellation()
+        if image.cost <= cacheBudget {
+            cache[request.url] = Entry(image: image, expires: .now.addingTimeInterval(5 * 60), accessed: .now)
+            prune()
+        }
+        return image
+    }
+
+    func clear() { cache.removeAll() }
+    var cachedImageCount: Int { cache.count }
+
+    /// Local thumbnails also decode away from MainActor and have a strict byte/pixel budget.
+    static func thumbnail(_ data: Data) async -> HistoryPreviewImage? {
+        guard data.count <= 2 * 1024 * 1024 else { return nil }
+        return try? await decode(data, limits: .init(maximumPixelSize: 600))
+    }
+
+    static func decode(_ data: Data, limits: HistoryPreviewLimits) async throws -> HistoryPreviewImage {
+        let decoding = Task.detached(priority: .userInitiated) { () throws -> HistoryPreviewImage in
+            try Task.checkCancellation()
+            guard data.count <= limits.maximumDownloadBytes else { throw HistoryPreviewError.tooLarge }
+            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  CGImageSourceGetStatus(source) == .statusComplete,
+                  let identifier = CGImageSourceGetType(source) as String?,
+                  UTType(identifier)?.conforms(to: .image) == true,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.int64Value,
+                  let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.int64Value,
+                  width > 0, height > 0 else { throw HistoryPreviewError.invalidImage }
+            guard width <= 30_000, height <= 30_000,
+                  width <= limits.maximumSourcePixels / height else { throw HistoryPreviewError.tooLarge }
+            try Task.checkCancellation()
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(1, min(limits.maximumPixelSize, 2048)),
+                kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary) else { throw HistoryPreviewError.invalidImage }
+            try Task.checkCancellation()
+            return HistoryPreviewImage(image: image, isAnimation: CGImageSourceGetCount(source) > 1)
+        }
+        return try await withTaskCancellationHandler { try await decoding.value } onCancel: { decoding.cancel() }
+    }
+
+    private func prune() {
+        let now = Date.now
+        cache = cache.filter { $0.value.expires > now }
+        var cost = cache.values.reduce(0) { $0 + $1.image.cost }
+        for (url, entry) in cache.sorted(by: { $0.value.accessed < $1.value.accessed }) {
+            guard cost > cacheBudget || cache.count > 6 else { break }
+            cache.removeValue(forKey: url); cost -= entry.image.cost
+        }
+    }
+}
+
+/// Collects URLSession chunks with a byte cap before appending them. Cancellation resumes the
+/// awaiting task immediately and invalidates the underlying session, including during setup.
+private final class HistoryPreviewDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let url: URL
+    private let limits: HistoryPreviewLimits
+    private let configuration: URLSessionConfiguration
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, any Error>?
+    private var session: URLSession?
+    private var buffer = Data()
+    private var finished = false
+    private var redirects = 0
+
+    init(url: URL, limits: HistoryPreviewLimits, configuration: URLSessionConfiguration) {
+        self.url = url; self.limits = limits; self.configuration = configuration
+    }
+
+    func start(_ continuation: CheckedContinuation<Data, any Error>) {
+        let task: URLSessionDataTask? = lock.withLock {
+            guard !finished else { return nil }
+            self.continuation = continuation
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
+            configuration.urlCredentialStorage = nil
+            configuration.urlCache = nil
+            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            configuration.timeoutIntervalForRequest = limits.timeout
+            configuration.timeoutIntervalForResource = limits.timeout
+            let queue = OperationQueue()
+            queue.maxConcurrentOperationCount = 1
+            let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+            self.session = session
+            var request = URLRequest(url: url)
+            request.setValue("image/*, application/octet-stream;q=0.5", forHTTPHeaderField: "Accept")
+            return session.dataTask(with: request)
+        }
+        if let task { task.resume() } else { continuation.resume(throwing: CancellationError()) }
+    }
+
+    func cancel() { finish(.failure(CancellationError())) }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                    didReceive response: URLResponse,
+                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        guard let response = response as? HTTPURLResponse else {
+            finish(.failure(HistoryPreviewError.invalidResponse)); completionHandler(.cancel); return
+        }
+        guard (200...299).contains(response.statusCode) else {
+            finish(.failure(HistoryPreviewError.httpStatus(response.statusCode))); completionHandler(.cancel); return
+        }
+        let mime = response.mimeType?.lowercased()
+        guard mime == nil || mime?.hasPrefix("image/") == true || mime == "application/octet-stream" else {
+            finish(.failure(HistoryPreviewError.unexpectedContent)); completionHandler(.cancel); return
+        }
+        guard response.expectedContentLength <= Int64(limits.maximumDownloadBytes) else {
+            finish(.failure(HistoryPreviewError.tooLarge)); completionHandler(.cancel); return
+        }
+        completionHandler(lock.withLock { finished } ? .cancel : .allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let oversized = lock.withLock {
+            guard !finished else { return false }
+            guard data.count <= limits.maximumDownloadBytes - buffer.count else { return true }
+            buffer.append(data)
+            return false
+        }
+        if oversized { finish(.failure(HistoryPreviewError.tooLarge)) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        if let error { finish(.failure(error)) }
+        else { finish(.success(lock.withLock { buffer })) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        let allowed = lock.withLock {
+            redirects += 1
+            return !finished && redirects <= 3
+                && request.url.map(HistoryPreviewRequest.isPublicLink) == true
+                && !(response.url?.scheme == "https" && request.url?.scheme == "http")
+        }
+        if allowed { completionHandler(request) }
+        else { finish(.failure(HistoryPreviewError.redirectRejected)); completionHandler(nil) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            completionHandler(.performDefaultHandling, nil)
+        } else { completionHandler(.rejectProtectionSpace, nil) }
+    }
+
+    private func finish(_ result: Result<Data, any Error>) {
+        let pending: (CheckedContinuation<Data, any Error>?, URLSession?) = lock.withLock {
+            guard !finished else { return (nil, nil) }
+            finished = true
+            let pending = (continuation, session)
+            continuation = nil; session = nil; buffer = Data()
+            return pending
+        }
+        pending.1?.invalidateAndCancel()
+        pending.0?.resume(with: result)
+    }
+}

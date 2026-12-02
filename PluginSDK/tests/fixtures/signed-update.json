@@ -1,0 +1,18 @@
+{
+  "note": "Test-only public fixture generated with the signing CLI implementation; no private key retained.",
+  "source": {
+    "pluginID": "test.signed",
+    "indexURL": "https://example.invalid/update.json",
+    "publicKeyBase64": "lT6jvsMzdRHf1U1wwtFPprexcUxRoAWMy7PZ+qmwtsA="
+  },
+  "envelope": {
+    "payload": "eyJpZCI6InRlc3Quc2lnbmVkIiwidmVyc2lvbiI6IjEuMi4zIiwicGFja2FnZVVSTCI6Imh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkL3Rlc3Quc2lnbmVkLTEuMi4zLnVwaWNwbHVnaW4iLCJzaGEyNTYiOiJmOGZiMmU2MDEyM2IxYjY1ZmNkYjNiZjI5YjI5OGEwNjM4ODZjNTcxNjE0YTdmMmZiZjhkNjJlYzYwZGJmMmJhIn0=",
+    "signature": "0xdz8HctJ3pwTMQOciybraeoZPZjTNZAkOGl2y49H+BH2GrkFU8rCFhCypCSRr+gt9pO6jfq1nGzhCQ5OmddAg=="
+  },
+  "offer": {
+    "id": "test.signed",
+    "version": "1.2.3",
+    "packageURL": "https://example.invalid/test.signed-1.2.3.upicplugin",
+    "sha256": "f8fb2e60123b1b65fcdb3bf29b298a063886c571614a7f2fbf8d62ec60dbf2ba"
+  }
+}

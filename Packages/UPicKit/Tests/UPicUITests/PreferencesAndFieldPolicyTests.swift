@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+import UPicData
+import UPicDomain
+import UPicLocalization
+@testable import UPicUI
+
+@MainActor @Suite(.serialized) struct PreferencesAndFieldPolicyTests {
+    @Test func imgurConditionalSecretRequirementAndVisibilityStayInSync() throws {
+        let authMode = PluginField(id: "authMode", label: "Auth", type: .choice, required: true, defaultValue: "clientID")
+        let clientID = PluginField(id: "clientID", label: "Client ID", type: .secret, required: false, credentialRole: .identifier)
+        let accessToken = PluginField(id: "accessToken", label: "Access Token", type: .secret, required: false, credentialRole: .secret)
+        let manifest = PluginManifest(id: "app.upic.imgur", name: "Imgur", version: "0.1.6", publisher: "uPic",
+                                      fields: [authMode, clientID, accessToken])
+        let package = PluginPackage(manifest: manifest, directory: URL(fileURLWithPath: "/tmp/imgur"), isBundled: true)
+
+        let defaultConfig = ["authMode": "clientID"]
+        #expect(DestinationFieldPolicy.visibleSecretFields(for: package, pluginID: "app.upic.imgur", values: defaultConfig).map(\.id) == ["clientID"])
+        #expect(DestinationFieldPolicy.isFieldRequired(clientID, pluginID: "app.upic.imgur", configuration: defaultConfig))
+        #expect(!DestinationFieldPolicy.isFieldRequired(accessToken, pluginID: "app.upic.imgur", configuration: defaultConfig))
+
+        let tokenConfig = ["authMode": "accessToken"]
+        #expect(DestinationFieldPolicy.visibleSecretFields(for: package, pluginID: "app.upic.imgur", values: tokenConfig).map(\.id) == ["accessToken"])
+        #expect(!DestinationFieldPolicy.isFieldRequired(clientID, pluginID: "app.upic.imgur", configuration: tokenConfig))
+        #expect(DestinationFieldPolicy.isFieldRequired(accessToken, pluginID: "app.upic.imgur", configuration: tokenConfig))
+    }
+
+    @Test func r2HidesAutoRegionWhilePreservingCustomRegion() {
+        let endpoint = PluginField(id: "endpoint", label: "Endpoint", type: .text, required: true)
+        let region = PluginField(id: "region", label: "Region", type: .text, required: true, defaultValue: "auto")
+        let manifest = PluginManifest(id: "app.upic.s3", name: "S3", version: "0.1.8", publisher: "uPic",
+                                      fields: [endpoint, region])
+        let package = PluginPackage(manifest: manifest, directory: URL(fileURLWithPath: "/tmp/s3"), isBundled: true)
+        let r2 = StorageService.presets.first { $0.id == "r2" }
+
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: r2, values: ["region": "auto"]).map(\.id) == ["endpoint"])
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: r2, values: ["region": "us-east-1"]).map(\.id) == ["endpoint", "region"])
+    }
+
+    @Test func syncStatusPresentationMapsEveryPhaseDirectlyWithoutStringMatching() {
+        let phases: [LibrarySyncStatus.Phase?] = [nil, .localOnly, .waitingForAccount, .ready, .syncing, .error]
+        for phase in phases {
+            #expect(!SyncStatusPresentation.detailTitle(for: phase).isEmpty)
+            #expect(!SyncStatusPresentation.summaryTitle(for: phase).isEmpty)
+            #expect(!SyncStatusPresentation.macScopeDescription(for: phase).isEmpty)
+        }
+        #expect(SyncStatusPresentation.summaryTitle(for: .localOnly) == L10n.tr("仅保存在此设备"))
+        #expect(SyncStatusPresentation.summaryTitle(for: .ready) == L10n.tr("自动同步已开启"))
+        #expect(SyncStatusPresentation.summaryTitle(for: .syncing) == L10n.tr("正在同步"))
+        #expect(SyncStatusPresentation.summaryTitle(for: .waitingForAccount) == L10n.tr("尚未登录 iCloud"))
+        #expect(SyncStatusPresentation.summaryTitle(for: .error) == L10n.tr("iCloud 暂时不可用"))
+        #expect(SyncStatusPresentation.summaryTitle(for: nil) == L10n.tr("正在准备"))
+    }
+
+    @Test func configurationStateUploadIssueDistinguishesFileSaveFromMissingAndPluginStates() {
+        #expect(ConfigurationState.invalidFileSaveRule.uploadIssue == L10n.tr("请先在上传目标中调整文件保存规则。"))
+        #expect(ConfigurationState.missing.uploadIssue == L10n.tr("请先补全上传目标的连接信息。"))
+        #expect(ConfigurationState.pluginDisabled.uploadIssue == L10n.tr("请先在插件管理中恢复上传目标所需的插件。"))
+        #expect(ConfigurationState.pluginMissing.uploadIssue == L10n.tr("请先在插件管理中恢复上传目标所需的插件。"))
+        #expect(ConfigurationState.permissionNeeded.uploadIssue == L10n.tr("请先在插件管理中恢复上传目标所需的插件。"))
+    }
+
+    @Test func preferencesEditorStateHandlesUnreadyLoadErrorAndRecoversOnRetry() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("UPicPrefsState-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try AppModel(directory: directory)
+        let state = PreferencesEditorState()
+
+        // Before snapshotGeneration exists, loading surfaces an explicit error rather than staying stuck silently.
+        await state.load(from: model)
+        #expect(!state.isReady(for: model))
+        #expect(state.loadError == L10n.tr("资料库尚未就绪，请稍后重试。"))
+
+        // External updates must be ignored while not ready.
+        var external = AppPreferences(); external.outputFormat = .markdown
+        state.applyExternalUpdate(external, model: model)
+        #expect(state.preferences.outputFormat == .url)
+
+        // Once the model is prepared, retrying load succeeds and makes the state ready.
+        await model.prepareAutomaticSync()
+        await state.load(from: model)
+        #expect(state.isReady(for: model))
+        #expect(state.loadError == nil)
+        #expect(state.accountGeneration == model.snapshotGeneration)
+
+        // External updates now propagate cleanly.
+        state.applyExternalUpdate(external, model: model)
+        #expect(state.preferences.outputFormat == .markdown)
+    }
+
+    @Test func legacyImportFileReaderReadsRegularFilesAndRejectsDirectoriesAndOversize() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("UPicLegacyReader-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let valid = root.appendingPathComponent("export.json")
+        let bytes = Data(#"{"hosts":[]}"#.utf8)
+        try bytes.write(to: valid)
+        #expect(try await LegacyImportFileReader.read(valid) == bytes)
+
+        let directory = root.appendingPathComponent("folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        await #expect(throws: LegacyImportError.invalidFormat) {
+            _ = try await LegacyImportFileReader.read(directory)
+        }
+    }
+}

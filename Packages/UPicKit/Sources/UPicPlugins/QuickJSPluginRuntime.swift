@@ -1,0 +1,188 @@
+import Foundation
+import CryptoKit
+import CQuickJS
+import UPicDomain
+
+public struct PluginRuntimeLimits: Sendable {
+    public var memoryBytes: Int
+    public var stackBytes: Int
+    public var timeoutMilliseconds: UInt32
+    public var maximumJSONBytes: Int
+    public init(memoryBytes: Int = 32 * 1024 * 1024, stackBytes: Int = 512 * 1024,
+                timeoutMilliseconds: UInt32 = 1000, maximumJSONBytes: Int = 1024 * 1024) {
+        self.memoryBytes = memoryBytes; self.stackBytes = stackBytes
+        self.timeoutMilliseconds = timeoutMilliseconds; self.maximumJSONBytes = maximumJSONBytes
+    }
+    public static let `default` = Self()
+}
+
+/// Fresh interpreter per hook. No libc, module loader, networking, filesystem,
+/// timers or event loop are installed. This is not an OS process sandbox.
+public struct QuickJSPluginRuntime: PluginExecuting {
+    private let catalog: PluginCatalog
+    private let limits: PluginRuntimeLimits
+    public init(catalog: PluginCatalog, limits: PluginRuntimeLimits = .default) {
+        self.catalog = catalog; self.limits = limits
+    }
+    public func prepare(plugin: PluginPackage, context: PluginContext) async throws -> PreparedUpload {
+        let data = try await invoke(plugin: plugin, hook: "prepareUpload", input: JSONEncoder().encode(context))
+        let prepared: PreparedUpload
+        do { prepared = try JSONDecoder().decode(PreparedUpload.self, from: data) }
+        catch { throw PluginFailure.executionFailed }
+        try PluginNetworkPolicy.validate(prepared, plugin: plugin, configuration: context.config)
+        return prepared
+    }
+    public func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload,
+                       response: PluginResponse) async throws -> UploadResult {
+        // Preserve SDK v1's flat context; only add the two per-phase values.
+        var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context)) as! [String: Any]
+        value["prepared"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prepared))
+        value["response"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response))
+        let input = try JSONSerialization.data(withJSONObject: value)
+        let data = try await invoke(plugin: plugin, hook: "finishUpload", input: input)
+        let result: UploadResult
+        do { result = try JSONDecoder().decode(UploadResult.self, from: data) }
+        catch { throw PluginFailure.executionFailed }
+        try PluginNetworkPolicy.validateResultURL(result.url)
+        guard (result.remoteID?.utf8.count ?? 0) <= 4096 else { throw PluginFailure.resourceLimit }
+        return result
+    }
+    private func invoke(plugin: PluginPackage, hook: String, input: Data) async throws -> Data {
+        try Task.checkCancellation()
+        let source = try await catalog.authorizedSource(for: plugin)
+        guard input.count <= limits.maximumJSONBytes, limits.maximumJSONBytes > 0,
+              limits.memoryBytes >= 1024 * 1024, limits.memoryBytes <= 128 * 1024 * 1024,
+              limits.stackBytes >= 64 * 1024, limits.stackBytes <= 1024 * 1024,
+              limits.timeoutMilliseconds > 0, limits.timeoutMilliseconds <= 10_000 else { throw PluginFailure.resourceLimit }
+        let cancellation = ExecutionCancellation()
+        let limits = self.limits
+        return try await withTaskCancellationHandler {
+            let result = try await InterpreterExecutor.shared.run(source: source, hook: hook, input: input,
+                                                                  limits: limits, cancellation: cancellation)
+            try Task.checkCancellation()
+            return result
+        } onCancel: { cancellation.cancel() }
+    }
+    fileprivate static func execute(source: String, hook: String, input: Data,
+                                limits: PluginRuntimeLimits, cancellation: ExecutionCancellation) throws -> Data {
+        guard let inputString = String(data: input, encoding: .utf8) else { throw PluginFailure.executionFailed }
+        var output: UnsafeMutablePointer<CChar>?
+        let opaque = Unmanaged.passUnretained(cancellation).toOpaque()
+        let code = source.withCString { sourcePointer in
+            hook.withCString { hookPointer in
+                inputString.withCString { inputPointer in
+                    upic_js_run(sourcePointer, source.utf8.count, hookPointer, inputPointer, input.count,
+                                limits.memoryBytes, limits.stackBytes, limits.timeoutMilliseconds,
+                                limits.maximumJSONBytes, cryptoCallback, cancellationCallback, opaque, &output)
+                }
+            }
+        }
+        defer { if let output { upic_free(output) } }
+        switch code {
+        case 0:
+            guard let output else { throw PluginFailure.executionFailed }
+            return Data(String(cString: output).utf8)
+        case 2: throw PluginFailure.interrupted
+        case 3: throw PluginFailure.resourceLimit
+        default: throw PluginFailure.executionFailed
+        }
+    }
+}
+
+/// Serialize interpreters to cap concurrent heap usage and keep synchronous C
+/// hooks off the main actor. Cancellation is checked again after queueing.
+private actor InterpreterExecutor {
+    static let shared = InterpreterExecutor()
+    func run(source: String, hook: String, input: Data, limits: PluginRuntimeLimits,
+             cancellation: ExecutionCancellation) throws -> Data {
+        guard !cancellation.isCancelled else { throw CancellationError() }
+        return try QuickJSPluginRuntime.execute(source: source, hook: hook, input: input, limits: limits, cancellation: cancellation)
+    }
+}
+
+fileprivate final class ExecutionCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func cancel() { lock.withLock { value = true } }
+    var isCancelled: Bool { lock.withLock { value } }
+}
+private let cancellationCallback: @convention(c) (UnsafeMutableRawPointer?) -> Int32 = { opaque in
+    guard let opaque else { return 1 }
+    return Unmanaged<ExecutionCancellation>.fromOpaque(opaque).takeUnretainedValue().isCancelled ? 1 : 0
+}
+private let cryptoCallback: @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>? = { pointer in
+    guard let pointer, let data = String(cString: pointer).data(using: .utf8),
+          let request = try? JSONSerialization.jsonObject(with: data) as? [Any],
+          let operation = request.first as? Int else { return nil }
+    if operation >= 3 {
+        guard request.count == 2, let options = request[1] as? [String: Any],
+              let encoded = try? JSONSerialization.data(withJSONObject: options),
+              let result = try? PluginKeyMaterial.evaluate(operation: operation, options: encoded) else { return nil }
+        return strdup(result)
+    }
+    let arguments = request.dropFirst().compactMap { $0 as? String }
+    guard arguments.count == request.count - 1,
+          let result = try? PluginCrypto.evaluate(operation: operation, arguments: arguments) else { return nil }
+    return strdup(result)
+}
+
+enum PluginCrypto {
+    static func evaluate(operation: Int, arguments: [String]) throws -> String {
+        if operation == 2, arguments.count == 1 { return Data(arguments[0].utf8).base64EncodedString() }
+        let algorithm = arguments.first?.lowercased().replacingOccurrences(of: "-", with: "") ?? ""
+        let digest: Data
+        let encoding: String
+        if operation == 0, (2...3).contains(arguments.count) {
+            let data = Data(arguments[1].utf8)
+            encoding = arguments.count == 3 ? arguments[2] : "hex"
+            switch algorithm {
+            case "sha512": digest = Data(SHA512.hash(data: data))
+            case "sha384": digest = Data(SHA384.hash(data: data))
+            case "sha256": digest = Data(SHA256.hash(data: data))
+            case "sha1": digest = Data(Insecure.SHA1.hash(data: data))
+            case "md5": digest = Data(Insecure.MD5.hash(data: data))
+            default: throw PluginFailure.executionFailed
+            }
+        } else if operation == 1, (3...5).contains(arguments.count) {
+            let keyEncoding = arguments.count == 5 ? arguments[4] : "utf8"
+            let key = SymmetricKey(data: try decode(arguments[1], encoding: keyEncoding))
+            let message = Data(arguments[2].utf8)
+            encoding = arguments.count >= 4 ? arguments[3] : "hex"
+            switch algorithm {
+            case "sha512": digest = Data(HMAC<SHA512>.authenticationCode(for: message, using: key))
+            case "sha384": digest = Data(HMAC<SHA384>.authenticationCode(for: message, using: key))
+            case "sha256": digest = Data(HMAC<SHA256>.authenticationCode(for: message, using: key))
+            case "sha1": digest = Data(HMAC<Insecure.SHA1>.authenticationCode(for: message, using: key))
+            case "md5": digest = Data(HMAC<Insecure.MD5>.authenticationCode(for: message, using: key))
+            default: throw PluginFailure.executionFailed
+            }
+        } else { throw PluginFailure.executionFailed }
+        switch encoding {
+        case "hex": return digest.map { String(format: "%02x", $0) }.joined()
+        case "base64": return digest.base64EncodedString()
+        default: throw PluginFailure.executionFailed
+        }
+    }
+    private static func decode(_ string: String, encoding: String) throws -> Data {
+        switch encoding {
+        case "utf8": return Data(string.utf8)
+        case "base64":
+            guard let data = Data(base64Encoded: string) else { throw PluginFailure.executionFailed }
+            return data
+        case "hex":
+            let bytes = Array(string.utf8)
+            // Swift integer parsing accepts signs ("+1", "-0"). Encoded key
+            // octets must contain only ASCII hex digits, never signed numbers.
+            guard bytes.count.isMultiple(of: 2), bytes.allSatisfy({
+                (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+            }) else { throw PluginFailure.executionFailed }
+            var result = Data()
+            for offset in stride(from: 0, to: bytes.count, by: 2) {
+                guard let value = UInt8(String(decoding: bytes[offset..<(offset + 2)], as: UTF8.self), radix: 16) else { throw PluginFailure.executionFailed }
+                result.append(value)
+            }
+            return result
+        default: throw PluginFailure.executionFailed
+        }
+    }
+}

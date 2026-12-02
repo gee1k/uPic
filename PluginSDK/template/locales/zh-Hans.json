@@ -1,0 +1,7 @@
+{
+  "plugin.name": "自定义上传服务示例",
+  "plugin.description": "开发模板，请替换为真实服务的请求、签名与响应协议。",
+  "fields.endpoint.label": "上传地址",
+  "fields.endpoint.placeholder": "https://upload.example.invalid/upload",
+  "fields.token.label": "访问令牌"
+}

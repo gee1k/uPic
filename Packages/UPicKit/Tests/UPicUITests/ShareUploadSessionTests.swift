@@ -1,0 +1,272 @@
+import UPicLocalization
+import Foundation
+import Testing
+import UniformTypeIdentifiers
+import UPicData
+import UPicDomain
+import UPicEngine
+import UPicPlugins
+@testable import UPicUI
+
+@MainActor @Suite(.serialized)
+struct ShareUploadSessionTests {
+    @Test func multipleItemsKeepOrderAndCloseCleansFilesBeforeCompletingTheContext() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let first = try fixture.file("第一张.png"), second = try fixture.file("第二张.png")
+        let context = ShareSessionContext([shareItem([provider(first)]), shareItem([provider(second)])])
+        let session = ShareUploadSession(model: fixture.model, context: context)
+        await session.prepare()
+        #expect(session.phase == .ready)
+        #expect(session.files.map(\.lastPathComponent) == ["第一张.png", "第二张.png"])
+        let copies = session.files
+        context.observeCompletion {
+            for copy in copies { #expect(!FileManager.default.fileExists(atPath: copy.path)) }
+        }
+        await session.close()
+        #expect(context.completions == 1)
+        #expect(session.phase == .finished)
+        #expect(try Data(contentsOf: first) == Data([1, 2, 3]))
+        await session.close()
+        #expect(context.completions == 1)
+    }
+
+    @Test func closeCancelsNeverCompletingProviderBeforeContextCompletionAndRejectsLateCallbacks() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let first = try fixture.file("prepared-\(UUID()).png")
+        let late = try fixture.file("late.png")
+        let delayed = SessionDelayedProvider()
+        let context = ShareSessionContext([shareItem([provider(first), delayed])])
+        let session = ShareUploadSession(model: fixture.model, context: context)
+        let preparing = Task { await session.prepare() }
+        await delayed.started.wait()
+        let copiedRoot = try #require(try rootContainingPreparedFile(first.lastPathComponent))
+        context.observeCompletion {
+            #expect(delayed.progress.isCancelled)
+            #expect(!FileManager.default.fileExists(atPath: copiedRoot.path))
+        }
+        await session.close()
+        await preparing.value
+        #expect(context.completions == 1)
+        #expect(session.phase == .finished)
+        await Task.detached { @Sendable [delayed, late] in delayed.deliver(late); delayed.deliver(nil) }.value
+        #expect(!FileManager.default.fileExists(atPath: copiedRoot.path))
+        #expect(try Data(contentsOf: late) == Data([1, 2, 3]))
+    }
+
+    @Test func mixedUnsupportedAttachmentFailsTheWholeBatchWithAnExplicitMessage() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let source = try fixture.file("supported-\(UUID()).png")
+        let session = ShareUploadSession(model: fixture.model,
+            context: ShareSessionContext([shareItem([provider(source), NSItemProvider()])]))
+        await session.prepare()
+        #expect(session.files.isEmpty)
+        #expect(session.message == L10n.tr("这批文件未上传。\(L10n.tr("此分享项不是受支持的文件或图片。"))"))
+        #expect(try rootContainingPreparedFile(source.lastPathComponent) == nil)
+        #expect(!session.canSubmit)
+        await session.close()
+    }
+
+    @Test func unsupportedOnlyAndEmptyInputCanStillBeClosed() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        for items in [[shareItem([NSItemProvider()])], []] {
+            let context = ShareSessionContext(items)
+            let session = ShareUploadSession(model: fixture.model, context: context)
+            await session.prepare()
+            #expect(session.files.isEmpty && session.phase == .ready)
+            let detail = items.isEmpty ? L10n.tr("没有收到可上传的文件。") : L10n.tr("此分享项不是受支持的文件或图片。")
+            #expect(session.message == L10n.tr("这批文件未上传。\(detail)"))
+            await session.close()
+            #expect(context.completions == 1)
+        }
+    }
+
+    @Test func missingUntrustedDisabledAndIncompleteTargetsPreventSubmissionAndExplainWhereToFixThem() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let destination = try await fixture.destination()
+        let context = ShareSessionContext([shareItem([provider(try fixture.file("input.png"))])])
+        let session = ShareUploadSession(model: fixture.model, context: context)
+        await session.prepare()
+        #expect(session.targetIssue == L10n.tr("请打开 uPic，在“插件”中安装此目标需要的插件，再重新分享。"))
+        #expect(!session.canSubmit)
+        let package = try await fixture.installPlugin(requiredSecret: true)
+        await fixture.model.refresh()
+        #expect(session.targetIssue == L10n.tr("请打开 uPic，在“插件”中确认此版本的权限，再重新分享。"))
+        #expect(!session.canSubmit)
+        try await fixture.model.catalog.setTrusted(package, trusted: true)
+        await fixture.model.refresh()
+        #expect(session.targetIssue == L10n.tr("配置或访问凭据尚未就绪。请打开 uPic，在“上传目标”中检查此目标，并等待 iCloud 同步完成。"))
+        #expect(!session.canSubmit)
+        var complete = destination
+        complete.configuration["token"] = "synthetic-not-a-real-key"
+        try await fixture.model.store.saveDestination(complete)
+        await fixture.model.refresh()
+        #expect(session.targetIssue == nil)
+        // Purchase admission is tested with StoreKit's signed host. Reading a
+        // complete target alone must not grant upload access in this process.
+        #expect(session.canSubmit == fixture.model.entitlements.canUpload)
+        try await fixture.model.catalog.setEnabled(false, for: destination.pluginID)
+        await fixture.model.refresh()
+        #expect(session.targetIssue == L10n.tr("此插件已停用。请打开 uPic，在“插件”中启用后再重新分享。"))
+        #expect(!session.canSubmit)
+        await session.close()
+    }
+
+    @Test func claimingJobIDsWithoutCoordinatorAdmissionCannotCancelLibraryJobs() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let target = try await fixture.destination()
+        let generation = try await fixture.model.store.accountGeneration()
+        let own = UploadJob(destination: target, pluginVersion: "1.0.0", filename: "own.bin", stagedFileName: "own.bin", objectKey: "own.bin")
+        let other = UploadJob(destination: target, pluginVersion: "1.0.0", filename: "other.bin", stagedFileName: "other.bin", objectKey: "other.bin")
+        try await fixture.model.store.saveJobs([own, other], expectedGeneration: generation)
+        try await ShareUploadAdmission(ids: [own.id], generation: generation).stop(using: fixture.model)
+        let jobs = try await fixture.model.store.snapshot(expectedGeneration: generation).jobs
+        #expect(jobs.first { $0.id == own.id } == own)
+        #expect(jobs.first { $0.id == other.id } == other)
+    }
+
+    @Test func presentationRetainsObservedFailureInsteadOfAdoptingAnotherAttempt() {
+        let failed = UploadJob(destination: Destination(name: "Original", pluginID: "test.share"), pluginVersion: "1.0.0",
+            filename: "file.bin", stagedFileName: "file.bin", objectKey: "file", state: .failed)
+        var retried = failed; retried.attemptID = UUID(); retried.state = .uploading
+        let attempts = [failed.id: failed.executionAttemptID]
+        #expect(ShareAttemptPresentation.jobs(current: [retried], retained: [failed.id: failed], admittedAttempts: attempts) == [failed])
+        retried.state = .succeeded; retried.resultURL = "https://example.invalid/new-attempt"
+        #expect(ShareAttemptPresentation.jobs(current: [retried], retained: [failed.id: failed], admittedAttempts: attempts) == [failed])
+        #expect(ShareAttemptPresentation.jobs(current: [retried], retained: [:], admittedAttempts: attempts).isEmpty)
+    }
+
+    @Test func presentationTracksProgressAndSuccessOnlyForItsOriginalAttempt() {
+        let queued = UploadJob(destination: Destination(name: "Original", pluginID: "test.share"), pluginVersion: "1.0.0",
+            filename: "file.bin", stagedFileName: "file.bin", objectKey: "file")
+        var success = queued; success.state = .succeeded; success.resultURL = "https://example.invalid/original"
+        let attempts = [queued.id: queued.executionAttemptID]
+        #expect(ShareAttemptPresentation.jobs(current: [success], retained: [queued.id: queued], admittedAttempts: attempts) == [success])
+        #expect(ShareAttemptPresentation.jobs(current: [], retained: [success.id: success], admittedAttempts: attempts) == [success])
+        #expect(ShareAttemptPresentation.jobs(current: [], retained: [queued.id: queued], admittedAttempts: attempts).isEmpty)
+    }
+
+    @Test func oldAdmissionAndChangedAccountSessionCanCloseWithoutCancellingNewAccountJobWithTheSameID() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        try await fixture.model.store.activateCloudAccount("synthetic-share-account-A")
+        let target = try await fixture.destination()
+        let oldGeneration = try await fixture.model.store.accountGeneration()
+        let oldJob = UploadJob(destination: target, pluginVersion: "1.0.0", filename: "old.bin", stagedFileName: "old.bin", objectKey: "old.bin")
+        try await fixture.model.store.saveJob(oldJob, expectedGeneration: oldGeneration)
+        let admission = ShareUploadAdmission(ids: [oldJob.id], generation: oldGeneration)
+        let context = ShareSessionContext([shareItem([provider(try fixture.file("input.png"))])])
+        let session = ShareUploadSession(model: fixture.model, context: context)
+        await session.prepare()
+        try await fixture.model.store.activateCloudAccount("synthetic-share-account-B")
+        let newGeneration = try await fixture.model.store.accountGeneration()
+        #expect(newGeneration != oldGeneration)
+        let otherTarget = Destination(name: "New account", pluginID: "synthetic.other")
+        let newJob = UploadJob(id: oldJob.id, destination: otherTarget, pluginVersion: "1.0.0", filename: "private.bin",
+                               stagedFileName: "private.bin", objectKey: "private.bin")
+        try await fixture.model.store.saveJob(newJob, expectedGeneration: newGeneration)
+        await fixture.model.refresh()
+        await session.generationChanged(to: newGeneration)
+        #expect(session.phase == .accountChanged)
+        #expect(session.ownJobs.isEmpty && !session.canSubmit)
+        try await admission.stop(using: fixture.model)
+        await session.close()
+        #expect(context.completions == 1 && session.phase == .finished)
+        #expect(try await fixture.model.store.snapshot(expectedGeneration: newGeneration).jobs == [newJob])
+    }
+
+    private func provider(_ file: URL) -> NSItemProvider {
+        NSItemProvider(item: file as NSURL, typeIdentifier: UTType.fileURL.identifier)
+    }
+    private func shareItem(_ providers: [NSItemProvider]) -> NSExtensionItem {
+        let item = NSExtensionItem(); item.attachments = providers; return item
+    }
+    private func rootContainingPreparedFile(_ filename: String) throws -> URL? {
+        let roots = try FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil)
+        for root in roots where root.lastPathComponent.hasPrefix("uPicShare-") {
+            let children = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            if children.contains(where: { FileManager.default.fileExists(atPath: $0.appendingPathComponent(filename).path) }) { return root }
+        }
+        return nil
+    }
+}
+
+@MainActor private struct SessionFixture {
+    let directory: URL
+    let model: AppModel
+    init() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("UPicShareSessionTests-\(UUID())")
+        model = try AppModel(directory: directory.appendingPathComponent("library-\(UUID())"),
+                             checkpoints: MemoryUploadCheckpointStore(), executionScope: .newJobsOnly)
+    }
+    func file(_ name: String) throws -> URL {
+        let file = directory.appendingPathComponent(name)
+        try Data([1, 2, 3]).write(to: file)
+        return file
+    }
+    func destination() async throws -> Destination {
+        let generation = try await model.store.accountGeneration()
+        let destination = try await model.store.saveDestination(Destination(name: "Synthetic share target", pluginID: "test.share.session"),
+            intent: .create, expectedGeneration: generation)
+        await model.refresh(); model.selectedDestinationID = destination.id
+        return destination
+    }
+    func installPlugin(requiredSecret: Bool = false) async throws -> PluginPackage {
+        let root = directory.appendingPathComponent("plugin")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let manifest = PluginManifest(id: "test.share.session", name: "Synthetic share", publisher: "Local tests",
+            description: "Never sends a network request", fields: requiredSecret ? [.init(id: "token", label: "Token", type: .secret, required: true)] : [])
+        try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("manifest.json"))
+        try Data("function prepareUpload() { throw new Error('Synthetic fixture stops before network'); }\nfunction finishUpload() { throw new Error('Never called'); }".utf8)
+            .write(to: root.appendingPathComponent("plugin.js"))
+        return try await model.catalog.install(from: root)
+    }
+    func clean() {
+        model.stopMonitoring()
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+private final class ShareSessionContext: NSExtensionContext, @unchecked Sendable {
+    private let items: [NSExtensionItem]
+    private let lock = NSLock()
+    private var count = 0
+    private var observer: (@Sendable () -> Void)?
+    init(_ items: [NSExtensionItem]) { self.items = items; super.init() }
+    required init?(coder: NSCoder) { fatalError("Not used by tests") }
+    override var inputItems: [Any] { items }
+    var completions: Int { lock.withLock { count } }
+    func observeCompletion(_ observer: @escaping @Sendable () -> Void) { lock.withLock { self.observer = observer } }
+    override func completeRequest(returningItems items: [Any]?, completionHandler: (@Sendable (Bool) -> Void)? = nil) {
+        let callback = lock.withLock { count += 1; return observer }
+        callback?(); completionHandler?(false)
+    }
+}
+
+private final class SessionProviderSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ready = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    func signal() { let continuation = lock.withLock { ready = true; defer { waiter = nil }; return waiter }; continuation?.resume() }
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let resume = lock.withLock { if ready { return true }; waiter = continuation; return false }
+            if resume { continuation.resume() }
+        }
+    }
+}
+
+private final class SessionDelayedProvider: NSItemProvider, @unchecked Sendable {
+    let started = SessionProviderSignal()
+    let progress = Progress(totalUnitCount: 1)
+    private let lock = NSLock()
+    private var callback: (@Sendable (URL?, (any Error)?) -> Void)?
+    override init() {
+        super.init()
+        registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { _ in nil }
+    }
+    required init?(coder: NSCoder) { fatalError("Not used by tests") }
+    override func loadFileRepresentation(forTypeIdentifier typeIdentifier: String,
+                                        completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void) -> Progress {
+        lock.withLock { callback = completionHandler }; started.signal(); return progress
+    }
+    func deliver(_ url: URL?) { lock.withLock { callback }?(url, nil) }
+}

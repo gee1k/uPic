@@ -1,0 +1,11 @@
+{
+  "plugin.name": "Imgur",
+  "plugin.description": "Upload anonymously or use an access token to upload to your Imgur account.",
+  "fields.authMode.label": "Authentication",
+  "fields.authMode.options.clientID.label": "Client ID (Anonymous)",
+  "fields.authMode.options.accessToken.label": "Access Token (Account)",
+  "fields.clientID.label": "Client ID",
+  "fields.clientID.help": "Required when authentication is set to Client ID.",
+  "fields.accessToken.label": "Access Token",
+  "fields.accessToken.help": "Required when authentication is set to Access Token. Automatic renewal is not supported."
+}

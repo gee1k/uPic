@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "ES2020",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": [
+      "ES2020"
+    ],
+    "types": [],
+    "paths": {
+      "@upic/plugin-sdk": [
+        "./index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "index.d.ts",
+    "types.d.ts",
+    "src/**/*.mjs",
+    "../OfficialPlugins/*/*.mjs",
+    "template/*.mjs",
+    "examples/**/*.mjs"
+  ]
+}

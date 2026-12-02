@@ -1,0 +1,64 @@
+{
+  "version": "0.1.7",
+  "sdkVersion": 2,
+  "publisher": "uPic",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": [
+    "endpoint"
+  ],
+  "fields": [
+    {
+      "id": "endpoint",
+      "label": "上传地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://my-bucket-1250000000.cos.ap-guangzhou.myqcloud.com",
+      "help": "填写包含 APPID 的存储桶专属 HTTPS Endpoint，不包含路径。"
+    },
+    {
+      "id": "publicBaseURL",
+      "label": "公开访问地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://images.example.com",
+      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+    },
+    {
+      "id": "accessKey",
+      "label": "SecretId",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "identifier"
+    },
+    {
+      "id": "secretKey",
+      "label": "SecretKey",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "secret"
+    },
+    {
+      "id": "sessionToken",
+      "label": "临时安全令牌",
+      "type": "secret",
+      "required": false,
+      "help": "使用临时凭据时填写；本版不自动刷新临时凭据。",
+      "credentialRole": "secret"
+    }
+  ],
+  "id": "app.upic.cos",
+  "name": "腾讯云 COS",
+  "description": "上传到腾讯云 COS 存储桶，使用自己的域名分享。",
+  "homepage": "https://cloud.tencent.com/document/product/436/7778",
+  "requiredCapabilities": [
+    "upload.naming",
+    "metadata.localization"
+  ],
+  "fileSaveCapability": "objectKey",
+  "defaultLocale": "zh-Hans",
+  "localizations": {
+    "en": "locales/en.json",
+    "zh-Hans": "locales/zh-Hans.json"
+  }
+}

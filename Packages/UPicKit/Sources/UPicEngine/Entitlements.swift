@@ -1,0 +1,373 @@
+import UPicLocalization
+import Foundation
+import Observation
+import StoreKit
+import OSLog
+import UPicDomain
+import UPicData
+
+/// Pure decisions shared by the StoreKit adapter and deterministic boundary tests.
+enum EntitlementPolicy {
+    static let trialDuration: TimeInterval = 7 * 86_400
+
+    static func grantsLegacyMacPro(originalVersion: String, environment: AppStore.Environment) -> Bool {
+        // Sandbox always reports originalAppVersion 1.0, including new users.
+        guard environment == .production else { return false }
+        // macOS uses CFBundleShortVersionString, not CFBundleVersion. uPic 2.0.0
+        // is the free + IAP transition; the existing paid 1.x app keeps Pro.
+        // https://developer.apple.com/documentation/storekit/apptransaction/originalappversion
+        let components = originalVersion.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...3).contains(components.count), components.allSatisfy({ component in
+            !component.isEmpty && component.utf8.allSatisfy { (48...57).contains($0) }
+                && Int(component) != nil
+        }), let major = components.first.flatMap({ Int($0) }) else { return false }
+        return major == 1
+    }
+
+    static func grantsPermanentPro(productID: String, expectedProductID: String,
+                                   productType: Product.ProductType, revocationDate: Date?,
+                                   expirationDate: Date?) -> Bool {
+        productID == expectedProductID && productType == .nonConsumable
+            && revocationDate == nil && expirationDate == nil
+    }
+
+    /// Only the configured, verified non-consumable can establish a trial.
+    /// Its original acquisition time is preserved on restore and repurchase.
+    static func trialPurchaseDate(productID: String, expectedProductID: String,
+                                  productType: Product.ProductType, originalPurchaseDate: Date) -> Date? {
+        guard productID == expectedProductID, productType == .nonConsumable,
+              originalPurchaseDate.timeIntervalSince1970.isFinite else { return nil }
+        return originalPurchaseDate
+    }
+
+    static func remainingTrialDays(start: Date?, now: Date, latestSeen: Date) -> Int {
+        guard let start, start.timeIntervalSince1970.isFinite,
+              now.timeIntervalSince1970.isFinite, latestSeen.timeIntervalSince1970.isFinite else { return 0 }
+        let seconds = start.addingTimeInterval(trialDuration).timeIntervalSince(max(now, latestSeen))
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        // Bound the floating-point input before Int conversion, including a moved-back clock.
+        return Int(ceil(min(trialDuration, seconds) / 86_400))
+    }
+}
+
+@MainActor @Observable public final class Entitlements {
+    /// Ordinary extensions cannot use StoreKit. They read only state published
+    /// by their containing application after Apple transaction verification.
+    public enum Source: Sendable { case appStore, sharedSnapshot }
+    private let source: Source
+    private let sharedCommerceStore: SharedCommerceStore
+    private var extensionSnapshot: SharedCommerceSnapshot?
+    public var isExtensionReader: Bool { source == .sharedSnapshot }
+    public private(set) var isPro = false
+    public private(set) var trialStartedAt: Date?
+    public private(set) var products: [Product] = []
+    public private(set) var message: String?
+    public private(set) var busy = false
+    public private(set) var productsLoading = false
+    private var productLoadingMessage: String?
+    private var hasActiveTrialTransaction = false
+    private var hasPermanentTransaction = false
+    private var hasLegacyMacPro = false
+    private var entitlementRevision: UInt64 = 0
+    private let clockDefaultsKey: String
+    private var latestSeen: Date = .distantPast
+    private var refreshTask: Task<Void, Never>?
+    private var refreshRequested = false
+    public let productID: String
+    public let trialProductID: String
+    public var proProduct: Product? { products.first { $0.id == productID } }
+    public var trialProduct: Product? { products.first { $0.id == trialProductID && $0.price == 0 } }
+    public var remainingDays: Int {
+        if isExtensionReader { return extensionSnapshot?.remainingTrialDays(at: .now) ?? 0 }
+        guard hasActiveTrialTransaction else { return 0 }
+        return EntitlementPolicy.remainingTrialDays(start: trialStartedAt, now: .now, latestSeen: latestSeen)
+    }
+    public var canUpload: Bool {
+        if isExtensionReader { return extensionSnapshot?.canUpload(at: .now) ?? false }
+        return isPro || remainingDays > 0
+    }
+    public var status: String {
+        if isPro { return L10n.tr("uPic Pro · 永久使用") }
+        if trialStartedAt == nil { return L10n.tr("尚未开始体验") }
+        return remainingDays > 0 ? L10n.tr("体验还剩 \(remainingDays) 天") : L10n.tr("体验已结束")
+    }
+    public init(vault: CredentialVault, productID: String, trialProductID: String, source: Source = .appStore) {
+        self.productID = productID; self.trialProductID = trialProductID
+        self.source = source
+        #if os(macOS)
+        let platform = SharedCommerceSnapshot.Platform.macOS
+        #else
+        let platform = SharedCommerceSnapshot.Platform.iOS
+        #endif
+        sharedCommerceStore = SharedCommerceStore(vault: vault, platform: platform,
+            productID: productID, trialProductID: trialProductID,
+            role: source == .appStore ? .publisher : .reader)
+        // This is a local clock-rollback guard, never evidence of ownership.
+        // The old development Keychain trial is deliberately not consulted.
+        clockDefaultsKey = vault.service + "." + trialProductID + ".lastSeen"
+    }
+    isolated deinit {
+        if !isExtensionReader { StoreKitTransactionHub.shared.unsubscribe(self) }
+        refreshTask?.cancel()
+    }
+    /// Begin observing at application launch, before lengthy store preparation.
+    /// The process-wide connection is reused; extensions read shared state only.
+    public func startObservingTransactions() {
+        guard !isExtensionReader, !Task.isCancelled else { return }
+        StoreKitTransactionHub.shared.subscribe(self)
+    }
+    /// Stop receiving new transaction events when this model's owner closes.
+    /// A later explicit refresh can start a new observation.
+    public func cancelTransactionObservation() {
+        refreshTask?.cancel()
+        if !isExtensionReader { StoreKitTransactionHub.shared.unsubscribe(self) }
+        entitlementRevision &+= 1
+    }
+    /// Wait for an already-delivered event to finish before releasing its
+    /// StoreKit environment. Cancellation alone does not drain `finish()`.
+    public func stopObservingTransactions() async {
+        let scan = refreshTask
+        cancelTransactionObservation()
+        scan?.cancel()
+        await scan?.value
+        if !isExtensionReader { await StoreKitTransactionHub.shared.drainFinishingTransactions() }
+    }
+    public func refresh() async {
+        guard !Task.isCancelled else { return }
+        if isExtensionReader { refreshSharedSnapshot(); return }
+        // Every caller awaits a committed snapshot. A refresh requested during
+        // a StoreKit scan schedules another scan before any waiter returns;
+        // callers must not proceed with stale Pro after a concurrent refund.
+        if let refreshTask {
+            refreshRequested = true
+            await refreshTask.value
+            // A new caller must not inherit a previous owner's cancelled scan.
+            if refreshTask.isCancelled, !Task.isCancelled { await refresh() }
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                refreshRequested = false
+                // A verified event received during the scan is newer evidence.
+                // Do not immediately rescan an older receipt over that event.
+                guard await scanEntitlements() else { break }
+            } while refreshRequested && !Task.isCancelled
+            refreshTask = nil
+        }
+        refreshTask = task
+        await task.value
+    }
+    private func scanEntitlements() async -> Bool {
+        guard !Task.isCancelled else { return false }
+        startObservingTransactions()
+        let revision = entitlementRevision
+        var currentPro = false
+        var legacyPro = false
+        var currentTrialDate: Date?
+        var firstTrialOriginalID: UInt64?
+        var trialSignedDate = Date.distantPast
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let transaction) = result,
+               EntitlementPolicy.grantsPermanentPro(productID: transaction.productID, expectedProductID: productID,
+                   productType: transaction.productType, revocationDate: transaction.revocationDate,
+                   expirationDate: transaction.expirationDate) { currentPro = true }
+            if case .verified(let transaction) = result,
+               transaction.revocationDate == nil, transaction.expirationDate == nil,
+               let date = trialDate(transaction) {
+                if currentTrialDate == nil || date < currentTrialDate! {
+                    firstTrialOriginalID = transaction.originalID
+                    trialSignedDate = transaction.signedDate
+                }
+                currentTrialDate = min(currentTrialDate ?? date, date)
+            }
+        }
+        // Include expired/revoked acquisitions so restoring or refunding a
+        // trial cannot make the app advertise a brand-new seven-day period.
+        var firstTrialDate = currentTrialDate
+        for await result in Transaction.all {
+            if case .verified(let transaction) = result, let date = trialDate(transaction) {
+                if firstTrialDate == nil || date < firstTrialDate! {
+                    firstTrialOriginalID = transaction.originalID
+                    trialSignedDate = transaction.signedDate
+                } else if transaction.originalID == firstTrialOriginalID {
+                    trialSignedDate = max(trialSignedDate, transaction.signedDate)
+                }
+                firstTrialDate = min(firstTrialDate ?? date, date)
+            }
+        }
+        #if os(macOS)
+        // Only a verified app transaction can grant legacy ownership. Sandbox's
+        // fixed original version (1.0) is not evidence of a real paid acquisition.
+        if let result = try? await AppTransaction.shared, case .verified(let app) = result,
+           EntitlementPolicy.grantsLegacyMacPro(originalVersion: app.originalAppVersion, environment: app.environment) {
+            legacyPro = true
+        }
+        #endif
+        guard !Task.isCancelled, entitlementRevision == revision else { return false }
+        hasPermanentTransaction = currentPro
+        hasLegacyMacPro = legacyPro
+        isPro = currentPro || legacyPro
+        trialStartedAt = firstTrialDate
+        hasActiveTrialTransaction = currentTrialDate != nil
+        if let firstTrialOriginalID {
+            // Keep accounts/acquisitions separate. Apple-signed time provides
+            // a floor; the local cache only guards observed clock rollback.
+            recordTrialClock(originalID: firstTrialOriginalID, signedDate: trialSignedDate)
+        } else { latestSeen = .distantPast }
+        publishSharedSnapshot()
+        return true
+    }
+    private func trialDate(_ transaction: Transaction) -> Date? {
+        EntitlementPolicy.trialPurchaseDate(productID: transaction.productID, expectedProductID: trialProductID,
+            productType: transaction.productType, originalPurchaseDate: transaction.originalPurchaseDate)
+    }
+    /// A verified purchase result/update is ownership evidence in its own right.
+    /// Commit it before finishing; StoreKit's query cache can lag the event.
+    /// A later explicit refresh replaces this state with the current account's
+    /// full snapshot. No event overlay is persisted or merged across accounts.
+    func acceptVerifiedTransaction(_ transaction: Transaction) -> Bool {
+        guard !isExtensionReader else { return false }
+        guard transaction.productType == .nonConsumable,
+              transaction.productID == productID || transaction.productID == trialProductID else { return false }
+        entitlementRevision &+= 1
+        if transaction.productID == productID {
+            hasPermanentTransaction = EntitlementPolicy.grantsPermanentPro(
+                productID: transaction.productID, expectedProductID: productID,
+                productType: transaction.productType, revocationDate: transaction.revocationDate,
+                expirationDate: transaction.expirationDate)
+            isPro = hasPermanentTransaction || hasLegacyMacPro
+        } else if let date = trialDate(transaction) {
+            trialStartedAt = min(trialStartedAt ?? date, date)
+            hasActiveTrialTransaction = transaction.revocationDate == nil && transaction.expirationDate == nil
+            recordTrialClock(originalID: transaction.originalID, signedDate: transaction.signedDate)
+        }
+        publishSharedSnapshot()
+        return true
+    }
+    private func publishSharedSnapshot() {
+        guard !isExtensionReader else { return }
+        let verifiedAt = Date.now
+        let snapshot = SharedCommerceSnapshot(platform: sharedCommerceStore.platform,
+            productID: productID, trialProductID: trialProductID, isPro: isPro,
+            trialStartedAt: trialStartedAt, hasActiveTrialTransaction: hasActiveTrialTransaction,
+            latestSeen: max(latestSeen, verifiedAt), verifiedAt: verifiedAt)
+        do { try sharedCommerceStore.publish(snapshot) }
+        catch {
+            Logger(subsystem: "com.svend.uPic", category: "Commerce")
+                .error("Unable to publish verified purchase state to shared Keychain")
+        }
+    }
+    private func refreshSharedSnapshot() {
+        extensionSnapshot = nil
+        isPro = false; hasPermanentTransaction = false; hasLegacyMacPro = false
+        trialStartedAt = nil; hasActiveTrialTransaction = false
+        do {
+            guard let snapshot = try sharedCommerceStore.load(now: .now) else { return }
+            extensionSnapshot = snapshot
+            message = nil
+            isPro = snapshot.isPro
+            hasPermanentTransaction = snapshot.isPro
+            trialStartedAt = snapshot.trialStartedAt
+            hasActiveTrialTransaction = snapshot.hasActiveTrialTransaction
+            latestSeen = max(snapshot.latestSeen, .now)
+        } catch {
+            // Missing, stale, malformed, or inaccessible shared state must
+            // never fall back to an extension-local trial or StoreKit query.
+            message = L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。")
+        }
+    }
+    private func recordTrialClock(originalID: UInt64, signedDate: Date) {
+        let key = clockDefaultsKey + "." + String(originalID)
+        let saved = UserDefaults.standard.double(forKey: key)
+        latestSeen = max(signedDate, Date(timeIntervalSince1970: saved.isFinite ? saved : 0), .now)
+        UserDefaults.standard.set(latestSeen.timeIntervalSince1970, forKey: key)
+    }
+    public func startTrial() async {
+        guard !isExtensionReader else { refreshSharedSnapshot(); return }
+        guard !busy, !productsLoading else { return }
+        busy = true; message = nil; defer { busy = false }
+        await refresh()
+        guard !isPro, trialStartedAt == nil else { return }
+        if trialProduct == nil || proProduct == nil { await loadProducts() }
+        guard proProduct != nil else {
+            message = L10n.tr("App Store 暂未提供购买项目，请稍后再试。")
+            return
+        }
+        guard let product = trialProduct else {
+            message = L10n.tr("App Store 暂未提供免费体验，请稍后重试。")
+            return
+        }
+        await acquire(product)
+    }
+    public func loadProducts() async {
+        guard !isExtensionReader else { return }
+        guard !productsLoading else { return }
+        productsLoading = true
+        defer { productsLoading = false }
+        do {
+            let available = try await Product.products(for: [productID, trialProductID])
+            guard !Task.isCancelled else { return }
+            products = available.filter {
+                $0.type == .nonConsumable && ($0.id == productID || ($0.id == trialProductID && $0.price == 0))
+            }
+            // Clear only this loader's previous error. A purchase or restore
+            // running concurrently owns its own message and must retain it.
+            if !busy, let productLoadingMessage, message == productLoadingMessage { message = nil }
+            productLoadingMessage = nil
+        }
+        catch {
+            products = []
+            let failure = L10n.tr("暂时无法连接 App Store，请稍后重新载入购买项目。")
+            productLoadingMessage = failure
+            message = failure
+        }
+    }
+    public func purchase() async {
+        guard !isExtensionReader else { refreshSharedSnapshot(); return }
+        guard !busy, !productsLoading else { return }
+        busy = true; message = nil; defer { busy = false }
+        await refresh()
+        guard !isPro else { return }
+        if proProduct == nil { await loadProducts() }
+        guard let product = proProduct else {
+            message = L10n.tr("App Store 暂未提供购买项目，请稍后再试。")
+            return
+        }
+        await acquire(product)
+    }
+    private func acquire(_ product: Product) async {
+        do {
+            switch try await product.purchase() {
+            case .success(.verified(let transaction)):
+                guard transaction.productID == product.id, transaction.productType == .nonConsumable else {
+                    throw UPicError.message(L10n.tr("无法验证购买，请尝试恢复购买。"))
+                }
+                guard await StoreKitTransactionHub.shared.receive(transaction) else {
+                    throw UPicError.message(L10n.tr("无法验证购买，请尝试恢复购买。"))
+                }
+            case .success(.unverified): throw UPicError.message(L10n.tr("无法验证购买，请尝试恢复购买。"))
+            case .pending: message = L10n.tr("购买正在等待批准。")
+            case .userCancelled: break
+            @unknown default: break
+            }
+        } catch StoreKitError.userCancelled {
+            // Some StoreKit paths throw cancellation instead of returning
+            // PurchaseResult.userCancelled. Neither is a purchase failure.
+        } catch let error as SKError where error.code == .paymentCancelled {
+        } catch { message = error.localizedDescription }
+    }
+    public func restore() async {
+        guard !isExtensionReader else { refreshSharedSnapshot(); return }
+        guard !busy else { return }
+        busy = true; message = nil; defer { busy = false }
+        do {
+            try await AppStore.sync(); await refresh()
+            if !canUpload {
+                message = trialStartedAt == nil ? L10n.tr("未找到此平台的 Pro 购买记录。")
+                    : L10n.tr("体验已结束，恢复购买不会重新开始体验。")
+            }
+        }
+        catch { message = error.localizedDescription }
+    }
+}

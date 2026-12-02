@@ -1,0 +1,18 @@
+[
+  { "name": "legacy text omission", "type": "text", "sdkVersion": 1, "valid": true },
+  { "name": "legacy secret omission", "type": "secret", "sdkVersion": 1, "valid": true },
+  { "name": "explicit false text", "type": "text", "multiline": false, "sdkVersion": 1, "valid": true },
+  { "name": "explicit false secret", "type": "secret", "multiline": false, "sdkVersion": 1, "valid": true },
+  { "name": "null remains absent", "type": "text", "multiline": null, "sdkVersion": 1, "valid": true },
+  { "name": "multiline text", "type": "text", "multiline": true, "sdkVersion": 2, "requiredCapabilities": ["config.multiline"], "valid": true },
+  { "name": "multiline secret", "type": "secret", "multiline": true, "sdkVersion": 2, "requiredCapabilities": ["config.multiline"], "valid": true },
+  { "name": "protocol one without capability", "type": "text", "multiline": true, "sdkVersion": 1, "valid": false },
+  { "name": "protocol one cannot carry capability", "type": "secret", "multiline": true, "sdkVersion": 1, "requiredCapabilities": ["config.multiline"], "valid": false },
+  { "name": "protocol two missing capability", "type": "text", "multiline": true, "sdkVersion": 2, "valid": false },
+  { "name": "other capability is insufficient", "type": "secret", "multiline": true, "sdkVersion": 2, "requiredCapabilities": ["crypto.sha512"], "valid": false },
+  { "name": "toggle cannot be multiline", "type": "toggle", "multiline": true, "sdkVersion": 2, "requiredCapabilities": ["config.multiline"], "valid": false },
+  { "name": "choice cannot declare false either", "type": "choice", "multiline": false, "sdkVersion": 2, "requiredCapabilities": ["config.multiline"], "valid": false },
+  { "name": "string true is not boolean", "type": "text", "multiline": "true", "sdkVersion": 2, "requiredCapabilities": ["config.multiline"], "valid": false },
+  { "name": "number is not boolean", "type": "secret", "multiline": 1, "sdkVersion": 2, "requiredCapabilities": ["config.multiline"], "valid": false },
+  { "name": "unknown presentation capability", "type": "text", "multiline": true, "sdkVersion": 2, "requiredCapabilities": ["config.richtext"], "valid": false }
+]

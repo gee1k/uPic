@@ -1,0 +1,49 @@
+{
+  "identifier": "9428E2B9-CCCB-4BAE-83D4-854BD4E4131D",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.01",
+      "familyShareable": false,
+      "internalID": "9869413433",
+      "localizations": [
+        {
+          "description": "Local StoreKit test fixture only. Not a production price.",
+          "displayName": "uPic Pro TEST FIXTURE",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.svend.uPic.ios.pro",
+      "referenceName": "TEST ONLY - Permanent Pro",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0",
+      "familyShareable": false,
+      "internalID": "9869413434",
+      "localizations": [
+        {
+          "description": "Local seven-day free trial fixture. Never a release product.",
+          "displayName": "7-day Trial TEST FIXTURE",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.svend.uPic.ios.trial7",
+      "referenceName": "TEST ONLY - 7-day Trial",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_applicationInternalID": "0",
+    "_developerTeamID": "",
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

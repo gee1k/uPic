@@ -1,0 +1,116 @@
+import Foundation
+import Testing
+import UPicDomain
+@testable import UPicPlugins
+
+@Test(arguments: ["s3", "oss", "cos", "qiniu", "see", "imgur"])
+func officialPackagesExecuteInRealQuickJS(name: String) async throws {
+    let repository = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let manifestURL = repository.appendingPathComponent("OfficialPlugins/\(name)/manifest.json")
+    let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf: manifestURL))
+    let archive = repository.appendingPathComponent("OfficialPlugins/dist/\(manifest.id)-\(manifest.version).upicplugin")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-official-test-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let catalog = try PluginCatalog(rootDirectory: root)
+    let plugin = try await catalog.install(from: archive, trust: true)
+    let runtime = QuickJSPluginRuntime(catalog: catalog)
+    let context = PluginContext(config: ["endpoint": "https://bucket.storage.example", "publicBaseURL": "https://cdn.example/images", "region": "us-east-1", "bucket": "examplebucket"],
+                                secrets: ["accessKey": "test-access", "secretKey": "test-secret", "apiKey": "test-see", "clientID": "test-client"],
+                                file: UploadFileInfo(name: "照片 +%.png", size: 3, mimeType: "image/png",
+                                                     sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                                                     md5: "900150983cd24fb0d6963f7d28e17f72"),
+                                objectKey: "folder/照片 +%.png", now: Date(timeIntervalSince1970: 1_600_000_060))
+    let prepared = try await runtime.prepare(plugin: plugin, context: context)
+    #expect(prepared.method == "PUT" || prepared.method == "POST")
+    let response: PluginResponse
+    switch name {
+    case "see": response = PluginResponse(status: 200, body: #"{"code":0,"data":{"url":"https://cdn.example/cat.png","hash":"filehash"}}"#)
+    case "imgur": response = PluginResponse(status: 200, body: #"{"success":true,"data":{"link":"https://i.imgur.com/cat.png","id":"cat"}}"#)
+    case "qiniu": response = PluginResponse(status: 200, body: #"{"key":"folder/照片 +%.png","hash":"etag"}"#)
+    default: response = PluginResponse(status: 200, body: "")
+    }
+    let result = try await runtime.finish(plugin: plugin, context: context, prepared: prepared, response: response)
+    #expect(result.url.hasPrefix("https://"))
+    #expect(!result.url.contains("test-secret"))
+}
+
+@Test(arguments: ["s3", "oss", "cos", "qiniu", "see", "imgur"])
+func officialUpgradeRetainsPinned014WhileSelectingCurrent(name: String) async throws {
+    var repository = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { repository.deleteLastPathComponent() }
+    let source = repository.appendingPathComponent("OfficialPlugins/\(name)")
+    let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf: source.appendingPathComponent("manifest.json")))
+    let currentVersion = name == "s3" ? "0.1.8" : (["oss", "cos", "qiniu"].contains(name) ? "0.1.7" : "0.1.6")
+    #expect(manifest.version == currentVersion)
+    let archive = repository.appendingPathComponent("OfficialPlugins/releases/0.1.4/\(manifest.id)-0.1.4.upicplugin")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-official-upgrade-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let before = try PluginCatalog(rootDirectory: root)
+    let pinned = try await before.install(from: archive, trust: true)
+    let pinnedBytes = try Data(contentsOf: pinned.directory.appendingPathComponent("plugin.js"))
+    let after = try PluginCatalog(rootDirectory: root, bundledDirectories: [source])
+    #expect(try await after.inventory().issues.isEmpty)
+    let current = try await after.package(id: manifest.id)
+    #expect(current.manifest.version == currentVersion)
+    #expect(try await after.package(id: manifest.id, version: "0.1.4").manifest == pinned.manifest)
+    #expect(try Data(contentsOf: pinned.directory.appendingPathComponent("plugin.js")) == pinnedBytes)
+    let runtime = QuickJSPluginRuntime(catalog: after)
+    let context = PluginContext(config: ["endpoint": "https://bucket.storage.example", "publicBaseURL": "https://cdn.example/images", "region": "us-east-1", "bucket": "examplebucket"],
+        secrets: ["accessKey": "test-access", "secretKey": "test-secret", "apiKey": "test-see", "clientID": "test-client"],
+        file: UploadFileInfo(name: "a.png", size: 3, mimeType: "image/png", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", md5: "900150983cd24fb0d6963f7d28e17f72"),
+        objectKey: "folder/a.png", now: Date(timeIntervalSince1970: 1_600_000_060))
+    for package in [pinned, current] {
+        let prepared = try await runtime.prepare(plugin: package, context: context)
+        let response: PluginResponse
+        switch name {
+        case "see": response = PluginResponse(status: 200, body: #"{"code":0,"data":{"url":"https://cdn.example/a.png","hash":"filehash"}}"#)
+        case "imgur": response = PluginResponse(status: 200, body: #"{"success":true,"data":{"link":"https://i.imgur.com/a.png","id":"asset"}}"#)
+        case "qiniu": response = PluginResponse(status: 200, body: #"{"key":"folder/a.png","hash":"etag"}"#)
+        default: response = PluginResponse(status: 200, body: "")
+        }
+        let result = try await runtime.finish(plugin: package, context: context, prepared: prepared, response: response)
+        #expect(result.url.hasPrefix("https://"))
+    }
+}
+
+@Test func s3ChecksumUpgradePreservesQueued015PackageAndRequestContract() async throws {
+    var repository = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { repository.deleteLastPathComponent() }
+    let archive = repository.appendingPathComponent("OfficialPlugins/dist/app.upic.s3-0.1.5.upicplugin")
+    let archiveBytes = try Data(contentsOf: archive)
+    let source = repository.appendingPathComponent("OfficialPlugins/s3")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-s3-checksum-upgrade-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let before = try PluginCatalog(rootDirectory: root)
+    let old = try await before.install(from: archive, trust: true)
+    let oldScript = try Data(contentsOf: old.directory.appendingPathComponent("plugin.js"))
+    let queued = UploadJob(destination: Destination(name: "Synthetic S3", pluginID: "app.upic.s3"),
+        pluginVersion: old.manifest.version, filename: "a.png", stagedFileName: "a.png", objectKey: "folder/a.png")
+    let restored = try JSONDecoder().decode(UploadJob.self, from: JSONEncoder().encode(queued))
+    let after = try PluginCatalog(rootDirectory: root, bundledDirectories: [source])
+    let pinned = try await after.package(id: restored.destination.pluginID, version: restored.pluginVersion)
+    let current = try await after.package(id: restored.destination.pluginID)
+    #expect(pinned.manifest.version == "0.1.5")
+    #expect(current.manifest.version == "0.1.8")
+    #expect(try Data(contentsOf: pinned.directory.appendingPathComponent("plugin.js")) == oldScript)
+    #expect(try Data(contentsOf: archive) == archiveBytes)
+    let runtime = QuickJSPluginRuntime(catalog: after)
+    let context = PluginContext(config: ["endpoint": "https://bucket.storage.example", "publicBaseURL": "https://cdn.example", "region": "us-east-1"],
+        secrets: ["accessKey": "test-access", "secretKey": "test-secret"],
+        file: UploadFileInfo(name: restored.filename, size: 3, mimeType: "image/png",
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            md5: "900150983cd24fb0d6963f7d28e17f72"), objectKey: restored.objectKey,
+        now: Date(timeIntervalSince1970: 1_600_000_060))
+    let oldRequest = try await runtime.prepare(plugin: pinned, context: context)
+    let newRequest = try await runtime.prepare(plugin: current, context: context)
+    #expect(oldRequest.headers["content-md5"] == nil)
+    #expect(newRequest.headers["content-md5"] == "kAFQmDzST7DWlj99KOF/cg==")
+    #expect(newRequest.headers["authorization"]?.contains("SignedHeaders=content-md5;") == true)
+    #expect(newRequest.url == oldRequest.url)
+    for (package, request) in [(pinned, oldRequest), (current, newRequest)] {
+        let result = try await runtime.finish(plugin: package, context: context, prepared: request,
+            response: PluginResponse(status: 200, body: ""))
+        #expect(result.url == "https://cdn.example/folder/a.png")
+    }
+}

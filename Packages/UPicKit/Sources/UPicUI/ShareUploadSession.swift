@@ -1,0 +1,194 @@
+import UPicLocalization
+import Foundation
+import Observation
+import UPicData
+import UPicDomain
+
+/// Owns preparation and submission until it is safe to finish the extension.
+@MainActor @Observable final class ShareUploadSession {
+    enum Phase { case preparing, ready, submitting, submitted, accountChanged, closing, finished }
+
+    let model: AppModel
+    private let context: NSExtensionContext
+    private(set) var phase = Phase.preparing
+    private(set) var files: [URL] = []
+    private(set) var message: String?
+    private(set) var jobIDs: Set<UUID> = []
+    private(set) var jobGeneration: UUID?
+    private(set) var submissionTarget: Destination?
+    private var initialGeneration: UUID?
+    private var accountChanged = false
+    private var preparationStarted = false
+    private var observedJobs: [UUID: UploadJob] = [:]
+    private var admittedAttempts: [UUID: UUID] = [:]
+    @ObservationIgnored private var preparationTask: Task<Void, Never>?
+    @ObservationIgnored private var submissionTask: Task<Void, Never>?
+    @ObservationIgnored private var closingTask: Task<Void, Never>?
+
+    init(model: AppModel, context: NSExtensionContext) {
+        self.model = model; self.context = context
+        initialGeneration = model.snapshotGeneration
+    }
+
+    var ownJobs: [UploadJob] {
+        guard jobGeneration == model.snapshotGeneration else { return [] }
+        return ShareAttemptPresentation.jobs(current: model.jobs, retained: observedJobs,
+                                             admittedAttempts: admittedAttempts)
+    }
+    func observeJobs() {
+        guard jobGeneration == model.snapshotGeneration else { return }
+        observedJobs = Dictionary(uniqueKeysWithValues: ownJobs.map { ($0.id, $0) })
+    }
+    var hasActiveUploads: Bool { ownJobs.contains { !$0.state.isTerminal } }
+    var selectedDestination: Destination? { submissionTarget ?? model.selectedDestination }
+    var targetIssue: String? {
+        // Once submitted, the target is the captured job configuration. A later
+        // catalog/configuration refresh must not describe a different target.
+        guard submissionTarget == nil else { return nil }
+        guard let destination = selectedDestination else {
+            return model.destinations.isEmpty ? L10n.tr("请先打开 uPic，在“上传目标”中添加配置，再重新分享。") : L10n.tr("请选择一个上传目标。")
+        }
+        switch model.configurationState(for: destination) {
+        case .ready: return nil
+        case .missing: return L10n.tr("配置或访问凭据尚未就绪。请打开 uPic，在“上传目标”中检查此目标，并等待 iCloud 同步完成。")
+        case .invalidFileSaveRule: return L10n.tr("文件保存规则无效。请打开 uPic，在“上传目标”中调整后再重新分享。")
+        case .pluginMissing: return L10n.tr("请打开 uPic，在“插件”中安装此目标需要的插件，再重新分享。")
+        case .pluginDisabled: return L10n.tr("此插件已停用。请打开 uPic，在“插件”中启用后再重新分享。")
+        case .permissionNeeded: return L10n.tr("请打开 uPic，在“插件”中确认此版本的权限，再重新分享。")
+        }
+    }
+    var canSubmit: Bool {
+        phase == .ready && !accountChanged && !files.isEmpty && targetIssue == nil
+            && model.snapshotGeneration != nil && model.entitlements.canUpload
+    }
+
+    func prepare() async {
+        guard !preparationStarted, phase == .preparing else { return }
+        preparationStarted = true
+        let task = Task { @MainActor in
+            defer { preparationTask = nil }
+            do {
+                let received = try await SharedFiles.receive(context.inputItems)
+                guard phase == .preparing, !Task.isCancelled else { SharedFiles.cleanUp(received); return }
+                files = received; phase = .ready
+            } catch is CancellationError {
+                if phase == .preparing { phase = .ready }
+            } catch {
+                guard phase == .preparing else { return }
+                // Preparation is atomic. Do not imply that an earlier supported
+                // attachment was accepted when a later provider failed.
+                let detail = (error as? UPicError)?.localizedDescription
+                    ?? L10n.tr("部分文件暂时无法读取，请重新选择，或先将文件保存到“文件”后再分享。")
+                message = L10n.tr("这批文件未上传。\(detail)")
+                phase = .ready
+            }
+        }
+        preparationTask = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    func submit() {
+        guard canSubmit, let selection = model.captureUploadSelection() else { return }
+        guard initialGeneration == nil || initialGeneration == selection.generation else {
+            Task { await generationChanged(to: selection.generation) }
+            return
+        }
+        initialGeneration = selection.generation
+        jobGeneration = selection.generation
+        submissionTarget = selection.destination
+        message = nil; model.error = nil; phase = .submitting
+        let selectedFiles = files
+        submissionTask = Task { @MainActor in
+            defer { submissionTask = nil }
+            let ids = await model.upload(selectedFiles, to: selection.destination, expectedGeneration: selection.generation)
+            jobIDs.formUnion(ids)
+            admittedAttempts = await model.uploader.admittedAttemptIDs(in: selection.generation)
+                .filter { jobIDs.contains($0.key) }
+            observeJobs()
+            guard phase == .submitting, !Task.isCancelled else { return }
+            if ids.isEmpty { submissionTarget = nil }
+            phase = ids.isEmpty ? .ready : .submitted
+        }
+    }
+
+    func generationChanged(to generation: UUID?) async {
+        guard let generation, phase != .finished else { return }
+        guard let initialGeneration else { self.initialGeneration = generation; return }
+        guard generation != initialGeneration else { return }
+        accountChanged = true
+        if phase != .closing { phase = .accountChanged }
+        message = L10n.tr("iCloud 账户已变化，本次分享已停止。请关闭后重新分享。")
+        // Cancel this coordinator's native work. Never substitute the new
+        // account's generation when cancelling IDs captured by this session.
+        await model.uploader.stopForAccountChange()
+        do { try await stopWork() }
+        catch { message = L10n.tr("iCloud 账户已变化，请关闭本次分享后重新打开 uPic。") }
+    }
+
+    /// Explicit close awaits file-provider cancellation and upload admission
+    /// before telling the host that it may terminate the extension process.
+    func close(completingRequest: Bool = true) async {
+        if let closingTask { await closingTask.value; return }
+        guard phase != .finished else { return }
+        let previous = phase
+        phase = .closing
+        let task = Task { @MainActor in
+            do {
+                try await stopWork()
+                phase = .finished
+                if completingRequest { context.completeRequest(returningItems: nil) }
+            } catch {
+                message = L10n.tr("暂时无法停止上传，请再次点按关闭重试。")
+                phase = accountChanged ? .accountChanged : previous
+            }
+        }
+        closingTask = task
+        await task.value
+        closingTask = nil
+    }
+
+    private func stopWork() async throws {
+        preparationTask?.cancel(); submissionTask?.cancel()
+        model.stopMonitoring()
+        let preparing = preparationTask, submitting = submissionTask
+        await preparing?.value
+        await submitting?.value
+        // Read after awaiting admission: its result may have arrived during close.
+        let staged = files; files = []
+        defer { SharedFiles.cleanUp(staged) }
+        guard let generation = jobGeneration else { return }
+        try await ShareUploadAdmission(ids: jobIDs, generation: generation).stop(using: model)
+    }
+}
+
+/// The admission belongs to one account generation even after the UI switches
+/// libraries. Closing it must never reinterpret its IDs in a new account.
+struct ShareUploadAdmission {
+    let ids: Set<UUID>
+    let generation: UUID
+
+    @MainActor func stop(using model: AppModel) async throws {
+        guard try await model.store.accountGeneration() == generation else {
+            await model.uploader.stopForAccountChange()
+            return
+        }
+        do {
+            try await model.uploader.cancelOwnedAdmissions(ids, expectedGeneration: generation)
+        } catch LibraryError.accountChanged {
+            await model.uploader.stopForAccountChange()
+        }
+    }
+}
+
+/// A later retry reuses the job ID, but belongs to a different attempt. Retain a
+/// terminal state the share session already observed; never adopt the retry.
+enum ShareAttemptPresentation {
+    static func jobs(current: [UploadJob], retained: [UUID: UploadJob], admittedAttempts: [UUID: UUID]) -> [UploadJob] {
+        let currentByID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        return admittedAttempts.compactMap { id, attempt in
+            if let job = currentByID[id], job.executionAttemptID == attempt { return job }
+            if let old = retained[id], old.executionAttemptID == attempt, old.state.isTerminal { return old }
+            return nil
+        }.sorted { $0.position < $1.position }
+    }
+}

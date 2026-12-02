@@ -1,0 +1,310 @@
+import SwiftUI
+import UPicLocalization
+
+/// Shared icon alignment for native form actions. The Form supplies row height
+/// and insets; text may grow naturally with translations and Dynamic Type.
+struct FormActionLabel: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                #if os(iOS)
+                .font(.system(size: 20))
+                .frame(width: 24, height: 24)
+                #else
+                .frame(width: 24)
+                #endif
+                .accessibilityHidden(true)
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        #if os(iOS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
+        .contentShape(Rectangle())
+    }
+}
+
+/// Expanded fields remain sibling Form rows, sharing the original insets and
+/// separator edges instead of inheriting DisclosureGroup's extra indentation.
+struct ConfigurationDisclosureRow: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    var badgeSymbol: String? = nil
+    var badgeColor: Color = .blue
+
+    var body: some View {
+        Button { withAnimation { isExpanded.toggle() } } label: {
+            HStack(spacing: 12) {
+                #if os(iOS)
+                if let badgeSymbol {
+                    IOSSettingsBadge(symbol: badgeSymbol, color: badgeColor, size: 28)
+                }
+                #endif
+                Text(title).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        #if os(iOS)
+        .buttonStyle(.automatic)
+        .tint(.primary)
+        #else
+        .buttonStyle(.plain)
+        #endif
+        .accessibilityValue(isExpanded ? L10n.tr("已展开") : L10n.tr("已折叠"))
+    }
+}
+
+struct ConfigurationSummaryRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(title).fixedSize()
+                Spacer(minLength: 0)
+                Text(value).foregroundStyle(.secondary).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                Text(value).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ConfigurationToggleRow: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Explanations belong below the native group, while editable values stay in
+/// its rows. In particular, help must not displace or enlarge the last toggle.
+struct ImageProcessingOptionsSection: View {
+    @Binding var isExpanded: Bool
+    @Binding var resize: Bool
+    @Binding var maximumDimension: Int
+    @Binding var compress: Bool
+    @Binding var quality: Double
+    @Binding var convert: Bool
+    @Binding var stripLocation: Bool
+
+    var body: some View {
+        Section {
+            ConfigurationDisclosureRow(
+                title: L10n.tr("图片处理"),
+                isExpanded: $isExpanded,
+                badgeSymbol: "wand.and.stars",
+                badgeColor: .purple
+            )
+                .accessibilityIdentifier("destination.imageProcessing")
+            if isExpanded {
+                ImageProcessingOptionsEditor(resize: $resize, maximumDimension: $maximumDimension,
+                                             compress: $compress, quality: $quality, convert: $convert,
+                                             stripLocation: $stripLocation)
+            }
+        } footer: {
+            if isExpanded {
+                Text(L10n.tr("移除照片中的位置和描述信息，保留颜色与方向。所有处理只影响上传副本。"))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("destination.image.help")
+            }
+        }
+    }
+}
+
+#if os(macOS)
+struct MacImageProcessingOptionsEditor: View {
+    @Binding var resize: Bool
+    @Binding var maximumDimension: Int
+    @Binding var compress: Bool
+    @Binding var quality: Double
+    @Binding var convert: Bool
+    @Binding var stripLocation: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ConfigurationFieldRow("", showsControlLabel: true) {
+                Toggle(L10n.tr("限制图片尺寸"), isOn: $resize)
+            }
+            if resize {
+                ConfigurationFieldRow(L10n.tr("最长边"), showsControlLabel: true) {
+                    Stepper(L10n.tr("\(maximumDimension) 像素"), value: $maximumDimension, in: 256...8192, step: 256)
+                }
+            }
+            ConfigurationFieldRow("", showsControlLabel: true) {
+                Toggle(L10n.tr("调整 JPEG 质量"), isOn: $compress)
+            }
+            if compress {
+                ConfigurationFieldRow(L10n.tr("质量")) {
+                    HStack(spacing: 8) {
+                        Slider(value: $quality, in: 0.1...1).accessibilityLabel(L10n.tr("JPEG 质量"))
+                        Text("\(Int(quality * 100))%").monospacedDigit().frame(width: 36, alignment: .trailing)
+                    }
+                }
+            }
+            ConfigurationFieldRow("", showsControlLabel: true) {
+                Toggle(L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert)
+            }
+            ConfigurationFieldRow("", accessory: AnyView(ConfigurationHelp(
+                L10n.tr("移除照片中的位置和描述信息，保留颜色与方向。所有处理只影响上传副本。"), title: L10n.tr("移除位置与描述信息"))), showsControlLabel: true) {
+                Toggle(L10n.tr("移除位置与描述信息"), isOn: $stripLocation)
+            }
+        }.toggleStyle(.checkbox)
+    }
+}
+#endif
+
+/// Draft-only image controls also hosted by the isolated visual review app.
+struct ImageProcessingOptionsEditor: View {
+    @Binding var resize: Bool
+    @Binding var maximumDimension: Int
+    @Binding var compress: Bool
+    @Binding var quality: Double
+    @Binding var convert: Bool
+    @Binding var stripLocation: Bool
+
+    var body: some View {
+        ConfigurationToggleRow(title: L10n.tr("限制图片尺寸"), isOn: $resize)
+            .accessibilityIdentifier("destination.image.resize")
+        if resize {
+            Stepper(L10n.tr("最长边 \(maximumDimension) 像素"), value: $maximumDimension, in: 256...8192, step: 256)
+                .accessibilityIdentifier("destination.image.maximumDimension")
+        }
+        ConfigurationToggleRow(title: L10n.tr("调整 JPEG 质量"), isOn: $compress)
+            .accessibilityIdentifier("destination.image.compress")
+        if compress {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L10n.tr("质量"))
+                    Spacer(minLength: 8)
+                    Text("\(Int(quality * 100))%").monospacedDigit().foregroundStyle(.secondary)
+                }
+                Slider(value: $quality, in: 0.1...1)
+                    .accessibilityLabel(L10n.tr("JPEG 质量"))
+                    .accessibilityIdentifier("destination.image.quality")
+            }
+        }
+        ConfigurationToggleRow(title: L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert)
+            .accessibilityIdentifier("destination.image.convert")
+        ConfigurationToggleRow(title: L10n.tr("移除位置与描述信息"), isOn: $stripLocation)
+            .accessibilityIdentifier("destination.image.stripLocation")
+    }
+}
+
+struct ConfigurationFieldRow<Content: View>: View {
+    let title: String
+    let help: String?
+    let accessory: AnyView?
+    let longValue: Bool
+    let showsControlLabel: Bool
+    let content: Content
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var compactLabelWidth = 92
+    @ScaledMetric(relativeTo: .body) private var regularLabelWidth = 116
+    #endif
+    init(_ title: String, help: String? = nil, accessory: AnyView? = nil, longValue: Bool = false, showsControlLabel: Bool = false,
+         @ViewBuilder content: () -> Content) {
+        self.title = title; self.help = help; self.accessory = accessory
+        self.longValue = longValue; self.showsControlLabel = showsControlLabel; self.content = content()
+    }
+    var body: some View {
+        #if os(macOS)
+        HStack(alignment: .center, spacing: 12) {
+            Text(title).lineLimit(3).multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 116, alignment: .trailing)
+                .help(title)
+            HStack(spacing: 6) {
+                Group {
+                    if showsControlLabel { content }
+                    else { content.labelsHidden() }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if let accessory { accessory }
+                    else if let help, !help.isEmpty { ConfigurationHelp(help, title: title) }
+                    else { Color.clear.frame(height: 1).accessibilityHidden(true) }
+                }.frame(width: 24)
+            }
+        }
+        #else
+        if dynamicTypeSize >= .xxLarge || (longValue && horizontalSizeClass != .regular) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    fieldTitle
+                    Spacer(minLength: 0)
+                    if let accessory { accessory }
+                    else if let help, !help.isEmpty { ConfigurationHelp(help, title: title) }
+                }
+                control.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            HStack(spacing: 10) {
+                fieldTitle.frame(width: horizontalSizeClass == .regular ? regularLabelWidth : compactLabelWidth,
+                                 alignment: .leading)
+                control.frame(maxWidth: .infinity, alignment: .leading)
+                if let accessory { accessory }
+                else if let help, !help.isEmpty { ConfigurationHelp(help, title: title) }
+            }
+        }
+        #endif
+    }
+    #if os(iOS)
+    @ViewBuilder private var control: some View {
+        if showsControlLabel { content }
+        else { content.labelsHidden() }
+    }
+    private var fieldTitle: some View {
+        Text(title).font(.body).foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    #endif
+}
+
+struct ConfigurationHelp: View {
+    let message: String
+    let title: String
+    @State private var presented = false
+    init(_ message: String, title: String = L10n.tr("说明")) { self.message = message; self.title = title }
+    var body: some View {
+        Button { presented = true } label: {
+            Image(systemName: "questionmark.circle")
+                #if os(iOS)
+                .font(.system(size: 20))
+                .foregroundStyle(Color.secondary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+                #else
+                .foregroundStyle(.secondary)
+                #endif
+        }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(L10n.tr("\(title)帮助"))
+            #if os(macOS)
+            .help(message)
+            #endif
+            .popover(isPresented: $presented) {
+                Text(message).font(.callout).padding(16).frame(idealWidth: 280, maxWidth: 320)
+                    .presentationCompactAdaptation(.popover)
+            }
+    }
+}

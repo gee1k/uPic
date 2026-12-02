@@ -1,0 +1,797 @@
+name: uPic
+configs:
+  Debug: debug
+  Release: release
+  # Xcode maps Swift Package dependencies by the Debug prefix. Custom names
+  # without it compile packages as Release and bypass test-only isolation.
+  Debug-ShareTesting: debug
+  Debug-UITesting: debug
+options:
+  bundleIdPrefix: com.svend.uPic
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: '26.0'
+    macOS: '26.0'
+  xcodeVersion: '27.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    DEVELOPMENT_TEAM: W863J6W8DZ
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: 2.0.0
+    CURRENT_PROJECT_VERSION: 118
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    GENERATE_INFOPLIST_FILE: NO
+packages:
+  UPicKit:
+    path: Packages/UPicKit
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    exactVersion: 3.1.0
+targetTemplates:
+  Shared:
+    dependencies:
+      - package: UPicKit
+        product: UPicUI
+      - package: UPicKit
+        product: UPicLocalization
+    sources:
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Config/ThirdPartyNotices.txt
+        buildPhase: resources
+      - path: OfficialPlugins/s3
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/s3 }
+      - path: OfficialPlugins/s3/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/s3 }
+      - path: OfficialPlugins/oss
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/oss }
+      - path: OfficialPlugins/oss/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/oss }
+      - path: OfficialPlugins/cos
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/cos }
+      - path: OfficialPlugins/cos/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/cos }
+      - path: OfficialPlugins/qiniu
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/qiniu }
+      - path: OfficialPlugins/qiniu/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/qiniu }
+      - path: OfficialPlugins/see
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/see }
+      - path: OfficialPlugins/see/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/see }
+      - path: OfficialPlugins/imgur
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/imgur }
+      - path: OfficialPlugins/imgur/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/imgur }
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+targets:
+  uPic-macOS-ComponentReview:
+    type: application
+    platform: macOS
+    sources: [Tests/PresentationHost/App, Tests/PresentationHost/Shared]
+    dependencies:
+      - package: UPicKit
+        product: UPicUI
+      - package: UPicKit
+        product: UPicDomain
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.componentreview
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_TESTABILITY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/macOS-ComponentReview-Info.plist
+      properties:
+        CFBundleLocalizations: [en, zh-Hans]
+  uPic-iOS-ComponentReview:
+    type: application
+    platform: iOS
+    sources: [Tests/PresentationHost/App, Tests/PresentationHost/Shared]
+    dependencies:
+      - package: UPicKit
+        product: UPicUI
+      - package: UPicKit
+        product: UPicDomain
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.componentreview
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_TESTABILITY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: '1,2'
+    info:
+      path: Config/iOS-ComponentReview-Info.plist
+      properties:
+        CFBundleLocalizations: [en, zh-Hans]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  uPic-macOS-PresentationUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - Tests/PresentationHost/UITests
+      - Tests/PresentationHost/Shared
+      - path: Store/2.0.0/sources/commerce-macos.storekit
+        buildPhase: resources
+    dependencies:
+      - target: uPic-macOS-ComponentReview
+      - sdk: StoreKitTest.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.presentationuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-macOS-ComponentReview
+  uPic-macOS-StoreCaptureTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/PresentationHost/StoreCaptureTests
+      - path: Store/2.0.0/sources/commerce-macos.storekit
+        buildPhase: resources
+    dependencies:
+      - target: uPic-macOS-ComponentReview
+      - package: UPicKit
+        product: UPicUI
+      - sdk: StoreKitTest.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.storecapturetests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-macOS-ComponentReview
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic-macOS-ComponentReview.app/Contents/MacOS/uPic-macOS-ComponentReview
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-iOS-PresentationUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Tests/PresentationHost/UITests
+      - Tests/PresentationHost/Shared
+      - path: Store/2.0.0/sources/commerce-ios.storekit
+        buildPhase: resources
+    dependencies:
+      - target: uPic-iOS-ComponentReview
+      - sdk: StoreKitTest.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.presentationuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-iOS-ComponentReview
+  uPic-macOS-ShareTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/Share
+      - Tests/Support/StoreKitFixture.swift
+      - path: Tests/StoreKit/MacProFixture.storekit
+        buildPhase: resources
+    dependencies:
+      - sdk: StoreKitTest.framework
+      - target: uPic-macOS
+      - package: UPicKit
+        product: UPicUI
+      - package: KeyboardShortcuts
+        product: KeyboardShortcuts
+      - sdk: Network.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.sharetests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-macOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/Contents/MacOS/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-iOS-ShareTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests/Share
+      - Tests/Support/StoreKitFixture.swift
+      - path: Tests/StoreKit/ProFixture.storekit
+        buildPhase: resources
+    dependencies:
+      - sdk: StoreKitTest.framework
+      - target: uPic-iOS
+      - package: UPicKit
+        product: UPicUI
+      - sdk: Network.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.sharetests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-iOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-iOS-UtilityTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Packages/UPicKit/Tests/UPicUITests/NativePlainTextEditorTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/ClipboardImagePayloadTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/MultilineConfigurationTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/CredentialInputSessionTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/NativeOutputClipboardTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/ShareCopyFeedbackTests.swift
+    dependencies:
+      - target: uPic-iOS
+      - package: UPicKit
+        product: UPicUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.utilitytests
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_TESTABILITY: YES
+        TEST_TARGET_NAME: uPic-iOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-macOS-CloudVerification:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/LiveCloud]
+    dependencies:
+      - target: uPic-macOS
+      - package: UPicKit
+        product: UPicUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.cloudverification
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-macOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/Contents/MacOS/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-iOS-CloudVerification:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/LiveCloud]
+    dependencies:
+      - target: uPic-iOS
+      - package: UPicKit
+        product: UPicUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.cloudverification
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-iOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-iOS-StoreKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/StoreKit
+        excludes: [README.md, ProFixture.storekit, MacProFixture.storekit]
+      - path: Tests/Support/StoreKitFixture.swift
+      - path: Tests/StoreKit/ProFixture.storekit
+        buildPhase: resources
+    dependencies:
+      - target: uPic-iOS
+      - package: UPicKit
+        product: UPicEngine
+      - package: UPicKit
+        product: UPicData
+      - sdk: StoreKitTest.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.storekittests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-iOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-macOS-StoreKitTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/StoreKit
+        excludes: [README.md, ProFixture.storekit, MacProFixture.storekit]
+      - path: Tests/Support/StoreKitFixture.swift
+      - path: Tests/StoreKit/MacProFixture.storekit
+        buildPhase: resources
+    dependencies:
+      - target: uPic-macOS
+      - package: UPicKit
+        product: UPicEngine
+      - package: UPicKit
+        product: UPicData
+      - sdk: StoreKitTest.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.storekittests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-macOS
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/uPic.app/Contents/MacOS/uPic
+        BUNDLE_LOADER: $(TEST_HOST)
+  uPic-iOS-UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Tests/UITests
+      - Tests/Support/StoreKitFixture.swift
+      - path: Tests/StoreKit/ProFixture.storekit
+        buildPhase: resources
+    dependencies:
+      - sdk: StoreKitTest.framework
+      - target: uPic-iOS
+      - package: UPicKit
+        product: UPicDomain
+      - package: UPicKit
+        product: UPicData
+      - package: UPicKit
+        product: UPicPlugins
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-iOS
+        CODE_SIGN_ENTITLEMENTS: Config/UI-Tests.entitlements
+        "ENTITLEMENTS_DESTINATION[sdk=iphonesimulator*]": Signature
+  uPic-macOS-UITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - Tests/UITests
+      - Tests/Support/StoreKitFixture.swift
+      - path: Tests/StoreKit/MacProFixture.storekit
+        buildPhase: resources
+    dependencies:
+      - sdk: StoreKitTest.framework
+      - target: uPic-macOS
+      - package: UPicKit
+        product: UPicDomain
+      - package: UPicKit
+        product: UPicData
+      - package: UPicKit
+        product: UPicPlugins
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uPic-macOS
+        CODE_SIGN_ENTITLEMENTS: Config/macOS-UI-Tests.entitlements
+  uPic-macOS:
+    templates: [Shared]
+    type: application
+    platform: macOS
+    sources:
+      - Apps/macOS
+      - Apps/Shared
+      - Extensions/Shared/FinderUploadRequest.swift
+      - Extensions/Shared/FinderUploadInbox.swift
+      - Extensions/macOSFinder/FinderUploadSelection.swift
+      - Extensions/macOSFinder/FinderFolderAccess.swift
+      - Extensions/macOSFinder/FinderAuthorizationPresenter.swift
+      - Brand/MacUploadGlyph.swift
+      - Config/Localizations/uPic-macOS
+    dependencies:
+      - target: uPic-macOS-Share
+      - target: uPic-macOS-Finder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos
+        PRODUCT_NAME: uPic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Config/macOS.entitlements
+        REGISTER_APP_GROUPS: YES
+      configs:
+        Debug-ShareTesting:
+          CODE_SIGN_ENTITLEMENTS: Config/macOS-ShareTests-Host.entitlements
+        Debug-UITesting:
+          CODE_SIGN_ENTITLEMENTS: Config/macOS-UI-Tests-Host.entitlements
+    info:
+      path: Config/macOS-Info.plist
+      properties:
+        CFBundleDisplayName: uPic
+        CFBundleLocalizations: [en, zh-Hans]
+        LSApplicationCategoryType: public.app-category.productivity
+        LSUIElement: true
+        UPicKeychainGroup: $(AppIdentifierPrefix)com.svend.uPic.shared
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSHumanReadableCopyright: Copyright © 2026 uPic contributors
+        NSPhotoLibraryUsageDescription: 选择照片上传到你的存储服务。
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Upload Files
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: None
+            LSItemContentTypes: [public.data]
+        NSServices:
+          - NSMenuItem:
+              default: 通过 uPic 上传
+            NSMessage: uploadFiles
+            NSPortName: uPic
+            NSSendTypes: [public.file-url]
+            NSRequiredContext: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: com.svend.uPic
+            CFBundleURLSchemes: [upic]
+  uPic-iOS:
+    templates: [Shared]
+    type: application
+    platform: iOS
+    sources: [Apps/iOS, Apps/Shared, Config/Localizations/uPic-iOS]
+    dependencies:
+      - target: uPic-iOS-Share
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios
+        PRODUCT_NAME: uPic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: '1,2'
+        CODE_SIGN_ENTITLEMENTS: Config/iOS.entitlements
+    info:
+      path: Config/iOS-Info.plist
+      properties:
+        CFBundleDisplayName: uPic
+        CFBundleLocalizations: [en, zh-Hans]
+        UPicKeychainGroup: $(AppIdentifierPrefix)com.svend.uPic.shared
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [remote-notification, processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.svend.uPic.ios.upload]
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.svend.uPic
+            CFBundleURLSchemes: [upic]
+  uPic-macOS-Finder:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Config/Localizations/uPic-macOS-Finder
+        buildPhase: resources
+      - Extensions/macOSFinder
+      - Extensions/Shared/FinderUploadRequest.swift
+      - Extensions/Shared/FinderUploadInbox.swift
+      - Brand/MacUploadGlyph.swift
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: UPicKit
+        product: UPicLocalization
+      - sdk: FinderSync.framework
+      - sdk: AppKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.FinderExtension
+        CODE_SIGN_ENTITLEMENTS: Config/macOS-Finder.entitlements
+        REGISTER_APP_GROUPS: YES
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/macOS-Finder-Info.plist
+      properties:
+        CFBundleDisplayName: uPic
+        CFBundleLocalizations: [en, zh-Hans]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.FinderSync
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderSync
+  uPic-macOS-FinderTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/Finder
+      - Extensions/macOSFinder/FinderUploadSelection.swift
+      - Extensions/macOSFinder/FinderFolderAccess.swift
+      - Extensions/Shared/FinderUploadRequest.swift
+      - Extensions/Shared/FinderUploadInbox.swift
+    dependencies:
+      - package: UPicKit
+        product: UPicLocalization
+      - package: UPicKit
+        product: UPicDomain
+      - package: UPicKit
+        product: UPicData
+      - package: UPicKit
+        product: UPicPlugins
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.findertests
+        GENERATE_INFOPLIST_FILE: YES
+  uPic-macOS-Share:
+    templates: [Shared]
+    type: app-extension
+    platform: macOS
+    sources: [Extensions/macOSShare, Config/Localizations/uPic-macOS-Share]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.uPicShareExtension
+        CODE_SIGN_ENTITLEMENTS: Config/macOS-Share.entitlements
+        REGISTER_APP_GROUPS: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/macOS-Share-Info.plist
+      properties:
+        CFBundleDisplayName: 通过 uPic 上传
+        CFBundleLocalizations: [en, zh-Hans]
+        UPicKeychainGroup: $(AppIdentifierPrefix)com.svend.uPic.shared
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 100
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsMovieWithMaxCount: 100
+  uPic-iOS-Share:
+    templates: [Shared]
+    type: app-extension
+    platform: iOS
+    sources: [Extensions/iOSShare, Config/Localizations/uPic-iOS-Share]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.share
+        CODE_SIGN_ENTITLEMENTS: Config/iOS-Share.entitlements
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: '1,2'
+    info:
+      path: Config/iOS-Share-Info.plist
+      properties:
+        CFBundleDisplayName: 通过 uPic 上传
+        CFBundleLocalizations: [en, zh-Hans]
+        UPicKeychainGroup: $(AppIdentifierPrefix)com.svend.uPic.shared
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 100
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsMovieWithMaxCount: 100
+schemes:
+  uPic-macOS-StoreCommerceCapture:
+    build:
+      targets:
+        uPic-macOS-ComponentReview: all
+        uPic-macOS-StoreCaptureTests: [test]
+    run:
+      config: Debug-ShareTesting
+      storeKitConfiguration: Store/2.0.0/sources/commerce-macos.storekit
+      commandLineArguments:
+        "--store-screenshots": true
+        "--store-commerce": true
+      environmentVariables:
+        UPIC_LIVE_ICLOUD_TEST: '1'
+    test:
+      config: Debug-ShareTesting
+      targets:
+        - name: uPic-macOS-StoreCaptureTests
+          parallelizable: false
+  uPic-macOS-FinderTests:
+    build:
+      targets:
+        uPic-macOS-FinderTests: [test]
+    test:
+      config: Debug
+      targets:
+        - name: uPic-macOS-FinderTests
+          parallelizable: false
+  uPic-macOS-StoreCapture:
+    build:
+      targets:
+        uPic-macOS-ComponentReview: all
+        uPic-macOS-PresentationUITests: [test]
+    run:
+      config: Debug-ShareTesting
+      storeKitConfiguration: Store/2.0.0/sources/commerce-macos.storekit
+    test:
+      config: Debug-ShareTesting
+      targets:
+        - name: uPic-macOS-PresentationUITests
+          parallelizable: false
+  uPic-iOS-StoreCapture:
+    build:
+      targets:
+        uPic-iOS-ComponentReview: all
+        uPic-iOS-PresentationUITests: [test]
+    run:
+      config: Debug-ShareTesting
+      storeKitConfiguration: Store/2.0.0/sources/commerce-ios.storekit
+    test:
+      config: Debug-ShareTesting
+      targets:
+        - name: uPic-iOS-PresentationUITests
+          parallelizable: false
+  uPic-macOS-PresentationUITests:
+    build:
+      targets:
+        uPic-macOS-ComponentReview: all
+        uPic-macOS-PresentationUITests: [test]
+    test:
+      config: Debug-ShareTesting
+      targets:
+        - name: uPic-macOS-PresentationUITests
+          parallelizable: false
+  uPic-iOS-PresentationUITests:
+    build:
+      targets:
+        uPic-iOS-ComponentReview: all
+        uPic-iOS-PresentationUITests: [test]
+    test:
+      config: Debug-ShareTesting
+      targets:
+        - name: uPic-iOS-PresentationUITests
+          parallelizable: false
+  uPic-macOS-ShareTests:
+    build:
+      targets:
+        uPic-macOS: all
+        uPic-macOS-ShareTests: [test]
+    test:
+      config: Debug-ShareTesting
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-Share-Host
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-macOS-ShareTests
+          parallelizable: false
+  uPic-iOS-ShareTests:
+    build:
+      targets:
+        uPic-iOS: all
+        uPic-iOS-ShareTests: [test]
+    test:
+      config: Debug-ShareTesting
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-Share-Host
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-iOS-ShareTests
+          parallelizable: false
+  uPic-iOS-UtilityTests:
+    build:
+      targets:
+        uPic-iOS: all
+        uPic-iOS-UtilityTests: [test]
+    test:
+      config: Debug-ShareTesting
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-Utility-Host
+        # Reuse the existing host-start suppression guard. The isolated test
+        # directory disables CloudKit; no LiveCloud tests are in this target.
+        # This also prevents startup StoreKit refresh and queue scheduling.
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-iOS-UtilityTests
+          parallelizable: false
+  uPic-macOS-CloudVerification:
+    build:
+      targets:
+        uPic-macOS: all
+        uPic-macOS-CloudVerification: [test]
+    test:
+      config: Debug
+      parallelizable: false
+      environmentVariables:
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-macOS-CloudVerification
+          parallelizable: false
+  uPic-iOS-CloudVerification:
+    build:
+      targets:
+        uPic-iOS: all
+        uPic-iOS-CloudVerification: [test]
+    test:
+      config: Debug
+      parallelizable: false
+      environmentVariables:
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-iOS-CloudVerification
+          parallelizable: false
+  uPic-macOS-StoreKit:
+    build:
+      targets:
+        uPic-macOS: all
+        uPic-macOS-StoreKitTests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: Tests/StoreKit/MacProFixture.storekit
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-StoreKit-Host
+        UPIC_LIVE_ICLOUD_TEST: '1'
+    test:
+      config: Debug
+      parallelizable: false
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-StoreKit-Host
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-macOS-StoreKitTests
+          parallelizable: false
+  uPic-iOS-StoreKit:
+    build:
+      targets:
+        uPic-iOS: all
+        uPic-iOS-StoreKitTests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: Tests/StoreKit/ProFixture.storekit
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-StoreKit-Host
+        UPIC_LIVE_ICLOUD_TEST: '1'
+    test:
+      config: Debug
+      parallelizable: false
+      environmentVariables:
+        UPIC_TEST_STORAGE_NAME: uPic-StoreKit-Host
+        UPIC_LIVE_ICLOUD_TEST: '1'
+      targets:
+        - name: uPic-iOS-StoreKitTests
+          parallelizable: false
+  uPic-macOS:
+    build:
+      targets:
+        uPic-macOS: all
+    run:
+      config: Debug
+    test:
+      config: Debug-UITesting
+      targets: [uPic-macOS-UITests]
+  uPic-iOS:
+    build:
+      targets:
+        uPic-iOS: all
+    run:
+      config: Debug
+    test:
+      targets: [uPic-iOS-UITests]
+  uPic-iOS-TrialUITests:
+    build:
+      targets:
+        uPic-iOS: all
+        uPic-iOS-UITests: [test]
+    run:
+      config: Debug-UITesting
+      storeKitConfiguration: Tests/StoreKit/ProFixture.storekit
+    test:
+      config: Debug-UITesting
+      parallelizable: false
+      targets:
+        - name: uPic-iOS-UITests
+          parallelizable: false

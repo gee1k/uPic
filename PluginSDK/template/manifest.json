@@ -1,0 +1,15 @@
+{
+  "id": "example.custom-upload",
+  "name": "自定义上传服务示例",
+  "version": "0.1.0",
+  "sdkVersion": 1,
+  "publisher": "Your Name",
+  "description": "开发模板，请替换为真实服务的请求、签名与响应协议。",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": ["endpoint"],
+  "fields": [
+    { "id": "endpoint", "label": "上传地址", "type": "text", "required": true, "placeholder": "https://upload.example.invalid/upload" },
+    { "id": "token", "label": "访问令牌", "type": "secret", "required": true, "credentialRole": "secret" }
+  ]
+}

@@ -1,0 +1,3 @@
+/* uPic localized presentation copy. */
+"CFBundleDisplayName" = "通过 uPic 上传";
+"NSLocalNetworkUsageDescription" = "连接你配置的局域网存储服务（例如 MinIO）并上传文件。";

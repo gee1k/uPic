@@ -1,0 +1,111 @@
+[
+  {
+    "name": "legacy omission",
+    "sdkVersion": 1,
+    "valid": true
+  },
+  {
+    "name": "null remains absent",
+    "sdkVersion": 1,
+    "fileSaveCapability": null,
+    "valid": true
+  },
+  {
+    "name": "explicit service naming",
+    "sdkVersion": 1,
+    "fileSaveCapability": "serverAssigned",
+    "valid": true
+  },
+  {
+    "name": "filename with gate",
+    "sdkVersion": 2,
+    "fileSaveCapability": "filename",
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": true
+  },
+  {
+    "name": "object key with gate",
+    "sdkVersion": 2,
+    "fileSaveCapability": "objectKey",
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": true
+  },
+  {
+    "name": "protocol one ignores filename without gate",
+    "sdkVersion": 1,
+    "fileSaveCapability": "filename",
+    "valid": false
+  },
+  {
+    "name": "protocol one ignores object key without gate",
+    "sdkVersion": 1,
+    "fileSaveCapability": "objectKey",
+    "valid": false
+  },
+  {
+    "name": "protocol one cannot carry gate",
+    "sdkVersion": 1,
+    "fileSaveCapability": "objectKey",
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": false
+  },
+  {
+    "name": "protocol two still needs naming gate",
+    "sdkVersion": 2,
+    "fileSaveCapability": "filename",
+    "valid": false
+  },
+  {
+    "name": "other capability is insufficient",
+    "sdkVersion": 2,
+    "fileSaveCapability": "objectKey",
+    "requiredCapabilities": [
+      "config.multiline"
+    ],
+    "valid": false
+  },
+  {
+    "name": "unknown enum",
+    "sdkVersion": 2,
+    "fileSaveCapability": "fullPath",
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": false
+  },
+  {
+    "name": "wrong case",
+    "sdkVersion": 2,
+    "fileSaveCapability": "ObjectKey",
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": false
+  },
+  {
+    "name": "boolean is not enum",
+    "sdkVersion": 2,
+    "fileSaveCapability": true,
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": false
+  },
+  {
+    "name": "array is not enum",
+    "sdkVersion": 2,
+    "fileSaveCapability": [
+      "filename"
+    ],
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
+    "valid": false
+  }
+]

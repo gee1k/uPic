@@ -1,0 +1,160 @@
+{
+  "vectors": [
+    {
+      "name": "RFC7914-11-c1",
+      "source": "https://www.rfc-editor.org/rfc/rfc7914#section-11",
+      "passwordHex": "706173737764",
+      "saltHex": "73616c74",
+      "iterations": 1,
+      "length": 64,
+      "derivedHex": "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783"
+    },
+    {
+      "name": "RFC7914-11-c80000",
+      "source": "https://www.rfc-editor.org/rfc/rfc7914#section-11",
+      "passwordHex": "50617373776f7264",
+      "saltHex": "4e61436c",
+      "iterations": 80000,
+      "length": 64,
+      "derivedHex": "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d"
+    },
+    {
+      "name": "empty-password-and-salt",
+      "passwordHex": "",
+      "saltHex": "",
+      "iterations": 1,
+      "length": 32,
+      "derivedHex": "f7ce0b653d2d72a4108cf5abe912ffdd777616dbbb27a70e8204f3ae2d0f6fad",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "empty-password",
+      "passwordHex": "",
+      "saltHex": "00ff",
+      "iterations": 2,
+      "length": 16,
+      "derivedHex": "d019ab58f11308c1981f33cf32dd5293",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "empty-salt",
+      "passwordHex": "7000776f7264",
+      "saltHex": "",
+      "iterations": 2,
+      "length": 33,
+      "derivedHex": "0b745ebee7e7278f216021191d7db32f1c66cc79678c1ad5618219e9075ab79ba8",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "binary-all-octets",
+      "passwordHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "saltHex": "00ff80fe020001",
+      "iterations": 4096,
+      "length": 33,
+      "derivedHex": "f64ac42d2fe4b86bea761fffe43bcfcc5475f27cc544ae8169244fcadf05b965cb",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "unicode-nul",
+      "passwordHex": "e99baaf09f9880002065cc81",
+      "saltHex": "73616c7400e99baa",
+      "iterations": 4096,
+      "length": 32,
+      "derivedHex": "d7d38c354264b519ca1547492b7d0e9b493dadfcb68083d44d74ad3d9cedc867",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "nfc-not-normalized",
+      "passwordHex": "c3a9",
+      "saltHex": "73616c74",
+      "iterations": 2,
+      "length": 32,
+      "derivedHex": "dd194c8a1c9f6e71cd091adfd60427877fe1ff78845b2bf3e0b2f7b8c44599e8",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "nfd-not-normalized",
+      "passwordHex": "65cc81",
+      "saltHex": "73616c74",
+      "iterations": 2,
+      "length": 32,
+      "derivedHex": "858e69b06f1312233360ab224d679c2245f6803226056e1eb5acd421bd25871a",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "one-byte-output",
+      "passwordHex": "70617373776f7264",
+      "saltHex": "73616c74",
+      "iterations": 2,
+      "length": 1,
+      "derivedHex": "ae",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "maximum-single-block-work",
+      "passwordHex": "70617373776f7264",
+      "saltHex": "73616c74",
+      "iterations": 1000000,
+      "length": 32,
+      "derivedHex": "505112a590be61ac9d3a235bf0a8eecea40e54652ec0e3c257c227c9aa5e664c",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "maximum-two-block-work",
+      "passwordHex": "70617373776f7264",
+      "saltHex": "73616c74",
+      "iterations": 500000,
+      "length": 64,
+      "derivedHex": "d6bc73960fd1b8b3064015965532b61c722728a9f033f0037b5dcf4fd44589761a3e006d857bcdfd68d146baf8d860d8e0f65b3179c54e64fc01a421053dec54",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "600000-iterations-32-byte-key",
+      "passwordHex": "70617373776f7264",
+      "saltHex": "756e697175652d73616c742d31362d6279746573",
+      "iterations": 600000,
+      "length": 32,
+      "derivedHex": "a72dd67c1a2242e1bf63d8424179f41f52868b623b4a83e18fc76979ccab7911",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "32768-byte-inputs",
+      "passwordHex": "00ff",
+      "passwordRepeat": 16384,
+      "saltHex": "0100",
+      "saltRepeat": 16384,
+      "iterations": 2,
+      "length": 64,
+      "derivedHex": "81cf2b53d546ade9482ddd1d9331138db74281841089ce854f52ac7e603253f56b7dd76b0636cdb3fb7bb6b5a850e368c5561d683a5325773f1f5f84e4aec47b",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    },
+    {
+      "name": "maximum-inputs-and-work",
+      "passwordHex": "00ff",
+      "passwordRepeat": 16384,
+      "saltHex": "0100",
+      "saltRepeat": 16384,
+      "iterations": 1000000,
+      "length": 32,
+      "derivedHex": "efe6f81e0e3811d3d303bd29d868437638e578b82d847bb15ff499e3364557f5",
+      "source": "Node24 crypto and OpenSSL3.6 PBKDF2 public synthetic fixture"
+    }
+  ],
+  "chain": {
+    "password": "synthetic password 雪",
+    "saltHex": "000102030405060708090a0b0c0d0e0f",
+    "iterations": 600000,
+    "objectKey": "images/示例.png",
+    "url": "https://cdn.example.invalid/file.png",
+    "keyHex": "21085602ff4a3f10bf437612073189fd2c3778104c1dbaee9567abf19615faa3",
+    "requestKeyHex": "d4ae7091c69e576feff45e66f6f90387837d37474d729decb01f3c02ee82ad8c",
+    "responseKeyHex": "24a7b31fa92ee1725d29f95f45318d1566a8c8fdf50403b5793917e1870592b8",
+    "requestHMACBase64": "ABBdJXyv/H/DQvGLlnthx4fqWz2EvmJlSYSx/vOYo+0=",
+    "box": {
+      "nonce": "EBESExQVFhcYGRob",
+      "ciphertext": "8Ez46G2+qtr5XjpSEVwZEsCfhCy/y+p7nqvCf61lPFduq2lldZ3FaAGH/SiJqQ==",
+      "tag": "OA2G38FptnrchbwIIZP9ag==",
+      "encoding": "base64"
+    }
+  }
+}

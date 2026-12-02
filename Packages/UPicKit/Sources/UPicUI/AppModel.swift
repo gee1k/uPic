@@ -1,0 +1,748 @@
+import UPicLocalization
+import Foundation
+import CloudKit
+import Observation
+import UPicDomain
+import UPicData
+import UPicPlugins
+import UPicEngine
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+public enum ConfigurationState: Sendable, Equatable {
+    case ready, missing, invalidFileSaveRule, pluginDisabled, permissionNeeded, pluginMissing
+    public var label: String {
+        switch self {
+        case .ready: L10n.tr("配置已就绪")
+        case .missing: L10n.tr("连接信息尚未填写完整")
+        case .invalidFileSaveRule: L10n.tr("文件保存规则需要调整")
+        case .pluginDisabled: L10n.tr("插件已停用")
+        case .permissionNeeded: L10n.tr("插件需要确认权限")
+        case .pluginMissing: L10n.tr("尚未安装所需插件")
+        }
+    }
+    public var uploadIssue: String {
+        switch self {
+        case .invalidFileSaveRule: L10n.tr("请先在上传目标中调整文件保存规则。")
+        case .missing: L10n.tr("请先补全上传目标的连接信息。")
+        default: L10n.tr("请先在插件管理中恢复上传目标所需的插件。")
+        }
+    }
+}
+
+/// Maps typed persistence sync phases to localized presentation text so UI
+/// screens never reverse-match localized display strings.
+enum SyncStatusPresentation {
+    static func detailTitle(for phase: LibrarySyncStatus.Phase?) -> String {
+        switch phase {
+        case nil: L10n.tr("正在准备资料库")
+        case .localOnly: L10n.tr("仅保存在此设备")
+        case .waitingForAccount: L10n.tr("登录 iCloud 后自动同步")
+        case .ready: L10n.tr("本机已保存 · iCloud 自动同步已就绪")
+        case .syncing: L10n.tr("本机已保存 · 系统正在同步")
+        case .error: L10n.tr("iCloud 暂时不可用")
+        }
+    }
+
+    static func summaryTitle(for phase: LibrarySyncStatus.Phase?) -> String {
+        switch phase {
+        case nil: L10n.tr("正在准备")
+        case .localOnly: L10n.tr("仅保存在此设备")
+        case .waitingForAccount: L10n.tr("尚未登录 iCloud")
+        case .ready: L10n.tr("自动同步已开启")
+        case .syncing: L10n.tr("正在同步")
+        case .error: L10n.tr("iCloud 暂时不可用")
+        }
+    }
+
+    static func macScopeDescription(for phase: LibrarySyncStatus.Phase?) -> String {
+        switch phase {
+        case nil: L10n.tr("正在检查 iCloud 与本机资料库。")
+        case .localOnly: L10n.tr("当前资料库仅保存在这台 Mac。原文件不占用 iCloud 空间。")
+        case .waitingForAccount: L10n.tr("登录 iCloud 后，配置、访问凭据和历史将自动同步。原文件不占用 iCloud 空间。")
+        case .ready, .syncing: L10n.tr("配置、访问凭据和历史自动同步。原文件不占用 iCloud 空间。")
+        case .error: L10n.tr("请在同步详情中查看当前问题。已有配置和历史会保留在本机。")
+        }
+    }
+}
+
+/// The upload target belongs to the user's selection action, even if account
+/// preparation, an external picker, or entitlement checks take time.
+public struct UploadSelection: Sendable {
+    public let destination: Destination
+    public let generation: UUID
+}
+
+@MainActor @Observable public final class AppModel {
+    public let store: LibraryStore
+    public let catalog: PluginCatalog
+    public let vault: CredentialVault
+    public let uploader: UploadCoordinator
+    public let entitlements: Entitlements
+    public private(set) var snapshot = LibrarySnapshot()
+    public private(set) var snapshotGeneration: UUID?
+    public private(set) var plugins: [PluginPackage] = []
+    public private(set) var pendingPlugins: [PluginPackage] = []
+    public private(set) var disabledPlugins: [PluginPackage] = []
+    public private(set) var installedPluginVersions: [String: [PluginPackage]] = [:]
+    public private(set) var untrustedPluginIDs: Set<String> = []
+    public private(set) var pluginIssues: [PluginCatalogIssue] = []
+    public var selectedDestinationID: UUID?
+    public var error: String?
+    public private(set) var syncPhase: LibrarySyncStatus.Phase?
+    public var syncStatus: String { SyncStatusPresentation.detailTitle(for: syncPhase) }
+    public private(set) var syncMessage: String?
+    public private(set) var lastExport: Date?
+    public private(set) var lastImport: Date?
+    public var showPro = false
+    public var showSettings = false
+    public var showUploadTasks = false
+    public var showHistorySearch = false
+    public var showFilePicker = false
+    public private(set) var isPreparingFileSelection = false
+    private var fileSelection: UploadSelection?
+    @ObservationIgnored private var fileSelectionTask: Task<Void, Never>?
+    @ObservationIgnored private var fileSelectionRevision: UUID?
+    @ObservationIgnored private var preparationAccessCheck: (@MainActor () async -> Bool)?
+    public var uploadNotice: String?
+    public var pluginUpdateMessages: [String: String] = [:] {
+        didSet {
+            // Even A → B → A during a pending check is a newer user-visible
+            // decision; comparing only the eventual string would miss it.
+            pluginUpdateMessageRevision = UUID()
+            for id in Set(oldValue.keys).union(pluginUpdateMessages.keys)
+                where oldValue[id] != pluginUpdateMessages[id] {
+                automaticPluginUpdateErrors.removeValue(forKey: id)
+            }
+        }
+    }
+    @ObservationIgnored private var pluginUpdateMessageRevision = UUID()
+    @ObservationIgnored private var automaticPluginUpdateChecks: [String: UUID] = [:]
+    @ObservationIgnored private var automaticPluginUpdateErrors: [String: String] = [:]
+    public var prepareContinuedUpload: (@MainActor ([UUID], UUID) -> Void)?
+    public var updateContinuedUpload: (@MainActor ([UploadJob]) -> Void)?
+    @ObservationIgnored private var monitoringTask: Task<Void, Never>?
+    @ObservationIgnored private var accountObservation: (any NSObjectProtocol)?
+    @ObservationIgnored private var preparationTask: Task<Void, Never>?
+    @ObservationIgnored private var preferenceUpdateTask: Task<Void, Never>?
+    @ObservationIgnored private var preferenceUpdateRevision: UUID?
+    private var preparationRequested = false
+    private var didPrepareStore = false
+    private let usesICloud: Bool
+    private var copiedBatches: Set<UUID> = []
+    private var clipboardGeneration: UUID?
+    public static let groupID = "group.svend.uPic"
+
+    public init(bundle: Bundle = .main, directory: URL? = nil, backgroundIdentifier: String? = nil, allowsCloudSync: Bool = true,
+                checkpoints: (any UploadCheckpointing)? = nil, executionScope: UploadExecutionScope = .library,
+                entitlementSource: Entitlements.Source = .appStore) throws {
+        let root = directory ?? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.groupID)?
+            .appendingPathComponent("Next", isDirectory: true)
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("uPic-Next", isDirectory: true)
+        if let directory {
+            vault = CredentialVault(synchronizable: false, service: "com.svend.uPic.next.testing." + directory.lastPathComponent)
+        } else { vault = CredentialVault(accessGroup: bundle.object(forInfoDictionaryKey: "UPicKeychainGroup") as? String) }
+        usesICloud = directory == nil
+        store = try LibraryStore(directory: root, cloudContainerIdentifier: directory == nil ? "iCloud.com.svend.uPic.ios" : nil,
+            legacyVault: vault, allowsCloudSync: allowsCloudSync)
+        let resources = bundle.resourceURL?.appendingPathComponent("OfficialPlugins", isDirectory: true)
+        let bundled = resources.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("Plugins"),
+            bundledDirectories: bundled.filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("manifest.json").path) })
+        let transfer = try NativeTransfer(directory: root.appendingPathComponent("Receipts"),
+            identifier: backgroundIdentifier, sharedContainerIdentifier: directory == nil ? Self.groupID : nil)
+        uploader = UploadCoordinator(store: store, catalog: catalog, runtime: QuickJSPluginRuntime(catalog: catalog),
+            transfer: transfer, checkpoints: checkpoints ?? UploadCheckpointStore(privateVault: vault), executionScope: executionScope)
+        #if os(macOS)
+        entitlements = Entitlements(vault: vault, productID: "com.svend.uPic.macos.pro",
+            trialProductID: "com.svend.uPic.macos.trial7", source: bundle.object(forInfoDictionaryKey: "NSExtension") == nil ? entitlementSource : .sharedSnapshot)
+        #else
+        entitlements = Entitlements(vault: vault, productID: "com.svend.uPic.ios.pro",
+            trialProductID: "com.svend.uPic.ios.trial7", source: bundle.object(forInfoDictionaryKey: "NSExtension") == nil ? entitlementSource : .sharedSnapshot)
+        #endif
+    }
+
+    /// Isolated admission dependency for deterministic tests. Actual upload
+    /// admission still uses Entitlements; this controls picker preparation only.
+    convenience init(directory: URL, preparationAccessCheck: @escaping @MainActor () async -> Bool) throws {
+        try self.init(directory: directory)
+        self.preparationAccessCheck = preparationAccessCheck
+    }
+
+    public var destinations: [Destination] { snapshot.destinations }
+    public var records: [UploadRecord] { snapshot.records }
+    public var jobs: [UploadJob] { snapshot.jobs.sorted { $0.createdAt > $1.createdAt } }
+    public var selectedDestination: Destination? { destinations.first { $0.id == selectedDestinationID } }
+    public var canUploadToSelectedDestination: Bool {
+        guard snapshotGeneration != nil, let selectedDestination else { return false }
+        return configurationState(for: selectedDestination) == .ready
+    }
+    public func configurationState(for destination: Destination) -> ConfigurationState {
+        if untrustedPluginIDs.contains(destination.pluginID) { return .permissionNeeded }
+        guard let plugin = plugins.first(where: { $0.manifest.id == destination.pluginID }) else {
+            if disabledPlugins.contains(where: { $0.manifest.id == destination.pluginID }) { return .pluginDisabled }
+            if pendingPlugins.contains(where: { $0.manifest.id == destination.pluginID }) { return .permissionNeeded }
+            return .pluginMissing
+        }
+        for field in plugin.manifest.fields where DestinationFieldPolicy.isFieldRequired(field, pluginID: destination.pluginID,
+                                                                                         configuration: destination.configuration) {
+            let value = destination.configuration[field.id] ?? field.defaultValue ?? ""
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .missing }
+        }
+        do { try destination.fileSaveOptions.validate(capability: plugin.manifest.effectiveFileSaveCapability) }
+        catch { return .invalidFileSaveRule }
+        return .ready
+    }
+    public func start() async {
+        #if DEBUG
+        // The opt-in live CloudKit verification controls store preparation explicitly and must
+        // not resume the user's upload queue or query StoreKit as a test-host side effect.
+        if ProcessInfo.processInfo.environment["UPIC_LIVE_ICLOUD_TEST"] == "1" { return }
+        #endif
+        guard monitoringTask == nil else { return }
+        entitlements.startObservingTransactions()
+        if usesICloud {
+            accountObservation = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.accountDidChange() }
+            }
+        }
+        // The main App's queue, clipboard and sync keep working when its last
+        // window closes. Share extensions stop this task on view dismissal.
+        monitoringTask = Task { [weak self] in await self?.monitorChanges() }
+    }
+    public func stopMonitoring() {
+        monitoringTask?.cancel(); monitoringTask = nil
+        entitlements.cancelTransactionObservation()
+        if let accountObservation { NotificationCenter.default.removeObserver(accountObservation) }
+        accountObservation = nil
+    }
+    private func accountDidChange() async {
+        invalidateFileSelection()
+        // Sign-out may make CloudKit unavailable before it can identify a new
+        // account. Stop the current batch on the event itself, not only after
+        // a successful subsequent sync changes the persistent generation.
+        if let generation = try? await store.accountGeneration() {
+            try? await uploader.cancelPendingForAccountChange(expectedGeneration: generation)
+        }
+        await prepareAutomaticSync()
+    }
+    private func monitorChanges() async {
+        await prepareAutomaticSync()
+        await entitlements.refresh()
+        guard !Task.isCancelled else { return }
+        Task { await uploader.runPending() }
+        if uploader.executionScope == .library { Task { await checkAutomaticPluginUpdates() } }
+        var lastPluginCheck = Date.now
+        var lastQueueCheck = Date.distantPast
+        var lastCommerceCheck = Date.now
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(1)) } catch { break }
+            await refresh()
+            if Date.now.timeIntervalSince(lastCommerceCheck) >= 60 * 60 {
+                lastCommerceCheck = .now
+                await entitlements.refresh()
+            }
+            if Date.now.timeIntervalSince(lastQueueCheck) >= 5 {
+                lastQueueCheck = .now; Task { await uploader.runPending() }
+            }
+            if uploader.executionScope == .library, Date.now.timeIntervalSince(lastPluginCheck) >= 24 * 60 * 60 {
+                lastPluginCheck = .now; Task { await checkAutomaticPluginUpdates() }
+            }
+        }
+    }
+    public func refresh() async {
+        do {
+            let generation = try await store.accountGeneration()
+            snapshot = try await store.snapshot(expectedGeneration: generation)
+            let isInitialSelection = snapshotGeneration != generation
+            if snapshotGeneration != nil && snapshotGeneration != generation {
+                invalidateFileSelection()
+            }
+            snapshotGeneration = generation
+            // Resolve initial/account selections and deleted targets here, so
+            // every entry point uses the same visible selection. A nil selection
+            // in an already loaded account is the user's explicit choice.
+            if isInitialSelection || (selectedDestinationID != nil && selectedDestination == nil) {
+                selectedDestinationID = destinations.first(where: { $0.id == snapshot.preferences.defaultDestinationID })?.id
+                    ?? destinations.first?.id
+            }
+            updateContinuedUpload?(snapshot.jobs)
+            try await refreshPluginInventory()
+            #if os(macOS)
+            let copyScopeIDs = uploader.executionScope == .library ? Set<UUID>() : await uploader.ownedResultJobIDs(in: generation)
+            let batches = Dictionary(grouping: snapshot.jobs, by: \.batchID)
+            if clipboardGeneration != generation {
+                // Opening the app or switching accounts must not replace the clipboard
+                // with links from uploads that were already complete before this session.
+                clipboardGeneration = generation
+                copiedBatches = Set(batches.filter { $0.value.allSatisfy(\.state.isTerminal) }.keys)
+            } else {
+                for (batch, jobs) in batches where !copiedBatches.contains(batch) && jobs.allSatisfy(\.state.isTerminal) {
+                    if snapshot.preferences.copyAfterUpload {
+                        let successful = UploadCopyPolicy.successfulJobs(in: jobs, executionScope: uploader.executionScope,
+                                                                         admittedJobIDs: copyScopeIDs)
+                        if !successful.isEmpty {
+                            if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, filename: job.filename) } }.joined(separator: "\n")) {
+                                uploadNotice = L10n.tr("已复制 \(successful.count) 个链接")
+                            }
+                        }
+                    }
+                    // Enabling auto-copy later should affect future completions only.
+                    copiedBatches.insert(batch)
+                }
+            }
+            #endif
+        } catch { self.error = error.localizedDescription }
+        await refreshSyncStatus()
+    }
+    private func refreshPluginInventory() async throws {
+        let inventory = try await catalog.inventory()
+        let versions = Dictionary(grouping: inventory.packages, by: \.manifest.id)
+        var current: [PluginPackage] = [], pending: [PluginPackage] = [], disabled: [PluginPackage] = []
+        var untrusted: Set<String> = [], issues = inventory.issues
+        let ids = Set(inventory.packages.map(\.manifest.id) + inventory.issues.compactMap(\.pluginID))
+        for id in ids.sorted() {
+            var selectedVersion: String?
+            do {
+                selectedVersion = try await catalog.selectedVersion(for: id)
+                if try await !catalog.isEnabled(for: id) {
+                    let selected: PluginPackage?
+                    if let selectedVersion {
+                        selected = try await catalog.package(id: id, version: selectedVersion)
+                    } else { selected = versions[id]?.first }
+                    if let selected { disabled.append(selected) }
+                    continue
+                }
+                // Inventory never chooses a fallback for a broken selection.
+                // The resolver and trust check still validate the exact bytes.
+                let selected = try await catalog.package(id: id)
+                let trusted = try await catalog.isTrusted(selected)
+                current.append(selected)
+                if !trusted { untrusted.insert(id) }
+                selectedVersion = selected.manifest.version
+            } catch {
+                let issue = PluginCatalogIssue(pluginID: id, version: selectedVersion, origin: .selection, error: error)
+                if !issues.contains(where: { $0.pluginID == id && $0.reason == issue.reason }) { issues.append(issue) }
+            }
+            for candidate in versions[id] ?? [] where candidate.manifest.version != selectedVersion {
+                do { if try await !catalog.isTrusted(candidate) { pending.append(candidate) } }
+                catch {
+                    issues.append(PluginCatalogIssue(pluginID: id, version: candidate.manifest.version, error: error))
+                }
+            }
+        }
+        plugins = current; pendingPlugins = pending; disabledPlugins = disabled
+        installedPluginVersions = versions; untrustedPluginIDs = untrusted
+        pluginIssues = issues
+    }
+    /// Checks account identity and prepares the system-managed store. This does
+    /// not schedule record uploads or wait for another device to receive data.
+    public func prepareAutomaticSync() async {
+        preparationRequested = true
+        if let preparationTask { await preparationTask.value; return }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { preparationTask = nil }
+            while preparationRequested {
+                preparationRequested = false
+                let oldGeneration = try? await store.accountGeneration()
+                do { try await store.prepareAutomaticSync(); didPrepareStore = true }
+                catch { self.error = error.localizedDescription }
+                if oldGeneration != (try? await store.accountGeneration()) { await uploader.stopForAccountChange() }
+                await refresh()
+            }
+        }
+        preparationTask = task
+        await task.value
+    }
+    private func refreshSyncStatus() async {
+        let status = await store.syncStatus()
+        syncPhase = status.phase
+        syncMessage = status.message
+        lastExport = status.lastExport
+        lastImport = status.lastImport
+    }
+    /// Capture synchronously at button press, then authorize before presenting an
+    /// external picker. A request remains reserved until its completion consumes it.
+    @discardableResult public func requestFileSelection() -> Task<Void, Never>? {
+        guard fileSelectionRevision == nil, !showFilePicker else { return nil }
+        guard let selection = captureUploadSelection() else {
+            error = L10n.tr("请先添加并选择一个上传目标。")
+            return nil
+        }
+        let revision = UUID()
+        fileSelectionRevision = revision
+        isPreparingFileSelection = true
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if fileSelectionRevision == revision {
+                    fileSelectionTask = nil
+                    isPreparingFileSelection = false
+                    if fileSelection == nil { fileSelectionRevision = nil }
+                }
+            }
+            guard await authorizeFilePreparation(selection), !Task.isCancelled,
+                  fileSelectionRevision == revision, selection.generation == snapshotGeneration else { return }
+            fileSelection = selection
+            showFilePicker = true
+        }
+        fileSelectionTask = task
+        return task
+    }
+
+    /// Consume synchronously in the picker's completion, before starting a Task.
+    /// A dismissed picker cannot borrow a later picker or account's selection.
+    public func finishFileSelection() -> UploadSelection? {
+        defer { invalidateFileSelection() }
+        guard let fileSelection, fileSelection.generation == snapshotGeneration else { return nil }
+        return fileSelection
+    }
+
+    /// Native picker callbacks belong to the request that presented them. An
+    /// account change or a dismissed panel can leave a late AppKit callback.
+    var presentedFileSelectionID: UUID? { showFilePicker ? fileSelectionRevision : nil }
+
+    func finishFileSelection(requestID: UUID) -> UploadSelection? {
+        guard fileSelectionRevision == requestID, fileSelection != nil else { return nil }
+        return finishFileSelection()
+    }
+
+    /// Cancel only the pending preflight. An already-presented picker retains
+    /// its captured selection until the normal completion callback consumes it.
+    public func cancelFileSelectionRequest() {
+        guard isPreparingFileSelection else { return }
+        invalidateFileSelection()
+    }
+
+    private func invalidateFileSelection() {
+        fileSelectionRevision = nil
+        fileSelectionTask?.cancel(); fileSelectionTask = nil
+        isPreparingFileSelection = false
+        fileSelection = nil
+        showFilePicker = false
+    }
+
+    public func captureUploadSelection() -> UploadSelection? {
+        guard let generation = snapshotGeneration,
+              let destination = selectedDestination else { return nil }
+        return UploadSelection(destination: destination, generation: generation)
+    }
+
+    /// Capture the system event before scheduling asynchronous admission. A
+    /// prepared library with no visible selection must never borrow its default.
+    /// Only genuine cold launch resolves a selection during library preparation.
+    @discardableResult public func requestExternalUpload(_ files: [URL]) -> Task<[UUID], Never>? {
+        let files = files.filter(\.isFileURL)
+        guard !files.isEmpty else { return nil }
+        let selection = captureUploadSelection()
+        guard selection != nil || snapshotGeneration == nil else {
+            error = L10n.tr("请先添加并选择一个上传目标。")
+            return nil
+        }
+        return Task {
+            await upload(files, to: selection?.destination, expectedGeneration: selection?.generation)
+        }
+    }
+
+    /// Check before downloading originals from an external picker. This never
+    /// admits a job; enqueue still validates the account, target and plugin again.
+    public func authorizeFilePreparation(_ selection: UploadSelection) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        await refresh()
+        guard !Task.isCancelled, selection.generation == snapshotGeneration else { return false }
+        guard destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) else {
+            error = L10n.tr("上传目标已更改，请重新选择。")
+            return false
+        }
+        let state = configurationState(for: selection.destination)
+        guard state == .ready else {
+            error = state.uploadIssue
+            return false
+        }
+        var accessAllowed = false
+        let task = Task { @MainActor in
+            if let preparationAccessCheck { accessAllowed = await preparationAccessCheck() }
+            else { await entitlements.refresh(); accessAllowed = entitlements.canUpload }
+        }
+        do { try await waitForSharedTask(task) }
+        catch { return false }
+        guard !Task.isCancelled, selection.generation == snapshotGeneration else { return false }
+        // StoreKit may take long enough for another window/device/process to
+        // edit the destination or switch accounts. Recheck persisted state even
+        // if the periodic UI refresh has not observed that change yet.
+        await refresh()
+        guard !Task.isCancelled, selection.generation == snapshotGeneration else { return false }
+        guard destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) else {
+            error = L10n.tr("上传目标已更改，请重新选择。")
+            return false
+        }
+        let latestState = configurationState(for: selection.destination)
+        guard latestState == .ready else {
+            error = latestState.uploadIssue
+            return false
+        }
+        guard accessAllowed else { showPro = true; return false }
+        return true
+    }
+
+    @discardableResult public func upload(_ files: [URL], to capturedDestination: Destination? = nil,
+                                         expectedGeneration: UUID? = nil) async -> [UUID] {
+        guard !files.isEmpty, !Task.isCancelled else { return [] }
+        // Capture before the first suspension. A target changed while opening
+        // Files, reading the clipboard or refreshing StoreKit must not silently
+        // receive an upload intended for another destination.
+        let initialSelection = captureUploadSelection()
+        // Only a cold launch may wait for refresh to establish a selection.
+        // Do not redirect a prepared, explicitly unselected library to its default.
+        guard capturedDestination != nil || initialSelection != nil || snapshotGeneration == nil else {
+            error = L10n.tr("请先添加并选择一个上传目标。"); return []
+        }
+        let requestedDestination = capturedDestination ?? initialSelection?.destination
+        let requestedGeneration = expectedGeneration ?? initialSelection?.generation
+        if let preparationTask {
+            do { try await waitForSharedTask(preparationTask) }
+            catch { return [] }
+        }
+        else if !didPrepareStore {
+            let preparation = Task { await prepareAutomaticSync() }
+            do { try await waitForSharedTask(preparation) }
+            catch { return [] }
+        }
+        guard !Task.isCancelled else { return [] }
+        await refresh()
+        guard !Task.isCancelled else { return [] }
+        guard let generation = snapshotGeneration,
+              requestedGeneration == nil || requestedGeneration == generation else {
+            error = LibraryError.accountChanged.localizedDescription; return []
+        }
+        // A photo import may take time to fetch iCloud originals. Its target is
+        // captured before opening the picker, never read from a later selection.
+        // enqueue also checks this exact target revision before staging files.
+        guard let destination = requestedDestination ?? selectedDestination else {
+            error = L10n.tr("请先添加并选择一个上传目标。"); return []
+        }
+        guard destinations.contains(where: { $0.id == destination.id && $0.revision == destination.revision }) else {
+            error = L10n.tr("上传目标已更改，请重新选择。"); return []
+        }
+        let configuration = configurationState(for: destination)
+        guard configuration == .ready else {
+            error = configuration.uploadIssue
+            return []
+        }
+        let entitlementTask = Task { await entitlements.refresh() }
+        do { try await waitForSharedTask(entitlementTask) }
+        catch { return [] }
+        guard !Task.isCancelled else { return [] }
+        guard entitlements.canUpload else { showPro = true; return [] }
+        do {
+            let ids = try await uploader.enqueue(files: files, destination: destination, expectedGeneration: generation)
+            prepareContinuedUpload?(ids, generation); await refresh()
+            if Task.isCancelled {
+                if uploader.executionScope == .newJobsOnly {
+                    try? await uploader.cancelOwnedAdmissions(Set(ids), expectedGeneration: generation)
+                } else {
+                    for id in ids { try? await uploader.cancel(id, expectedGeneration: generation) }
+                }
+                return []
+            }
+            return ids
+        }
+        catch is CancellationError { return [] }
+        catch { self.error = error.localizedDescription; return [] }
+    }
+    public func retryUpload(_ id: UUID, acknowledgePossibleDuplicate: Bool, expectedGeneration generation: UUID) async {
+        await entitlements.refresh()
+        guard entitlements.canUpload else { showPro = true; return }
+        do {
+            try await uploader.retry(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate, expectedGeneration: generation)
+            prepareContinuedUpload?([id], generation); await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    public func cancelActiveUploads() async {
+        guard let generation = snapshotGeneration else { return }
+        let ids = jobs.filter { !$0.state.isTerminal }.map(\.id)
+        do {
+            for id in ids { try await uploader.cancel(id, expectedGeneration: generation) }
+            await refresh()
+        } catch { self.error = error.localizedDescription; await refresh() }
+    }
+
+    /// Removes only successful local tasks. Failed or uncertain uploads stay
+    /// available for review, and cloud history / remote files are untouched.
+    public func clearCompletedUploads() async {
+        guard let generation = snapshotGeneration else { return }
+        let ids = jobs.filter { $0.state == .succeeded }.map(\.id)
+        do {
+            for id in ids { try await uploader.discard(id, expectedGeneration: generation) }
+            await refresh()
+            if snapshotGeneration == generation && !ids.isEmpty { uploadNotice = L10n.tr("已清除已完成任务") }
+        } catch { self.error = error.localizedDescription; await refresh() }
+    }
+    public func checkAutomaticPluginUpdates() async {
+        await checkAutomaticPluginUpdates { [catalog] id in
+            try await catalog.installVerifiedUpdate(for: id)
+        }
+    }
+
+    /// The same orchestration accepts an already-downloaded, verified Catalog
+    /// operation for deterministic tests; the public path always downloads.
+    func checkAutomaticPluginUpdates(install: @MainActor (String) async throws -> PluginPackage?) async {
+        for plugin in plugins {
+            let id = plugin.manifest.id
+            let check = UUID(), messageRevision = pluginUpdateMessageRevision
+            automaticPluginUpdateChecks[id] = check
+            defer {
+                if automaticPluginUpdateChecks[id] == check { automaticPluginUpdateChecks.removeValue(forKey: id) }
+            }
+            do {
+                guard try await catalog.automaticUpdatesEnabled(for: id),
+                      try await catalog.updateSource(for: id) != nil else { continue }
+                _ = try await install(id)
+                guard automaticPluginUpdateChecks[id] == check, pluginUpdateMessageRevision == messageRevision else { continue }
+                // A successful check (including no newer version) recovers only
+                // our own prior error, never a manual selection/review notice.
+                if let previousError = automaticPluginUpdateErrors[id], pluginUpdateMessages[id] == previousError {
+                    pluginUpdateMessages.removeValue(forKey: id)
+                }
+            } catch {
+                guard automaticPluginUpdateChecks[id] == check, pluginUpdateMessageRevision == messageRevision else { continue }
+                // A failed or expanded-permission update leaves the trusted version usable.
+                let message = error.localizedDescription
+                pluginUpdateMessages[id] = message
+                automaticPluginUpdateErrors[id] = message
+            }
+        }
+        await refresh()
+    }
+
+    @discardableResult public func selectPluginVersion(id: String, version: String) async -> Bool {
+        do {
+            _ = try await catalog.setSelectedVersion(for: id, version: version)
+            pluginUpdateMessages[id] = L10n.tr("新上传已固定为版本 \(version)，自动更新已关闭。已有任务继续使用各自固定的版本。")
+            await refresh()
+            return true
+        } catch {
+            pluginUpdateMessages[id] = error.localizedDescription
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult public func setPluginEnabled(id: String, enabled: Bool) async -> Bool {
+        do {
+            try await catalog.setEnabled(enabled, for: id)
+            pluginUpdateMessages[id] = enabled ? L10n.tr("已启用，可用于新上传。") : L10n.tr("已停用新上传；已排队任务、目标配置和安装包仍然保留。")
+            await refresh()
+            return true
+        } catch {
+            pluginUpdateMessages[id] = error.localizedDescription
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+    @discardableResult
+    public func saveDestination(_ destination: Destination, intent: DestinationSaveIntent,
+                                expectedGeneration: UUID) async throws -> Destination {
+        var value = destination
+        value.pluginSourceURL = try await catalog.sourceURL(for: destination.pluginID)?.absoluteString
+        let package = try await catalog.package(id: destination.pluginID)
+        try value.fileSaveOptions.validate(capability: package.manifest.effectiveFileSaveCapability)
+        value.configuredPluginVersion = package.manifest.version
+        let saved = try await store.saveDestination(value, intent: intent, expectedGeneration: expectedGeneration)
+        try await store.updatePreferences(changes: [.defaultDestinationIfUnset(saved.id)], expectedGeneration: expectedGeneration)
+        selectedDestinationID = saved.id; await refresh()
+        return saved
+    }
+    public func deleteDestination(_ id: UUID, expectedGeneration: UUID) async {
+        do {
+            try await store.deleteDestination(id: id, expectedGeneration: expectedGeneration)
+            await refresh()
+        }
+        catch { self.error = error.localizedDescription }
+    }
+    public func deleteRecord(_ id: UUID, expectedGeneration: UUID) async {
+        do {
+            try await store.deleteRecord(id: id, expectedGeneration: expectedGeneration)
+            await refresh()
+        }
+        catch { self.error = error.localizedDescription }
+    }
+    public func updatePreferences(changes: [PreferenceChange], expectedGeneration: UUID) async {
+        guard !changes.isEmpty else { return }
+        let previous = preferenceUpdateTask
+        let revision = UUID()
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            defer {
+                if preferenceUpdateRevision == revision {
+                    preferenceUpdateTask = nil; preferenceUpdateRevision = nil
+                }
+            }
+            do {
+                try await store.updatePreferences(changes: changes, expectedGeneration: expectedGeneration)
+                await refresh()
+            } catch { self.error = error.localizedDescription }
+        }
+        preferenceUpdateRevision = revision; preferenceUpdateTask = task
+        await task.value
+    }
+    public func output(url: String, filename: String) -> String {
+        snapshot.preferences.outputFormat.render(url: url, filename: filename, template: snapshot.preferences.outputTemplate)
+    }
+    @discardableResult public func copy(_ text: String) -> Bool {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            error = L10n.tr("没有可复制的链接，请检查自定义模板。")
+            return false
+        }
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        guard NSPasteboard.general.setString(text, forType: .string) else {
+            error = L10n.tr("未能复制链接，请重试。")
+            return false
+        }
+        #else
+        UIPasteboard.general.string = text
+        #endif
+        return true
+    }
+    public func exportHistory() async throws -> Data {
+        guard let snapshotGeneration else { throw LibraryError.accountChanged }
+        let current = try await store.snapshot(expectedGeneration: snapshotGeneration)
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(current.records)
+    }
+    public func paste(selection: UploadSelection? = nil) async {
+        let selection = selection ?? captureUploadSelection()
+        #if os(macOS)
+        if let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            await upload(urls, to: selection?.destination, expectedGeneration: selection?.generation); return
+        }
+        #endif
+        do {
+            #if os(macOS)
+            let payload = try await ClipboardImagePayload.readMac()
+            #else
+            let payload = try await ClipboardImagePayload.readIOS()
+            #endif
+            guard let payload else {
+                error = L10n.tr("剪贴板中没有可上传的文件或图片。"); return
+            }
+            let url = try await TemporaryUploadFiles.write(payload.data,
+                filename: L10n.tr("剪贴板-\(UUID().uuidString).\(payload.fileExtension)"))
+            defer { TemporaryUploadFiles.cleanUp([url]) }
+            guard !Task.isCancelled else { return }
+            await upload([url], to: selection?.destination, expectedGeneration: selection?.generation)
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
