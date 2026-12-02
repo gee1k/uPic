@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "UPicUI", dependencies: [
             "UPicLocalization", "UPicDomain", "UPicPlugins", "UPicData", "UPicEngine",
             .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts", condition: .when(platforms: [.macOS]))
-        ]),
+        ], resources: [.process("Resources")]),
         .testTarget(name: "UPicLocalizationTests", dependencies: ["UPicLocalization"]),
         .testTarget(name: "UPicDomainTests", dependencies: ["UPicLocalization", "UPicDomain"]),
         .testTarget(name: "UPicPluginsTests", dependencies: ["UPicLocalization", "UPicPlugins"]),

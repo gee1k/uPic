@@ -49,8 +49,9 @@ struct OutputTemplateEditor: View {
                 .background(UPicTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                 #else
-                .background(.background, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary, lineWidth: 1))
+                .padding(4)
+                .background(MacTheme.wellSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.11), lineWidth: 1))
                 #endif
                 .disabled(saving)
             Text(L10n.tr("{url} 插入链接，{filename} 插入文件名。"))
@@ -75,6 +76,14 @@ struct OutputTemplateEditor: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(UPicTheme.elevatedSurface)
                         )
+                        #else
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.045))
+                        )
                         #endif
                         .accessibilityLabel(renderedPreview)
                         .accessibilityValue(renderedPreview)
@@ -98,14 +107,14 @@ struct OutputTemplateEditor: View {
                     #if os(iOS)
                     IOSMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
                     #else
-                    Text(L10n.tr("尚未保存")).font(.caption).foregroundStyle(.secondary)
+                    MacMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
                     #endif
                 }
                 else if savedMessage {
                     #if os(iOS)
                     IOSMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
                     #else
-                    Text(L10n.tr("已保存")).font(.caption).foregroundStyle(.secondary)
+                    MacMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
                     #endif
                 }
                 Spacer()
@@ -141,6 +150,10 @@ struct OutputTemplateEditor: View {
                     Text(L10n.tr("保存模板"))
                     #endif
                 }
+                #if os(macOS)
+                .buttonStyle(.borderedProminent)
+                .tint(UPicTheme.brandAzure)
+                #endif
                 .disabled(!draft.canSave || saving || generation == nil)
                 .accessibilityIdentifier("settings.outputTemplate.save")
             }

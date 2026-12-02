@@ -371,10 +371,12 @@ extension PluginsView {
     #if os(macOS)
     private func desktopPluginDetails(_ plugin: PluginPackage) -> some View {
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: L10n.tr("插件详情"), symbol: "puzzlepiece.extension")
+            DesktopPanelHeader(title: L10n.tr("插件详情"), symbol: "puzzlepiece.extension.fill", tint: .indigo)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    DesktopPluginIdentity(plugin: plugin, description: serviceDescription(plugin), isDisabled: isDisabled(plugin))
+                VStack(alignment: .leading, spacing: 14) {
+                    DesktopPanelGroup {
+                        DesktopPluginIdentity(plugin: plugin, description: serviceDescription(plugin), isDisabled: isDisabled(plugin))
+                    }
                     DesktopPanelGroup {
                         LabeledContent(L10n.tr("发布者"), value: plugin.manifest.publisher)
                         Divider()
@@ -392,32 +394,42 @@ extension PluginsView {
                         Divider()
                         LabeledContent(L10n.tr("访问权限")) {
                             Button(trusted.contains(versionKey(plugin)) ? L10n.tr("查看权限…") : L10n.tr("审核权限并信任…")) { review(plugin) }
+                                .controlSize(.small)
                                 .accessibilityIdentifier("plugin.permissions.open")
                         }
                         authorizationRecovery
                     }
                     if plugin.manifest.updateURL != nil {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(L10n.tr("更新")).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                            Text(L10n.tr("更新")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
                             DesktopPanelGroup {
                                 HStack {
+                                    Text(L10n.tr("自动更新"))
+                                    Spacer()
                                     Toggle(L10n.tr("自动更新"), isOn: Binding(
                                         get: { automaticUpdates[plugin.manifest.id] ?? false },
                                         set: { setAutomaticUpdates($0, for: plugin) }
-                                    )).toggleStyle(.checkbox)
+                                    ))
+                                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
                                         .disabled(updatesUnavailable(plugin) || (!hasTrustedUpdateSource(plugin) && automaticUpdates[plugin.manifest.id] != true))
                                         .accessibilityIdentifier("plugin.update.automatic")
-                                    Spacer()
+                                }
+                                Divider()
+                                HStack {
+                                    if let message = updateAvailabilityMessage(plugin) {
+                                        Text(message)
+                                            .font(.caption).foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .accessibilityIdentifier("plugin.update.availability")
+                                    } else {
+                                        Text(L10n.tr("已信任签名更新来源")).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 10)
                                     if busy.contains(plugin.manifest.id) { ProgressView().controlSize(.small) }
                                     Button(L10n.tr("检查更新")) { checkForUpdate(plugin) }
+                                        .controlSize(.small)
                                         .disabled(updatesUnavailable(plugin) || !trusted.contains(versionKey(plugin)))
                                         .accessibilityIdentifier("plugin.update.check")
-                                }
-                                if let message = updateAvailabilityMessage(plugin) {
-                                    Text(message)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .accessibilityIdentifier("plugin.update.availability")
                                 }
                                 if let message = model.pluginUpdateMessages[plugin.manifest.id] {
                                     Text(message).font(.callout).foregroundStyle(.secondary)
@@ -429,6 +441,7 @@ extension PluginsView {
                 }.padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .background(MacCanvasBackground())
             .accessibilityIdentifier("plugin.details.content")
             DesktopPanelFooter {
                 if model.disabledPlugins.contains(where: { $0.manifest.id == plugin.manifest.id }) {
@@ -441,12 +454,14 @@ extension PluginsView {
                 }
                 Spacer()
                 Button(L10n.tr("完成")) { selectedPlugin = nil }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("plugin.details.done")
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: 480, height: plugin.manifest.updateURL == nil ? 420 : 500)
+        .frame(width: 500, height: plugin.manifest.updateURL == nil ? 450 : 540)
         .font(.callout)
         .labeledContentStyle(DesktopPluginDetailRowStyle())
         .confirmationDialog(L10n.tr("停用这个插件？"), isPresented: deactivationBinding(inDetails: true)) {
@@ -475,11 +490,13 @@ extension PluginsView {
 
     private var desktopURLInstall: some View {
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: repairTarget.map { L10n.tr("恢复版本 \($0.version)") } ?? L10n.tr("从网址安装"), symbol: "puzzlepiece.extension")
+            DesktopPanelHeader(title: repairTarget.map { L10n.tr("恢复版本 \($0.version)") } ?? L10n.tr("从网址安装"), symbol: "link.badge.plus")
             VStack(alignment: .leading, spacing: 12) {
                 DesktopPanelGroup {
-                    Text(L10n.tr("插件包地址")).font(.callout)
-                    TextField("https://…", text: $remoteURL).textFieldStyle(.roundedBorder)
+                    Text(L10n.tr("插件包地址")).font(.callout.weight(.medium))
+                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.zip"))
+                        .font(.callout.monospaced())
+                        .textFieldStyle(.roundedBorder)
                         .accessibilityLabel(L10n.tr("HTTPS 插件包地址")).accessibilityIdentifier("plugin.install.url")
                         .disabled(installing)
                     Text(urlValidationMessage ?? repairTarget?.instruction ?? L10n.tr("从发布者提供的 HTTPS 地址安装，随后核对来源和访问权限。"))
@@ -487,7 +504,13 @@ extension PluginsView {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("plugin.install.url.validation")
                 }
-                if installing { ProgressView(L10n.tr("正在安装…")).controlSize(.small) }
+                if installing {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(L10n.tr("正在安装…")).font(.callout).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                }
             }.padding(20)
             Spacer(minLength: 0)
             DesktopPanelFooter {
@@ -495,23 +518,31 @@ extension PluginsView {
                 Button(L10n.tr("取消")) { cancelInstallation(); showingURLInstall = false }
                     .keyboardShortcut(.cancelAction).accessibilityIdentifier("plugin.install.cancel")
                 Button(repairTarget == nil ? L10n.tr("安装") : L10n.tr("恢复此版本")) { if let url = packageURL(remoteURL) { install(url, repair: repairTarget) } }
+                    .buttonStyle(.borderedProminent).tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction).disabled(installing || packageURL(remoteURL) == nil)
             }
-        }.background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
-            .frame(width: 480, height: 260).interactiveDismissDisabled(installing)
+        }.background(MacCanvasBackground())
+            .frame(width: 480, height: 292).interactiveDismissDisabled(installing)
     }
 
     private func desktopPermissionReview(_ plugin: PluginPackage) -> some View {
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: L10n.tr("插件权限"), symbol: "puzzlepiece.extension")
+            DesktopPanelHeader(title: L10n.tr("插件权限"), symbol: "checkmark.shield.fill", tint: .indigo)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     DesktopPanelGroup {
                         HStack(alignment: .top, spacing: 12) {
-                            StorageServiceIcon(service: .identify(plugin), size: 30)
+                            MacServiceIconTile(service: .identify(plugin), tileSize: 42, iconSize: 26)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(plugin.localizedManifest().name).font(.headline)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 7) {
+                                    Text(plugin.localizedManifest().name).font(.headline)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if permissionMode(plugin) == .inspection {
+                                        MacMetadataPill(text: L10n.tr("已授权"), symbol: "checkmark.shield.fill", tint: .green, prominent: true)
+                                    } else if permissionMode(plugin) == .versionApproval || permissionMode(plugin) == .updateSourceApproval {
+                                        MacMetadataPill(text: L10n.tr("待确认"), symbol: "exclamationmark.shield.fill", tint: .orange, prominent: true)
+                                    }
+                                }
                                 Text(L10n.tr("\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装")) · \(plugin.manifest.version) · 发布者：\(plugin.manifest.publisher)"))
                                     .font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -537,13 +568,13 @@ extension PluginsView {
                 Spacer()
                 permissionConfirmation(plugin)
             }
-        }.background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035))).frame(width: 520, height: 430)
+        }.background(MacCanvasBackground()).frame(width: 540, height: 470)
             .interactiveDismissDisabled(busy.contains(plugin.manifest.id))
     }
 
     private var desktopBatchPermissionReview: some View {
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: L10n.tr("批量审核插件"), symbol: "puzzlepiece.extension")
+            DesktopPanelHeader(title: L10n.tr("批量审核插件"), symbol: "checkmark.shield.fill", tint: .orange)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(L10n.tr("请逐个核对权限与签名更新来源。同一插件一次选择一个版本，未勾选的版本保持待确认。"))
@@ -572,16 +603,22 @@ extension PluginsView {
                     }
                     Text(L10n.tr("发布者名称由插件提供。已授权插件可读取其上传目标的凭据，并向声明的地址发送上传内容。"))
                         .font(.caption).foregroundStyle(.secondary)
-                    if approvingBatch { ProgressView(L10n.tr("正在保存本机授权…")) }
+                    if approvingBatch {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(L10n.tr("正在保存本机授权…")).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                 }.padding(20)
             }
             DesktopPanelFooter {
                 Button(L10n.tr("关闭")) { batchReview = [] }.keyboardShortcut(.cancelAction).disabled(approvingBatch)
                 Spacer()
                 Button(L10n.tr("信任已核对的 \(reviewedVersions.count) 项")) { trustReviewedPlugins() }
+                    .buttonStyle(.borderedProminent).tint(UPicTheme.brandAzure)
                     .disabled(reviewedVersions.isEmpty || approvingBatch)
             }
-        }.background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035))).frame(width: 540, height: 430)
+        }.background(MacCanvasBackground()).frame(width: 560, height: 480)
             .interactiveDismissDisabled(approvingBatch)
     }
     #endif
@@ -635,36 +672,77 @@ private struct PluginPermissionDetails: View {
             iosUpdateSourceSection
             #else
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.tr("允许的网络地址")).font(.headline)
-                ForEach(plugin.manifest.allowedHosts, id: \.self) { Text($0).textSelection(.enabled) }
-                ForEach(plugin.manifest.endpointFields, id: \.self) { id in
-                    Text(L10n.tr("配置中的 \(plugin.localizedManifest().fields.first { $0.id == id }?.label ?? id)"))
+                HStack(spacing: 8) {
+                    MacSettingsBadge(symbol: "network", color: UPicTheme.brandAzure, size: 22)
+                    Text(L10n.tr("允许的网络地址")).font(.subheadline.weight(.semibold))
                 }
                 if plugin.manifest.allowedHosts.isEmpty && plugin.manifest.endpointFields.isEmpty {
-                    Text(L10n.tr("未声明上传地址")).foregroundStyle(.secondary)
+                    Text(L10n.tr("未声明上传地址")).font(.callout).foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(plugin.manifest.allowedHosts, id: \.self) {
+                            Text($0).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                        ForEach(plugin.manifest.endpointFields, id: \.self) { id in
+                            HStack(spacing: 6) {
+                                Image(systemName: "slider.horizontal.3").font(.caption2).foregroundStyle(.secondary)
+                                Text(L10n.tr("配置中的 \(plugin.localizedManifest().fields.first { $0.id == id }?.label ?? id)"))
+                                    .font(.callout)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
                 }
-            }.padding(.vertical, 4)
+            }.padding(.vertical, 2)
+            Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.tr("可读取的目标凭据")).font(.headline)
+                HStack(spacing: 8) {
+                    MacSettingsBadge(symbol: "key.fill", color: .orange, size: 22)
+                    Text(L10n.tr("可读取的目标凭据")).font(.subheadline.weight(.semibold))
+                }
                 let fields = plugin.localizedManifest().fields.filter { $0.type == .secret }
-                if fields.isEmpty { Text(L10n.tr("未声明凭据字段")).foregroundStyle(.secondary) }
-                else { ForEach(fields) { field in Text(field.label) } }
-            }.padding(.vertical, 4)
+                if fields.isEmpty { Text(L10n.tr("未声明凭据字段")).font(.callout).foregroundStyle(.secondary) }
+                else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(fields) { field in
+                            HStack(spacing: 7) {
+                                Circle().fill(Color.orange.opacity(0.75)).frame(width: 5, height: 5)
+                                Text(field.label).font(.callout)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
+                }
+            }.padding(.vertical, 2)
+            Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.tr("更新来源")).font(.headline)
+                HStack(spacing: 8) {
+                    MacSettingsBadge(symbol: "checkmark.shield.fill", color: .green, size: 22)
+                    Text(L10n.tr("更新来源")).font(.subheadline.weight(.semibold))
+                }
                 if let source = plugin.manifest.updateURL {
-                    Text(source).font(.callout.monospaced()).textSelection(.enabled)
+                    Text(source).font(.caption.monospaced()).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(9)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
                     if let key = plugin.manifest.updatePublicKey {
-                        Text(L10n.tr("签名公钥")).font(.subheadline)
+                        Text(L10n.tr("签名公钥")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         Text(key).font(.caption.monospaced()).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(9)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
                         Text(updateSourceTrusted ? L10n.tr("已在本机授权此签名更新来源。新增权限仍需再次确认。") : L10n.tr("此签名更新来源尚未授权。确认后在本机授权，新增权限仍需再次确认。"))
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(L10n.tr("未提供签名公钥；更新需手动安装并重新审核。"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                } else { Text(L10n.tr("未提供更新来源")).foregroundStyle(.secondary) }
-            }.padding(.vertical, 4)
+                } else { Text(L10n.tr("未提供更新来源")).font(.callout).foregroundStyle(.secondary) }
+            }.padding(.vertical, 2)
             #endif
         }
     }
@@ -803,19 +881,30 @@ struct DesktopPluginIdentity: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                StorageServiceIcon(service: .identify(plugin), size: 36)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(plugin.localizedManifest().name).font(.headline)
+            HStack(alignment: .center, spacing: 14) {
+                MacServiceIconTile(service: .identify(plugin), tileSize: 48, iconSize: 30)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(plugin.localizedManifest().name)
+                        .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"))
-                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        MacMetadataPill(
+                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                            prominent: true
+                        )
+                        MacMetadataPill(
+                            text: isDisabled ? L10n.tr("已停用") : L10n.tr("已启用"),
+                            symbol: isDisabled ? "pause.circle.fill" : "checkmark.circle.fill",
+                            tint: isDisabled ? .secondary : .green,
+                            prominent: !isDisabled
+                        )
+                        Text("v\(plugin.manifest.version)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 8)
-                Label(isDisabled ? L10n.tr("已停用") : L10n.tr("已启用"),
-                      systemImage: isDisabled ? "pause.circle" : "checkmark.circle")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize()
             }
             if !description.isEmpty {
                 Text(description).font(.callout).foregroundStyle(.secondary)

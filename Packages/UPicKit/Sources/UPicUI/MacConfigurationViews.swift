@@ -46,40 +46,91 @@ struct MacDestinationsView: View {
                         .frame(height: 28).padding(.horizontal, 10).frame(height: 52).disabled(saving)
                     Divider()
                 }
-                List(selection: Binding(get: { selectedID }, set: { id in
-                    // Filtering can hide the selected row. Keep its editor and
-                    // unsaved draft until the user explicitly selects a target.
-                    if let id { request(.select(id)) }
-                })) {
-                    ForEach(filteredDestinations) { destination in
-                        let service = StorageService.identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID })
-                        HStack(spacing: 10) {
-                            StorageServiceIcon(service: service, size: 24)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(destination.name).lineLimit(1).help(destination.name)
-                                Text(summary(for: destination, service: service))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    .help(summary(for: destination, service: service))
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(filteredDestinations) { destination in
+                            let service = StorageService.identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID })
+                            let state = model.configurationState(for: destination)
+                            let isDefault = destination.id == model.snapshot.preferences.defaultDestinationID
+                            let isSelected = selectedID == destination.id
+                            HStack(spacing: 10) {
+                                MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(destination.name)
+                                        .font(.callout.weight(isSelected ? .semibold : .medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .help(destination.name)
+                                    Text(summary(for: destination, service: service))
+                                        .font(.caption)
+                                        .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
+                                        .lineLimit(1)
+                                        .help(summary(for: destination, service: service))
+                                }
+                                Spacer(minLength: 0)
+                                if isDefault {
+                                    Image(systemName: "star.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.orange)
+                                        .padding(4)
+                                        .background(Color.orange.opacity(0.14), in: Circle())
+                                        .accessibilityLabel(L10n.tr("默认上传目标"))
+                                }
                             }
-                            Spacer(minLength: 0)
-                            if destination.id == model.snapshot.preferences.defaultDestinationID {
-                                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.secondary)
-                                    .accessibilityLabel(L10n.tr("默认上传目标"))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(isSelected ? UPicTheme.brandAzure.opacity(0.14) : Color.clear)
+                            )
+                            .overlay {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(UPicTheme.brandAzure.opacity(0.32), lineWidth: 1)
+                                }
                             }
-                        }.frame(minHeight: 40).padding(.vertical, 3).tag(destination.id)
-                    }
-                }.listStyle(.inset)
-                    .scrollContentBackground(.hidden)
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .disabled(saving)
-                    .overlay {
-                        if !search.isEmpty && filteredDestinations.isEmpty {
-                            VStack(spacing: 10) {
-                                Text(L10n.tr("没有匹配的目标")).font(.callout).foregroundStyle(.secondary)
-                                Button(L10n.tr("清除搜索")) { search = "" }.buttonStyle(.borderless)
-                            }.padding(12)
+                            .macHoverHighlight(radius: 10)
+                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .onTapGesture {
+                                request(.select(destination.id))
+                            }
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .contextMenu {
+                                Button(L10n.tr("设为默认"), systemImage: "star.fill") {
+                                    guard !saving, let generation = model.snapshotGeneration else { return }
+                                    Task { await model.updatePreferences(changes: [.defaultDestinationID(destination.id)], expectedGeneration: generation) }
+                                }.disabled(isDefault)
+                                Button(L10n.tr("删除上传目标"), systemImage: "trash", role: .destructive) {
+                                    guard !saving, let generation = model.snapshotGeneration else { return }
+                                    deleting = DestinationDeletionIntent(destination: destination, generation: generation)
+                                }
+                            }
                         }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                }
+                .background(Color(nsColor: .controlBackgroundColor))
+                .disabled(saving)
+                .overlay {
+                    if !search.isEmpty && filteredDestinations.isEmpty {
+                        VStack(spacing: 10) {
+                            Text(L10n.tr("没有匹配的目标")).font(.callout).foregroundStyle(.secondary)
+                            Button(L10n.tr("清除搜索")) { search = "" }.buttonStyle(.borderless)
+                        }.padding(12)
+                    } else if model.destinations.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "externaldrive")
+                                .font(.title3)
+                                .foregroundStyle(.tertiary)
+                            Text(L10n.tr("尚未添加上传目标"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                    }
+                }
                 if !search.isEmpty, let selectedSnapshot, !selectedDestinationIsVisible {
                     Divider()
                     VStack(alignment: .leading, spacing: 6) {
@@ -94,28 +145,31 @@ struct MacDestinationsView: View {
                 }
                 Divider()
                 HStack(spacing: 4) {
-                    Button { request(.add) } label: { Image(systemName: "plus").frame(width: 26, height: 26) }
+                    Button { request(.add) } label: { Image(systemName: "plus").frame(width: 26, height: 26).macRowHover(radius: 6) }
                         .help(L10n.tr("添加上传目标")).accessibilityLabel(L10n.tr("添加上传目标"))
                         .accessibilityIdentifier("destination.add")
                     Button {
                         guard let selectedSnapshot, let generation = model.snapshotGeneration else { return }
                         deleting = DestinationDeletionIntent(destination: selectedSnapshot, generation: generation)
-                    } label: { Image(systemName: "minus").frame(width: 26, height: 26) }
+                    } label: { Image(systemName: "minus").frame(width: 26, height: 26).macRowHover(radius: 6) }
                         .help(L10n.tr("删除上传目标")).accessibilityLabel(L10n.tr("删除上传目标"))
                         .accessibilityIdentifier("destination.delete")
                         .disabled(!selectedDestinationIsVisible)
                     Spacer()
                     Button { setDefault() } label: {
-                        Image(systemName: selectedDestinationIsDefault ? "star.fill" : "star").frame(width: 26, height: 26)
+                        Image(systemName: selectedDestinationIsDefault ? "star.fill" : "star")
+                            .foregroundStyle(selectedDestinationIsDefault ? .orange : .secondary)
+                            .frame(width: 26, height: 26)
+                            .macRowHover(radius: 6)
                     }
                         .help(selectedDestinationIsDefault ? L10n.tr("默认上传目标") : L10n.tr("设为默认"))
                         .accessibilityLabel(selectedDestinationIsDefault ? L10n.tr("默认上传目标") : L10n.tr("设为默认"))
                         .accessibilityIdentifier("destination.setDefault")
                         .disabled(!selectedDestinationIsVisible || selectedDestinationIsDefault)
                 }.buttonStyle(.borderless).controlSize(.small)
-                    .padding(.horizontal, 8).frame(height: 48).disabled(saving)
+                    .padding(.horizontal, 10).frame(height: 46).disabled(saving)
                     .background(Color(nsColor: .controlBackgroundColor))
-            }.frame(minWidth: 190, idealWidth: 204, maxWidth: 224)
+            }.frame(minWidth: 210, idealWidth: 232, maxWidth: 264)
             Group {
                 if adding || selectedSnapshot != nil {
                     let revision = editorRevision
@@ -126,13 +180,24 @@ struct MacDestinationsView: View {
                         .id(editorRevision)
                 } else {
                     VStack(spacing: 16) {
-                        Text(model.destinations.isEmpty ? L10n.tr("添加上传目标") : L10n.tr("选择一个上传目标")).foregroundStyle(.secondary)
+                        MacTintedBadge(symbol: "externaldrive.badge.plus", color: UPicTheme.brandAzure, size: 54)
+                        VStack(spacing: 6) {
+                            Text(model.destinations.isEmpty ? L10n.tr("连接存储服务") : L10n.tr("选择一个上传目标"))
+                                .font(.headline)
+                            Text(L10n.tr("连接你自己的云存储，随时切换不同的上传目标。"))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                         if model.destinations.isEmpty {
                             Button(L10n.tr("添加上传目标"), systemImage: "plus") { request(.add) }
+                                .buttonStyle(.borderedProminent)
+                                .tint(UPicTheme.brandAzure)
                         }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(MacCanvasBackground())
                 }
-            }.frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear { selectInitialTarget() }
         .onChange(of: model.destinations) { _, _ in reconcileSelection() }
@@ -266,8 +331,10 @@ struct MacPreferencesView: View {
                         } else if let loadError = state.loadError {
                             settingsGroup {
                                 HStack(spacing: 12) {
-                                    Label(loadError, systemImage: "exclamationmark.circle")
+                                    MacTintedBadge(symbol: "exclamationmark.triangle.fill", color: .orange, size: 30)
+                                    Text(loadError)
                                         .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                         .accessibilityElement(children: .ignore).accessibilityLabel(loadError)
                                         .accessibilityIdentifier("settings.loadError")
                                     Spacer(minLength: 8)
@@ -287,14 +354,12 @@ struct MacPreferencesView: View {
                         }
                     }
                     .disabled(pane != .about && !preferencesReady)
-                }.frame(maxWidth: 540, alignment: .leading)
+                }.frame(maxWidth: 580, alignment: .leading)
                     .padding(.horizontal, 24).padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
         }
-        .background {
-            Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035))
-        }
+        .background(MacCanvasBackground())
         .textFieldStyle(.roundedBorder)
         .onAppear { loginItem.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -319,7 +384,7 @@ struct MacPreferencesView: View {
     private var general: some View {
         Group {
             settingsGroup {
-                settingsRow(L10n.tr("登录时启动")) {
+                settingsRow(L10n.tr("登录时启动"), symbol: "power", color: .green) {
                     if loginItem.changing { ProgressView().controlSize(.small) }
                     Toggle(L10n.tr("登录时启动"), isOn: Binding(get: { loginItem.isEnabled }, set: { enabled in
                         Task { await loginItem.setEnabled(enabled) }
@@ -351,7 +416,7 @@ struct MacPreferencesView: View {
                         .padding(.horizontal, 16).padding(.bottom, 12)
                 }
                 rowDivider
-                settingsRow(L10n.tr("复制格式")) {
+                settingsRow(L10n.tr("复制格式"), symbol: "link", color: UPicTheme.brandAzure) {
                     Picker(L10n.tr("复制格式"), selection: $state.preferences.outputFormat) {
                         ForEach(OutputFormat.allCases, id: \.self) { Text($0.label).tag($0) }
                     }.labelsHidden().frame(width: 180, alignment: .trailing)
@@ -363,18 +428,29 @@ struct MacPreferencesView: View {
                         .padding(16)
                 }
                 rowDivider
-                settingsRow(L10n.tr("上传完成后自动复制链接")) {
+                settingsRow(L10n.tr("上传完成后自动复制链接"), symbol: "doc.on.clipboard", color: .teal) {
                     Toggle(L10n.tr("上传完成后自动复制链接"), isOn: $state.preferences.copyAfterUpload)
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
                 }
             }
-            settingsGroup(L10n.tr("访达"), help: L10n.tr("启用后，选中文件即可从右键菜单上传。在系统设置的“文件提供程序”中管理 uPic。")) {
+            settingsGroup(L10n.tr("访达"), symbol: "macwindow", color: UPicTheme.brandAzure,
+                          help: L10n.tr("启用后，选中文件即可从右键菜单上传。在系统设置的“文件提供程序”中管理 uPic。")) {
                 settingsRow(L10n.tr("右键上传")) { MacFinderExtensionControl() }
             }
-            settingsGroup(L10n.tr("通知"), help: L10n.tr("上传完成或失败时提醒你。通知横幅和声音由系统设置管理。")) {
+            settingsGroup(L10n.tr("通知"), symbol: "bell.badge.fill", color: .red,
+                          help: L10n.tr("上传完成或失败时提醒你。通知横幅和声音由系统设置管理。")) {
                 settingsRow(L10n.tr("上传结果")) { MacUploadNotificationControl() }
+                if let errorMessage = MacUploadNotifications.shared.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                }
             }
-            settingsGroup(L10n.tr("快捷键"), help: L10n.tr("uPic 运行时可在其他 App 中使用。")) {
+            settingsGroup(L10n.tr("快捷键"), symbol: "command", color: .indigo,
+                          help: L10n.tr("uPic 运行时可在其他 App 中使用。")) {
                 settingsRow(L10n.tr("粘贴并上传")) { MacShortcutRecorder(action: .paste) }
                 rowDivider
                 settingsRow(L10n.tr("截图并上传")) { MacShortcutRecorder(action: .screenshot) }
@@ -389,14 +465,26 @@ struct MacPreferencesView: View {
                 }.padding(.horizontal, 16).padding(.vertical, 12)
             }
             settingsGroup {
-                HStack(spacing: 12) {
-                    settingsIcon("checkmark.seal")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("uPic Pro").font(.body.weight(.medium))
+                HStack(spacing: 14) {
+                    MacSettingsBadge(symbol: "checkmark.seal.fill", color: model.entitlements.isPro ? .green : UPicTheme.brandAzure, size: 32)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 7) {
+                            Text("uPic Pro").font(.body.weight(.semibold))
+                            if model.entitlements.isPro {
+                                MacMetadataPill(text: L10n.tr("已解锁"), tint: .green, prominent: true)
+                            }
+                        }
                         Text(model.entitlements.status).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 12)
-                    Button(L10n.tr("详情…")) { model.showPro = true }.accessibilityIdentifier("管理购买与体验")
+                    if model.entitlements.isPro {
+                        Button(L10n.tr("详情…")) { model.showPro = true }.accessibilityIdentifier("管理购买与体验")
+                    } else {
+                        Button(L10n.tr("详情…")) { model.showPro = true }
+                            .buttonStyle(.borderedProminent)
+                            .tint(UPicTheme.brandAzure)
+                            .accessibilityIdentifier("管理购买与体验")
+                    }
                 }.padding(16)
             }
         }
@@ -404,9 +492,9 @@ struct MacPreferencesView: View {
     private var synchronization: some View {
         Group {
             settingsGroup {
-                HStack(alignment: .top, spacing: 12) {
-                    settingsIcon("icloud", accent: true)
-                    VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center, spacing: 14) {
+                    MacSettingsBadge(symbol: "icloud.fill", color: .cyan, size: 34)
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("iCloud").font(.headline)
                         Text(SyncStatusPresentation.summaryTitle(for: model.syncPhase)).font(.callout).foregroundStyle(.secondary)
                             .accessibilityIdentifier("settings.syncStatus")
@@ -414,7 +502,7 @@ struct MacPreferencesView: View {
                     Spacer(minLength: 0)
                 }.padding(16)
                 rowDivider
-                settingsRow(L10n.tr("缩略图空间")) {
+                settingsRow(L10n.tr("缩略图空间"), symbol: "photo.stack.fill", color: .purple) {
                     Picker(L10n.tr("缩略图空间"), selection: $state.preferences.thumbnailBudgetBytes) {
                         Text(L10n.tr("不保存缩略图")).tag(Int64(0))
                         ForEach([50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag(Int64($0 * 1024 * 1024)) }
@@ -425,19 +513,20 @@ struct MacPreferencesView: View {
                     .padding(.horizontal, 16).padding(.bottom, 16)
             }
             settingsGroup {
-                Button { withAnimation { showingSyncDetails.toggle() } } label: {
+                Button { withAnimation(.easeOut(duration: 0.16)) { showingSyncDetails.toggle() } } label: {
                     HStack(spacing: 12) {
+                        MacSettingsBadge(symbol: "info.circle.fill", color: .gray, size: 24)
                         Text(L10n.tr("同步详情")).foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         Image(systemName: showingSyncDetails ? "chevron.down" : "chevron.right")
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    }.frame(minHeight: 44).padding(.horizontal, 16).contentShape(Rectangle())
+                    }.frame(minHeight: 44).padding(.horizontal, 12).macRowHover(radius: 8).padding(.horizontal, 4).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("settings.syncDetails")
                     .accessibilityValue(showingSyncDetails ? L10n.tr("已展开") : L10n.tr("已折叠"))
                 if showingSyncDetails {
                     rowDivider
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if let message = model.syncMessage, !message.isEmpty {
                             Text(message).font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -454,10 +543,10 @@ struct MacPreferencesView: View {
     private var dataManagement: some View {
         Group {
             settingsGroup {
-                HStack(alignment: .center, spacing: 12) {
-                    settingsIcon("square.and.arrow.down")
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(L10n.tr("导入旧版数据")).font(.body.weight(.medium))
+                HStack(alignment: .center, spacing: 14) {
+                    MacSettingsBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 32)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.tr("导入旧版数据")).font(.body.weight(.semibold))
                         Text(L10n.tr("读取本机旧版数据，或从导出的 JSON 文件恢复配置与历史。"))
                             .font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -468,10 +557,10 @@ struct MacPreferencesView: View {
                 }.padding(16)
             }
             settingsGroup {
-                HStack(alignment: .center, spacing: 12) {
-                    settingsIcon("photo.on.rectangle")
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(L10n.tr("本机缩略图缓存")).font(.body.weight(.medium))
+                HStack(alignment: .center, spacing: 14) {
+                    MacSettingsBadge(symbol: "sparkles", color: .teal, size: 32)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.tr("本机缩略图缓存")).font(.body.weight(.semibold))
                         Text(L10n.tr("释放本机空间，保留历史链接和远端文件。"))
                             .font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -485,95 +574,98 @@ struct MacPreferencesView: View {
                 }.padding(16)
                 if let cacheMessage = state.cacheMessage {
                     rowDivider
-                    Label(cacheMessage, systemImage: "checkmark.circle")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Label(cacheMessage, systemImage: "checkmark.circle.fill")
+                        .font(.caption).foregroundStyle(.green)
                         .padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
         }
     }
-    private func settingsGroup<Content: View>(_ title: String? = nil, help: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+    private func settingsGroup<Content: View>(_ title: String? = nil, symbol: String? = nil, color: Color = UPicTheme.brandAzure, help: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
-                HStack(spacing: 8) {
-                    Text(title).font(.body.weight(.semibold))
+                HStack(spacing: 9) {
+                    if let symbol {
+                        MacSettingsBadge(symbol: symbol, color: color, size: 22)
+                    }
+                    Text(title).font(.subheadline.weight(.semibold))
                     Spacer(minLength: 0)
                     if let help { ConfigurationHelp(help, title: title) }
                 }.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
             }
             content()
-        }.frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .macFlagshipCard(radius: MacTheme.cardRadius)
     }
-    private func settingsRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 16) {
+    private func settingsRow<Content: View>(_ title: String, symbol: String? = nil, color: Color = UPicTheme.brandAzure, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 12) {
+            if let symbol {
+                MacSettingsBadge(symbol: symbol, color: color, size: 24)
+            }
             Text(title)
             Spacer(minLength: 8)
             content()
         }.frame(minHeight: 44).padding(.horizontal, 16)
     }
     private var rowDivider: some View { Divider().padding(.horizontal, 16) }
-    private func settingsIcon(_ symbol: String, accent: Bool = false) -> some View {
-        Image(systemName: symbol).font(.system(size: 20, weight: .regular))
-            .foregroundStyle(accent ? Color.accentColor : Color.secondary)
-            .frame(width: 32, height: 32).accessibilityHidden(true)
-    }
     private func syncDate(_ label: String, date: Date) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label).foregroundStyle(.secondary)
             Spacer(minLength: 12)
             Text(date, format: .dateTime.year().month().day().hour().minute().locale(locale))
+                .monospacedDigit()
         }.font(.callout)
     }
     private var about: some View {
         Group {
             settingsGroup {
-                HStack(spacing: 18) {
+                HStack(spacing: 20) {
                     if let icon = NSApplication.shared.applicationIconImage {
-                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 72, height: 72)
+                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 76, height: 76)
                             .accessibilityHidden(true)
+                    } else {
+                        UPicCloudMark(size: 72)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("uPic").font(.system(size: 23, weight: .semibold))
-                        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-                        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-                        if let version {
-                            Text(build.map { L10n.tr("版本 \(version)（Build \($0)）") } ?? L10n.tr("版本 \(version)"))
-                                .font(.callout).foregroundStyle(.secondary)
-                        } else if let build {
-                            Text("Build \(build)").font(.callout).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text("uPic").font(.system(size: 24, weight: .bold))
+                            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+                                MacMetadataPill(
+                                    text: build.map { L10n.tr("版本 \(version)（Build \($0)）") } ?? L10n.tr("版本 \(version)"),
+                                    tint: UPicTheme.brandAzure,
+                                    prominent: true
+                                )
+                            } else if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                                MacMetadataPill(text: "Build \(build)")
+                            }
                         }
                         Text(L10n.tr("上传文件，复制分享链接。")).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                }.padding(24)
+                }.padding(22)
             }
             settingsGroup {
                 Button { showingPrivacy = true } label: {
                     HStack(spacing: 12) {
-                        settingsIcon("hand.raised")
+                        MacSettingsBadge(symbol: "hand.raised.fill", color: .green, size: 28)
                         Text(L10n.tr("隐私与数据")).foregroundStyle(.primary)
                         Spacer(minLength: 12)
-                        Image(systemName: "chevron.right").font(.callout).foregroundStyle(.secondary)
-                    }.padding(16).contentShape(Rectangle())
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("settings.privacy")
-            }
-            settingsGroup {
+                rowDivider
                 Link(destination: URL(string: "https://github.com/gee1k/uPic")!) {
                     HStack(spacing: 12) {
-                        settingsIcon("chevron.left.forwardslash.chevron.right")
-                        VStack(alignment: .leading, spacing: 4) {
+                        MacSettingsBadge(symbol: "chevron.left.forwardslash.chevron.right", color: .indigo, size: 28)
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(L10n.tr("uPic 项目主页")).foregroundStyle(.primary)
-                            Text("GitHub · gee1k/uPic").font(.callout).foregroundStyle(.secondary)
+                            Text("GitHub · gee1k/uPic").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 12)
-                        Image(systemName: "arrow.up.right").font(.callout).foregroundStyle(.secondary)
-                    }.padding(16).contentShape(Rectangle())
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
             Text(L10n.tr("由 Svend 与社区贡献者共同维护。"))

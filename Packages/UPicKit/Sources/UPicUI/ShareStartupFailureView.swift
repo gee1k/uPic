@@ -31,17 +31,20 @@ public struct ShareStartupFailureView: View {
             .padding(.top, 4)
             .accessibilityIdentifier("share.close")
             #else
-            Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle).foregroundStyle(.secondary)
-            Text(L10n.tr("无法准备分享")).font(.headline)
+            MacTintedBadge(symbol: "externaldrive.badge.exclamationmark", color: .orange, size: 54)
+            Text(L10n.tr("无法准备分享")).font(.title3.weight(.semibold))
             Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button(L10n.tr("关闭"), action: close).keyboardShortcut(.cancelAction)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(L10n.tr("关闭"), action: close)
+                .buttonStyle(.borderedProminent)
+                .tint(UPicTheme.brandAzure)
+                .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("share.close")
             #endif
-        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-#if os(iOS)
 /// Branded recovery screen when the main app's shared library fails to bootstrap.
 public struct LibraryStartupFailureView: View {
     private let message: String
@@ -53,7 +56,11 @@ public struct LibraryStartupFailureView: View {
     public var body: some View {
         VStack(spacing: 20) {
             Spacer(minLength: 40)
+            #if os(iOS)
             IOSTintedSymbolBadge(symbol: "externaldrive.badge.exclamationmark", color: .orange, size: 68)
+            #else
+            MacTintedBadge(symbol: "externaldrive.badge.exclamationmark", color: .orange, size: 62)
+            #endif
             VStack(spacing: 8) {
                 Text(L10n.tr("无法打开资料库"))
                     .font(.title2.weight(.bold))
@@ -70,7 +77,10 @@ public struct LibraryStartupFailureView: View {
         .padding(28)
         .frame(maxWidth: 460)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(iOS)
         .background(UPicTheme.canvasBackground.ignoresSafeArea())
+        #else
+        .background(MacCanvasBackground())
+        #endif
     }
 }
-#endif

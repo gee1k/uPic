@@ -1,8 +1,7 @@
-#if os(iOS)
 import SwiftUI
 
-/// Visual tokens and reusable surfaces for the native iOS flagship experience.
-/// Anchored to uPic's cyan-to-azure cloud brand mark and adaptive iOS system materials.
+/// Visual tokens and reusable surfaces anchored to uPic's cyan-to-azure cloud
+/// brand mark and adaptive Apple system materials across iOS, iPadOS, and macOS.
 enum UPicTheme {
     static let brandSky = Color(red: 0.16, green: 0.72, blue: 1.0)
     static let brandAzure = Color(red: 0.04, green: 0.49, blue: 1.0)
@@ -19,6 +18,7 @@ enum UPicTheme {
         endPoint: .bottomTrailing
     )
 
+    #if os(iOS)
     static let canvasBackground = Color(uiColor: .systemGroupedBackground)
     static let surface = Color(uiColor: .secondarySystemGroupedBackground)
     static let elevatedSurface = Color(uiColor: .tertiarySystemGroupedBackground)
@@ -30,29 +30,62 @@ enum UPicTheme {
     static let readableContentMaxWidth: CGFloat = 760
     static let sheetContentMaxWidth: CGFloat = 620
     static let wideGridMaxWidth: CGFloat = 1080
+    #endif
 }
 
-/// Brand mark matching uPic's AppIcon: cyan-to-azure cloud with an upward arrow.
+/// Brand mark matching uPic's AppIcon: layered blue cloud with curved upward arrow
+/// on a crisp white continuous squircle tile.
 struct UPicCloudMark: View {
+    @Environment(\.colorScheme) private var colorScheme
     var size: CGFloat = 64
 
+    private static let cloudImage: Image? = {
+        guard let url = Bundle.module.url(forResource: "UPicBrandCloud", withExtension: "png"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        #if os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #endif
+    }()
+
     var body: some View {
-        let radius = size * 0.24
+        let radius = size * 0.23
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(UPicTheme.brandGradient)
+                .fill(.white)
+            if let cloudImage = Self.cloudImage {
+                cloudImage
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: size * 0.86, height: size * 0.86)
+                    .offset(x: size * 0.004, y: -size * 0.015)
+                    .shadow(color: .black.opacity(0.10), radius: size * 0.04, y: size * 0.02)
+            } else {
+                Image(systemName: "icloud.and.arrow.up.fill")
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(UPicTheme.brandGradient)
+            }
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(.white.opacity(0.28), lineWidth: 1)
-            Image(systemName: "icloud.and.arrow.up.fill")
-                .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: UPicTheme.brandAzure.opacity(0.35), radius: size * 0.08, y: size * 0.04)
+                .strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08),
+                    lineWidth: 0.75
+                )
         }
         .frame(width: size, height: size)
-        .shadow(color: UPicTheme.brandAzure.opacity(0.24), radius: size * 0.18, y: size * 0.08)
+        .shadow(
+            color: colorScheme == .dark ? .black.opacity(0.42) : UPicTheme.brandAzure.opacity(0.16),
+            radius: size * 0.16,
+            y: size * 0.06
+        )
         .accessibilityHidden(true)
     }
 }
+
+#if os(iOS)
 
 /// Apple Settings-style rounded square icon badge for uniform visual alignment.
 struct IOSSettingsBadge: View {

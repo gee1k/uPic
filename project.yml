@@ -112,6 +112,8 @@ targets:
     info:
       path: Config/macOS-ComponentReview-Info.plist
       properties:
+        CFBundleDisplayName: uPic
+        CFBundleName: uPic
         CFBundleLocalizations: [en, zh-Hans]
   uPic-iOS-ComponentReview:
     type: application
@@ -132,6 +134,8 @@ targets:
     info:
       path: Config/iOS-ComponentReview-Info.plist
       properties:
+        CFBundleDisplayName: uPic
+        CFBundleName: uPic
         CFBundleLocalizations: [en, zh-Hans]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -473,6 +477,9 @@ targets:
     sources:
       - path: Config/Localizations/uPic-macOS-Finder
         buildPhase: resources
+      - path: Apps/Shared/AppIcon.icon
+        type: file
+        buildPhase: resources
       - Extensions/macOSFinder
       - Extensions/Shared/FinderUploadRequest.swift
       - Extensions/Shared/FinderUploadInbox.swift
@@ -487,6 +494,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.FinderExtension
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Config/macOS-Finder.entitlements
         REGISTER_APP_GROUPS: YES
         ENABLE_APP_SANDBOX: YES
@@ -530,10 +538,18 @@ targets:
     templates: [Shared]
     type: app-extension
     platform: macOS
-    sources: [Extensions/macOSShare, Config/Localizations/uPic-macOS-Share]
+    sources:
+      - Extensions/macOSShare
+      - Config/Localizations/uPic-macOS-Share
+      - path: Apps/Shared/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - path: Apps/Shared/Assets.xcassets
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.macos.uPicShareExtension
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Config/macOS-Share.entitlements
         REGISTER_APP_GROUPS: YES
         SKIP_INSTALL: YES

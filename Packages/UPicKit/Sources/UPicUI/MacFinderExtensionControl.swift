@@ -11,9 +11,15 @@ struct MacFinderExtensionControl: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(isEnabled ? L10n.tr("已启用") : L10n.tr("未启用"))
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings.finderExtensionStatus")
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isEnabled ? Color.green : Color.secondary.opacity(0.45))
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(isEnabled ? L10n.tr("已启用") : L10n.tr("未启用"))
+                    .foregroundStyle(isEnabled ? .primary : .secondary)
+                    .accessibilityIdentifier("settings.finderExtensionStatus")
+            }
             Button(L10n.tr("管理扩展…")) { FIFinderSyncController.showExtensionManagementInterface() }
                 .controlSize(.small)
                 .accessibilityIdentifier("settings.manageFinderExtension")

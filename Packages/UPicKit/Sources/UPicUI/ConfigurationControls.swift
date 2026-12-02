@@ -141,34 +141,71 @@ struct MacImageProcessingOptionsEditor: View {
     @Binding var stripLocation: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ConfigurationFieldRow("", showsControlLabel: true) {
-                Toggle(L10n.tr("限制图片尺寸"), isOn: $resize)
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            macToggleRow(L10n.tr("限制图片尺寸"), isOn: $resize, identifier: "destination.image.resize")
             if resize {
-                ConfigurationFieldRow(L10n.tr("最长边"), showsControlLabel: true) {
+                HStack(spacing: 12) {
+                    Text(L10n.tr("最长边"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
                     Stepper(L10n.tr("\(maximumDimension) 像素"), value: $maximumDimension, in: 256...8192, step: 256)
+                        .monospacedDigit()
+                        .accessibilityIdentifier("destination.image.maximumDimension")
                 }
+                .padding(.leading, 12)
+                .padding(.vertical, 2)
             }
-            ConfigurationFieldRow("", showsControlLabel: true) {
-                Toggle(L10n.tr("调整 JPEG 质量"), isOn: $compress)
-            }
+            Divider()
+            macToggleRow(L10n.tr("调整 JPEG 质量"), isOn: $compress, identifier: "destination.image.compress")
             if compress {
-                ConfigurationFieldRow(L10n.tr("质量")) {
-                    HStack(spacing: 8) {
-                        Slider(value: $quality, in: 0.1...1).accessibilityLabel(L10n.tr("JPEG 质量"))
-                        Text("\(Int(quality * 100))%").monospacedDigit().frame(width: 36, alignment: .trailing)
-                    }
+                HStack(spacing: 12) {
+                    Text(L10n.tr("质量"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Slider(value: $quality, in: 0.1...1)
+                        .frame(maxWidth: 200)
+                        .accessibilityLabel(L10n.tr("JPEG 质量"))
+                        .accessibilityIdentifier("destination.image.quality")
+                    Text("\(Int(quality * 100))%")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 38, alignment: .trailing)
                 }
+                .padding(.leading, 12)
+                .padding(.vertical, 2)
             }
-            ConfigurationFieldRow("", showsControlLabel: true) {
-                Toggle(L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert)
-            }
-            ConfigurationFieldRow("", accessory: AnyView(ConfigurationHelp(
-                L10n.tr("移除照片中的位置和描述信息，保留颜色与方向。所有处理只影响上传副本。"), title: L10n.tr("移除位置与描述信息"))), showsControlLabel: true) {
+            Divider()
+            macToggleRow(L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert, identifier: "destination.image.convert")
+            Divider()
+            HStack(spacing: 8) {
+                Text(L10n.tr("移除位置与描述信息"))
+                ConfigurationHelp(
+                    L10n.tr("移除照片中的位置和描述信息，保留颜色与方向。所有处理只影响上传副本。"),
+                    title: L10n.tr("移除位置与描述信息")
+                )
+                Spacer(minLength: 8)
                 Toggle(L10n.tr("移除位置与描述信息"), isOn: $stripLocation)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .accessibilityIdentifier("destination.image.stripLocation")
             }
-        }.toggleStyle(.checkbox)
+            .frame(minHeight: 28)
+        }
+    }
+
+    private func macToggleRow(_ title: String, isOn: Binding<Bool>, identifier: String) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: isOn)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+                .accessibilityIdentifier(identifier)
+        }
+        .frame(minHeight: 28)
     }
 }
 #endif

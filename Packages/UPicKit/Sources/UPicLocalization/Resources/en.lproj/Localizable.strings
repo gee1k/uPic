@@ -314,6 +314,7 @@
 "已信任版本 %@。启用并切换到此版本后，可在插件详情中确认更新来源。" = "Version %@ trusted. Enable and switch to it to review the update source in plugin details.";
 "已信任版本 %@，但暂时无法保存更新来源，请重试。" = "Version %@ trusted, but the update source could not be saved. Try again.";
 "已信任的插件可读取当前上传目标的配置与访问凭据，上传请求只能发往获准的服务地址。可在插件详情查看权限，请只安装可信来源的插件。" = "Trusted plugins can read their destination's configuration and credentials. Upload requests can only go to approved service addresses. Review permissions in plugin details and install plugins only from trusted sources.";
+"已信任签名更新来源" = "Signed Update Source Trusted";
 "已停止此任务。若数据已经送达存储服务，远端文件可能仍然存在。" = "This upload stopped. If the data reached your storage service, the remote file may still exist.";
 "已停用" = "Disabled";
 "已停用新上传；已排队任务、目标配置和安装包仍然保留。" = "Disabled for new uploads. Queued tasks, destination settings, and installed packages are kept.";
@@ -329,6 +330,7 @@
 "已完成 %@ / %@ 个文件" = "Completed: %@ / %@";
 "已导入 %@ 个目标、%@ 条历史；跳过 %@ 个已有项目。" = "Imported destinations: %@; history: %@. Existing items skipped: %@.";
 "已展开" = "Expanded";
+"已开启" = "Enabled";
 "已恢复「%@」版本 %@。原有授权保持不变，请返回上传页查看原任务状态。" = "Restored “%@” version %@. Previous authorization was kept. Return to Upload to check existing tasks.";
 "已恢复「%@」版本 %@。插件仍处于停用状态，已有任务的原有授权保持不变。" = "Restored “%@” version %@. The plugin remains disabled, and existing tasks keep their previous authorization.";
 "已恢复「%@」版本 %@。请核对权限后信任此版本。" = "Restored “%@” version %@. Review the permissions before trusting this version.";
@@ -345,6 +347,7 @@
 "已清理本机缓存。" = "Local cache cleared.";
 "已清理本机缓存，已有历史不受影响。" = "Local cache cleared. Your history is unchanged.";
 "已清除已完成任务" = "Completed tasks cleared";
+"已解锁" = "Unlocked";
 "已解锁 uPic Pro" = "uPic Pro Unlocked";
 "已设置 · %@ 行" = "Set · Lines: %@";
 "已选择版本 %@，插件仍处于停用状态，自动更新保持关闭。已有任务仍使用各自固定的版本。" = "Version %@ selected. The plugin is still disabled and automatic updates remain off. Existing tasks keep their pinned versions.";
@@ -383,9 +386,11 @@
 "恢复默认快捷键？" = "Restore default shortcuts?";
 "感谢你支持 uPic。" = "Thank you for supporting uPic.";
 "或从 JSON 文件导入" = "Or Import from JSON File";
+"截图" = "Screenshot";
 "截图-%@.png" = "Screenshot-%@.png";
 "截图并上传" = "Capture and Upload";
 "截图并上传…" = "Capture and Upload…";
+"截图并上传（%@）" = "Capture & Upload (%@)";
 "所选上传目标已删除或不在当前账户中，请重新选择。" = "This destination was deleted or is not in the current account. Select another destination.";
 "所选安装包不是「%@」。请选择该插件版本 %@ 的原始包。" = "This package is not “%@”. Select this plugin's original version %@ package.";
 "所选安装包不是版本 %@。请选择「%@」版本 %@ 的原始包。" = "This package is not version %@. Select the original package for “%@” version %@.";
@@ -438,6 +443,7 @@
 "支持 Cloudflare R2、Amazon S3、MinIO 与其他 S3 兼容服务。" = "Supports Cloudflare R2, Amazon S3, MinIO, and other S3-compatible services.";
 "支持 S3、R2、OSS、COS、七牛云、S.EE 等" = "Supports S3, R2, OSS, COS, Qiniu, S.EE, and more";
 "支持从其他 App 直接拖入照片或文件" = "Drag and drop photos or files from other apps";
+"支持拖入图片与任意格式文件，也可直接粘贴或截图上传。" = "Drop images or any file here, or paste or capture a screenshot to upload.";
 "收起临时凭据字段" = "Hide Temporary Credentials";
 "放大图片" = "Zoom In";
 "放弃修改" = "Discard Changes";
@@ -603,6 +609,7 @@
 "模板不能为空。输入内容后再保存。" = "The template cannot be empty. Enter content before saving.";
 "横幅未开启" = "Banners Not Enabled";
 "正在上传 %@ 个文件" = "Uploading files: %@";
+"正在上传 %@ 个文件…" = "Uploading %@ file(s)…";
 "正在上传…" = "Uploading…";
 "正在保存…" = "Saving…";
 "正在保存本机授权…" = "Saving Local Approval…";
@@ -688,6 +695,7 @@
 "清除已完成任务" = "Clear Completed Tasks";
 "清除搜索" = "Clear Search";
 "点击录制，Esc 取消，Delete 清空。" = "Click to record. Press Esc to cancel or Delete to clear.";
+"点击选择存储服务" = "Choose a storage service";
 "版本" = "Version";
 "版本 %@" = "Version %@";
 "版本 %@ 已下载，请确认权限" = "Version %@ downloaded. Review its permissions.";
@@ -757,6 +765,7 @@
 "补全连接信息" = "Complete Connection Settings";
 "表单字段无效" = "Invalid form field";
 "覆盖主流云存储，也支持按需扩展其他服务" = "Works with major cloud storage services and third-party plugins.";
+"视图模式" = "View Mode";
 "设为默认" = "Set as Default";
 "设置" = "Settings";
 "设置…" = "Settings…";
@@ -910,6 +919,7 @@
 "需要修复" = "Needs Repair";
 "需要在系统设置中允许登录启动。" = "Allow uPic to launch at login in System Settings.";
 "需要核对" = "Needs Review";
+"预览" = "Preview";
 "预览图片" = "Preview Image";
 "默认" = "Default";
 "默认上传目标" = "Default Destination";

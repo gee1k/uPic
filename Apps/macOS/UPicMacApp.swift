@@ -17,7 +17,7 @@ import Observation
         Window("uPic", id: "main") {
             MacMainContent(delegate: delegate)
                 .handlesExternalEvents(preferring: [], allowing: [])
-        }.defaultSize(width: 760, height: 480)
+        }.defaultSize(width: 880, height: 580)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
@@ -78,7 +78,7 @@ import Observation
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         if let button = statusItem.button {
-            button.image = MacUploadGlyph.image()
+            button.image = MacUploadGlyph.image(size: 19)
             button.imagePosition = .imageOnly
             button.toolTip = "uPic"
             button.setAccessibilityLabel("uPic")
@@ -137,10 +137,10 @@ import Observation
     private func statusImage() -> NSImage {
         guard summary.isActive else {
             switch summary.phase {
-            case .succeeded: return MacMenuImages.symbol("checkmark.circle") ?? MacUploadGlyph.image()
-            case .failed, .uncertain: return MacMenuImages.symbol("exclamationmark.circle") ?? MacUploadGlyph.image()
-            case .cancelled: return MacMenuImages.symbol("xmark.circle") ?? MacUploadGlyph.image()
-            default: return MacUploadGlyph.image()
+            case .succeeded: return MacMenuImages.symbol("checkmark.circle") ?? MacUploadGlyph.image(size: 19)
+            case .failed, .uncertain: return MacMenuImages.symbol("exclamationmark.circle") ?? MacUploadGlyph.image(size: 19)
+            case .cancelled: return MacMenuImages.symbol("xmark.circle") ?? MacUploadGlyph.image(size: 19)
+            default: return MacUploadGlyph.image(size: 19)
             }
         }
         let glyph = MacUploadGlyph.image(size: 12)
@@ -331,10 +331,10 @@ private struct MacMainContent: View {
     var body: some View {
         Group {
             switch AppEnvironment.launch {
-            case .success(let model): RootView(model: model)
-            case .failure(let error): ContentUnavailableView(L10n.tr("无法打开资料库"), systemImage: "externaldrive.badge.exclamationmark", description: Text(error.localizedDescription))
+            case .success(let model): RootView(model: model, captureScreenshot: { delegate.captureScreenshot() })
+            case .failure(let error): LibraryStartupFailureView(error: error)
             }
-        }.frame(minWidth: 720, minHeight: 432)
+        }.frame(minWidth: 760, minHeight: 480)
             .background(MainWindowReference { delegate.registerMainWindow($0) })
     }
 }

@@ -93,35 +93,55 @@ struct PluginsView: View {
     @ViewBuilder private var pageContent: some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                MacTintedBadge(symbol: "puzzlepiece.extension.fill", color: .indigo, size: 26)
                 Text(L10n.tr("已安装插件")).font(.headline)
+                MacMetadataPill(text: L10n.tr("\(model.plugins.count + model.disabledPlugins.count) 个插件"))
                 Spacer()
-                installMenu.menuStyle(.button).buttonStyle(.bordered).controlSize(.regular)
-            }.padding(.horizontal, 20).frame(height: 52)
+                installMenu
+                    .menuStyle(.button)
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
+                    .controlSize(.regular)
+            }
+            .padding(.horizontal, MacTheme.pageHorizontalPadding)
+            .frame(height: 56)
+            .background(Color(nsColor: .windowBackgroundColor))
             Divider()
-            List { listSections }
-                .listStyle(.inset(alternatesRowBackgrounds: false))
-                .environment(\.defaultMinListRowHeight, 54)
-                .scrollContentBackground(.hidden)
-                .background(Color(nsColor: .controlBackgroundColor))
-            Divider()
-            HStack(spacing: 8) {
-                Text(L10n.tr("\(model.plugins.count + model.disabledPlugins.count) 个插件")).font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                if installing {
-                    ProgressView().controlSize(.small)
-                    Text(L10n.tr("正在安装插件…")).font(.callout).foregroundStyle(.secondary)
-                    Button(L10n.tr("取消")) { cancelInstallation() }
-                        .accessibilityIdentifier("plugin.install.cancel")
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    macPluginSections
                 }
-                if let onClose {
-                    Button(L10n.tr("完成"), action: onClose).keyboardShortcut(.cancelAction)
-                        .accessibilityIdentifier("destination.plugins.done")
+                .padding(.horizontal, MacTheme.pageHorizontalPadding)
+                .padding(.vertical, 18)
+                .frame(maxWidth: 820, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .background(MacCanvasBackground())
+
+            if installing || onClose != nil {
+                Divider()
+                HStack(spacing: 10) {
+                    if installing {
+                        ProgressView().controlSize(.small)
+                        Text(L10n.tr("正在安装插件…")).font(.callout).foregroundStyle(.secondary)
+                        Button(L10n.tr("取消")) { cancelInstallation() }
+                            .controlSize(.small)
+                            .accessibilityIdentifier("plugin.install.cancel")
+                    }
+                    Spacer()
+                    if let onClose {
+                        Button(L10n.tr("完成"), action: onClose).keyboardShortcut(.cancelAction)
+                            .accessibilityIdentifier("destination.plugins.done")
+                    }
                 }
-            }.padding(.horizontal, 20).frame(height: 48)
+                .padding(.horizontal, MacTheme.pageHorizontalPadding)
+                .frame(height: 48)
+                .background(Color(nsColor: .windowBackgroundColor))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
         #else
         List { listSections }
             .listStyle(.insetGrouped)
@@ -172,6 +192,160 @@ struct PluginsView: View {
             .disabled(installing).accessibilityIdentifier("plugin.install")
     }
 
+    #if os(macOS)
+    @ViewBuilder private var macPluginSections: some View {
+        if let installationNotice {
+            DesktopPanelGroup {
+                Label {
+                    Text(installationNotice)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+                .accessibilityIdentifier("plugin.install.result")
+            }
+        }
+        if !model.pluginIssues.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.tr("需要修复")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                DesktopPanelGroup {
+                    ForEach(model.pluginIssues) { issue in
+                        if issue.id != model.pluginIssues.first?.id { Divider() }
+                        HStack(alignment: .top, spacing: 12) {
+                            MacTintedBadge(symbol: "exclamationmark.triangle.fill", color: .orange, size: 32)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
+                                        .font(.callout.weight(.semibold))
+                                    if let version = issue.version {
+                                        MacMetadataPill(text: "v\(version)", tint: .orange, prominent: true)
+                                    }
+                                }
+                                Text(issue.message).font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 10) {
+                                    if let target = repairTarget(for: issue) {
+                                        Menu(L10n.tr("重新安装版本 \(target.version)…")) {
+                                            Button(L10n.tr("从文件选择原包…")) { beginInstallation(repair: target, fromURL: false) }
+                                            Button(L10n.tr("从网址下载原包…")) { beginInstallation(repair: target, fromURL: true) }
+                                        }
+                                        .controlSize(.small)
+                                        .disabled(installing)
+                                        .accessibilityIdentifier("plugin.repair.\(target.id)@\(target.version)")
+                                    }
+                                    if let id = issue.pluginID, !(model.installedPluginVersions[id] ?? []).isEmpty {
+                                        repairVersionMenu(id: id).controlSize(.small)
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("plugin.issue.\(issue.id)")
+                    }
+                    Divider()
+                    Text(L10n.tr("请从原发布者重新下载所列版本的原始安装包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        if authorizationLoadError != nil {
+            DesktopPanelGroup { authorizationRecovery }
+        }
+        if !reviewCandidates.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L10n.tr("待确认")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L10n.tr("审核待确认版本（\(reviewCandidates.count)）"), systemImage: "checklist") {
+                        reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
+                    }
+                    .controlSize(.small)
+                }.padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                    ForEach(reviewCandidates, id: \.directory) { plugin in
+                        if plugin.directory != reviewCandidates.first?.directory { Divider().padding(.horizontal, 16) }
+                        Button { review(plugin) } label: {
+                            HStack(spacing: 10) {
+                                detailRowLabel(plugin)
+                                MacMetadataPill(text: L10n.tr("待确认"), symbol: "exclamationmark.shield.fill", tint: .orange, prominent: true)
+                                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .macRowHover(radius: 8)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
+                    }
+                }
+                .macFlagshipCard(radius: MacTheme.cardRadius)
+            }
+        }
+        if !missingDestinations.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.tr("尚未安装")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                DesktopPanelGroup {
+                    ForEach(missingDestinations) { destination in
+                        if destination.id != missingDestinations.first?.id { Divider() }
+                        missingPlugin(destination)
+                    }
+                }
+            }
+        }
+        let activePlugins = model.plugins.filter { !trustStateLoaded || trusted.contains(versionKey($0)) }
+        if !activePlugins.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if !model.pendingPlugins.isEmpty || !model.disabledPlugins.isEmpty {
+                    Text(L10n.tr("已启用")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                }
+                VStack(spacing: 0) {
+                    ForEach(activePlugins, id: \.manifest.id) { plugin in
+                        if plugin.manifest.id != activePlugins.first?.manifest.id { Divider().padding(.horizontal, 16) }
+                        installedPlugin(plugin)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .macRowHover(radius: 8)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                    }
+                }
+                .macFlagshipCard(radius: MacTheme.cardRadius)
+            }
+        }
+        if !model.disabledPlugins.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.tr("已停用")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                    ForEach(model.disabledPlugins, id: \.manifest.id) { plugin in
+                        if plugin.manifest.id != model.disabledPlugins.first?.manifest.id { Divider().padding(.horizontal, 16) }
+                        HStack(spacing: 10) {
+                            Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }.buttonStyle(.plain)
+                            MacMetadataPill(text: L10n.tr("已停用"))
+                            Button(L10n.tr("启用")) {
+                                Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
+                            }
+                            .controlSize(.small)
+                            .disabled(busy.contains(plugin.manifest.id))
+                            .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .macRowHover(radius: 8)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                    }
+                }
+                .macFlagshipCard(radius: MacTheme.cardRadius)
+            }
+        }
+    }
+    #endif
+
+    #if !os(macOS)
     @ViewBuilder private var listSections: some View {
         if let installationNotice {
             Section {
@@ -189,7 +363,6 @@ struct PluginsView: View {
         if !model.pluginIssues.isEmpty {
             Section {
                 ForEach(model.pluginIssues) { issue in
-                    #if os(iOS)
                     HStack(alignment: .top, spacing: 12) {
                         IOSTintedSymbolBadge(symbol: "exclamationmark.triangle.fill", color: .orange, size: 36)
                         VStack(alignment: .leading, spacing: 6) {
@@ -226,30 +399,6 @@ struct PluginsView: View {
                     }
                     .padding(.vertical, 4)
                     .accessibilityIdentifier("plugin.issue.\(issue.id)")
-                    #else
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label {
-                            Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
-                                .font(.callout.weight(.medium))
-                        } icon: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
-                        if let version = issue.version {
-                            Text(L10n.tr("版本 \(version)")).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(issue.message).font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let target = repairTarget(for: issue) {
-                            Menu(L10n.tr("重新安装版本 \(target.version)…")) {
-                                Button(L10n.tr("从文件选择原包…")) { beginInstallation(repair: target, fromURL: false) }
-                                Button(L10n.tr("从网址下载原包…")) { beginInstallation(repair: target, fromURL: true) }
-                            }.disabled(installing)
-                                .accessibilityIdentifier("plugin.repair.\(target.id)@\(target.version)")
-                        }
-                        if let id = issue.pluginID, !(model.installedPluginVersions[id] ?? []).isEmpty {
-                            repairVersionMenu(id: id)
-                        }
-                    }.padding(.vertical, 4)
-                        .accessibilityIdentifier("plugin.issue.\(issue.id)")
-                    #endif
                 }
                 Text(L10n.tr("请从原发布者重新下载所列版本的原始安装包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -261,7 +410,6 @@ struct PluginsView: View {
         }
         if !reviewCandidates.isEmpty {
             Section {
-                #if os(iOS)
                 Button {
                     reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
                 } label: {
@@ -276,11 +424,6 @@ struct PluginsView: View {
                     }
                 }
                 .tint(.primary)
-                #else
-                Button(L10n.tr("审核待确认版本（\(reviewCandidates.count)）"), systemImage: "checklist") {
-                    reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
-                }
-                #endif
             }
         }
         if !missingDestinations.isEmpty {
@@ -295,20 +438,14 @@ struct PluginsView: View {
                         detailRowLabel(plugin)
                     }.buttonStyle(.plain)
                     .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
-                    #if os(iOS)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
-                    #endif
                 }
             } header: { Text(L10n.tr("待确认")) }
         }
         Section {
             ForEach(model.plugins.filter { !trustStateLoaded || trusted.contains(versionKey($0)) }, id: \.manifest.id) { plugin in installedPlugin(plugin) }
         } header: {
-            #if os(iOS)
             Text(L10n.tr("已启用"))
-            #else
-            if !model.pendingPlugins.isEmpty || !model.disabledPlugins.isEmpty { Text(L10n.tr("已启用")) }
-            #endif
         }
         if !model.disabledPlugins.isEmpty {
             Section {
@@ -318,30 +455,23 @@ struct PluginsView: View {
                         Button {
                             Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
                         } label: {
-                            #if os(iOS)
                             Text(L10n.tr("启用"))
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(UPicTheme.brandAzure)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
-                            #else
-                            Text(L10n.tr("启用"))
-                            #endif
                         }
-                        #if os(iOS)
                         .buttonStyle(.plain)
-                        #endif
                         .disabled(busy.contains(plugin.manifest.id))
                         .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
                     }
-                    #if os(iOS)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
-                    #endif
                 }
             } header: { Text(L10n.tr("已停用")) }
         }
     }
+    #endif
 
     func pluginRow(_ plugin: PluginPackage) -> some View {
         #if os(iOS)
@@ -373,17 +503,35 @@ struct PluginsView: View {
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         #else
-        HStack(spacing: 12) {
-            StorageServiceIcon(service: .identify(plugin), size: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(plugin.localizedManifest().name).foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装")) · \(plugin.manifest.version)")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 14) {
+            MacServiceIconTile(service: .identify(plugin), tileSize: 40, iconSize: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
+                    Text(plugin.localizedManifest().name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    MacMetadataPill(
+                        text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                        tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                        prominent: true
+                    )
+                    Text("v\(plugin.manifest.version)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                let desc = serviceDescription(plugin)
+                if !desc.isEmpty {
+                    Text(desc)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            Spacer()
-        }.padding(.vertical, 3).contentShape(Rectangle())
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
         #endif
     }
 
@@ -498,7 +646,7 @@ struct PluginsView: View {
                     StorageServiceIcon(service: .identify(destination), size: 26)
                 }
                 #else
-                StorageServiceIcon(service: .identify(destination), size: 30)
+                MacServiceIconTile(service: .identify(destination), tileSize: 40, iconSize: 24)
                 #endif
                 VStack(alignment: .leading, spacing: 3) {
                     Text(destination.name).fontWeight(.medium)
@@ -567,8 +715,12 @@ struct PluginsView: View {
         if pendingSelection == versionKey(plugin), permissionMode(plugin) != .loading {
             Button(trusted.contains(versionKey(plugin)) ? L10n.tr("使用版本 \(plugin.manifest.version)") : L10n.tr("信任并使用 \(plugin.manifest.version)")) {
                 trust(plugin)
-            }.disabled(busy.contains(plugin.manifest.id))
-                .accessibilityIdentifier("plugin.permissions.authorize")
+            }
+            #if os(macOS)
+            .buttonStyle(.borderedProminent).tint(UPicTheme.brandAzure)
+            #endif
+            .disabled(busy.contains(plugin.manifest.id))
+            .accessibilityIdentifier("plugin.permissions.authorize")
         } else {
             switch permissionMode(plugin) {
             case .loading:
@@ -576,6 +728,9 @@ struct PluginsView: View {
                 else { ProgressView().controlSize(.small).accessibilityLabel(L10n.tr("正在读取授权状态")) }
             case .inspection:
                 Button(L10n.tr("完成")) { dismissReview() }
+                    #if os(macOS)
+                    .buttonStyle(.borderedProminent).tint(UPicTheme.brandAzure)
+                    #endif
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("plugin.permissions.done")
             case .versionApproval, .updateSourceApproval:
@@ -583,6 +738,9 @@ struct PluginsView: View {
                 Button(sourceOnly ? L10n.tr("信任此更新来源") : declaredUpdateSource(plugin) == nil ? L10n.tr("信任此版本") : L10n.tr("信任版本与更新来源")) {
                     trust(plugin)
                 }
+                #if os(macOS)
+                .buttonStyle(.borderedProminent).tint(UPicTheme.brandAzure)
+                #endif
                 .disabled(busy.contains(plugin.manifest.id))
                 .accessibilityIdentifier("plugin.permissions.authorize")
             }
@@ -622,11 +780,16 @@ struct PluginsView: View {
             }
             .padding(.vertical, 4)
             #else
-            Label(authorizationLoadError, systemImage: "exclamationmark.circle")
-                .font(.callout).foregroundStyle(.secondary)
-                .accessibilityElement(children: .ignore).accessibilityLabel(authorizationLoadError)
-                .accessibilityIdentifier("plugin.authorization.error")
-            authorizationRetry
+            HStack(alignment: .center, spacing: 12) {
+                MacTintedBadge(symbol: "exclamationmark.shield.fill", color: .orange, size: 30)
+                Text(authorizationLoadError)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(authorizationLoadError)
+                    .accessibilityIdentifier("plugin.authorization.error")
+                Spacer(minLength: 8)
+                authorizationRetry.controlSize(.small)
+            }
             #endif
         }
     }

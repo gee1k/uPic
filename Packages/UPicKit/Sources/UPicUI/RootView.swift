@@ -30,11 +30,15 @@ private enum Page: String, CaseIterable, Identifiable {
 
 public struct RootView: View {
     @Bindable private var model: AppModel
+    private let captureScreenshot: (() -> Void)?
     @State private var page: Page? = .upload
     #if os(macOS)
     @State private var historySearchRequest = 0
     #endif
-    public init(model: AppModel) { self.model = model }
+    public init(model: AppModel, captureScreenshot: (() -> Void)? = nil) {
+        self.model = model
+        self.captureScreenshot = captureScreenshot
+    }
 
     public var body: some View {
         navigation
@@ -104,7 +108,9 @@ public struct RootView: View {
 
     @ViewBuilder private func content(_ page: Page) -> some View {
         switch page {
-        case .upload: UploadView(model: model, addDestination: { self.page = .destinations }, managePlugins: { self.page = .plugins })
+        case .upload:
+            UploadView(model: model, addDestination: { self.page = .destinations },
+                       managePlugins: { self.page = .plugins }, captureScreenshot: captureScreenshot)
         case .history:
             #if os(macOS)
             HistoryView(model: model, searchRequest: $historySearchRequest)
@@ -120,14 +126,14 @@ public struct RootView: View {
 
 #if os(macOS)
 /// AppKit owns the window toolbar; each tab hosts a stable SwiftUI screen.
-/// This gives the desktop app native preference-style navigation and density.
+/// Uses macOS 26's unified titlebar with a single centered Liquid Glass tab capsule.
 private struct MacWorkspace: NSViewControllerRepresentable {
     @Binding var selection: Page?
     let content: (Page) -> AnyView
 
     func makeNSViewController(context: Context) -> WorkspaceTabController {
         let controller = WorkspaceTabController()
-        controller.tabStyle = .toolbar
+        controller.tabStyle = .unspecified
         controller.title = "uPic"
         controller.canPropagateSelectedChildViewControllerTitle = false
         controller.transitionOptions = []
@@ -147,13 +153,73 @@ private struct MacWorkspace: NSViewControllerRepresentable {
     func updateNSViewController(_ controller: WorkspaceTabController, context: Context) {
         controller.selectionChanged = { selection = $0 }
         controller.configureWindow()
-        if let index = Page.allCases.firstIndex(of: selection ?? .upload), controller.selectedTabViewItemIndex != index {
-            controller.selectedTabViewItemIndex = index
+        let target = selection ?? .upload
+        controller.applySwiftUISelectionIfNeeded(target)
+    }
+}
+
+@MainActor @Observable
+private final class WorkspaceTabBarState {
+    var selected: Page = .upload
+}
+
+private struct MacWorkspaceTabBar: View {
+    let state: WorkspaceTabBarState
+    let select: (Page) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Page.allCases) { page in
+                let isSelected = state.selected == page
+                Button {
+                    select(page)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: page.icon)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        Text(page.title)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .foregroundStyle(isSelected ? UPicTheme.brandAzure : Color(nsColor: .labelColor).opacity(0.78))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background {
+                        if isSelected {
+                            Capsule(style: .continuous)
+                                .fill(UPicTheme.brandAzure.opacity(colorScheme == .dark ? 0.22 : 0.13))
+                        }
+                    }
+                    .macRowHover(radius: 14)
+                    .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(page.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
         }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
+        .animation(.snappy(duration: 0.16), value: state.selected)
     }
 }
 
 private final class WorkspaceTabController: NSTabViewController {
+    private static let toolbarIdentifier = NSToolbar.Identifier("com.svend.uPic.workspaceToolbar")
+    private static let tabsItemIdentifier = NSToolbarItem.Identifier("com.svend.uPic.workspaceTabs")
+    private let tabBarState = WorkspaceTabBarState()
+    private var lastAppliedSwiftUISelection: Page = .upload
+    private lazy var workspaceToolbar: NSToolbar = {
+        let toolbar = NSToolbar(identifier: Self.toolbarIdentifier)
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.autosavesConfiguration = false
+        toolbar.centeredItemIdentifiers = [Self.tabsItemIdentifier]
+        return toolbar
+    }()
     var selectionChanged: ((Page) -> Void)?
 
     override func viewDidAppear() {
@@ -161,27 +227,71 @@ private final class WorkspaceTabController: NSTabViewController {
         configureWindow()
     }
 
+    func applySwiftUISelectionIfNeeded(_ page: Page) {
+        guard page != lastAppliedSwiftUISelection else { return }
+        lastAppliedSwiftUISelection = page
+        tabBarState.selected = page
+        if let index = Page.allCases.firstIndex(of: page), selectedTabViewItemIndex != index {
+            selectedTabViewItemIndex = index
+        }
+    }
+
     func configureWindow() {
         guard let window = view.window else { return }
-        window.toolbarStyle = .preference
+        if window.toolbar !== workspaceToolbar {
+            window.toolbar = workspaceToolbar
+        }
+        window.toolbarStyle = .unified
         // Automatic separators depend on the selected child's scroll layout.
         // Navigation belongs to the window and needs a consistent boundary.
         window.titlebarSeparatorStyle = .line
-        window.toolbar?.displayMode = .iconAndLabel
-        window.toolbar?.allowsUserCustomization = false
         window.title = "uPic"
+    }
+
+    func selectPage(_ page: Page) {
+        guard let index = Page.allCases.firstIndex(of: page) else { return }
+        lastAppliedSwiftUISelection = page
+        tabBarState.selected = page
+        if selectedTabViewItemIndex != index {
+            selectedTabViewItemIndex = index
+        }
+        selectionChanged?(page)
     }
 
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         configureWindow()
         guard let key = tabViewItem?.identifier as? String, let page = Page(rawValue: key) else { return }
+        lastAppliedSwiftUISelection = page
+        tabBarState.selected = page
         // Do not mutate a SwiftUI Binding during its update pass.
         DispatchQueue.main.async { [weak self] in self?.selectionChanged?(page) }
     }
 
+    override func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.tabsItemIdentifier]
+    }
+
     override func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace] + super.toolbarDefaultItemIdentifiers(toolbar) + [.flexibleSpace]
+        [Self.tabsItemIdentifier]
+    }
+
+    override func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard itemIdentifier == Self.tabsItemIdentifier else { return nil }
+        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        item.label = "uPic"
+        let host = NSHostingView(rootView: MacWorkspaceTabBar(state: tabBarState) { [weak self] page in
+            self?.selectPage(page)
+        })
+        host.sizingOptions = [.intrinsicContentSize]
+        let size = host.fittingSize
+        host.frame = NSRect(origin: .zero, size: size)
+        item.view = host
+        return item
     }
 }
 

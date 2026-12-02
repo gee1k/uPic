@@ -29,13 +29,28 @@ struct HistoryPreviewView: View {
     var body: some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: record.filename, symbol: "photo")
-            canvas.frame(minHeight: 380)
+            DesktopPanelHeader(title: record.filename, symbol: "photo", subtitle: record.destinationName)
+            canvas
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             DesktopPanelFooter {
                 zoomControls
                 Spacer(minLength: 12)
+                if let copy {
+                    Button {
+                        copyRevision += 1
+                        copied = copy()
+                    } label: {
+                        Label(copied ? L10n.tr("已复制") : L10n.tr("复制链接"),
+                              systemImage: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(copied ? .green : UPicTheme.brandAzure)
+                    .accessibilityIdentifier("history.preview.copy")
+                }
                 if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
                     Link(destination: url) { Image(systemName: "arrow.up.right.square") }
+                        .buttonStyle(.bordered)
                         .help(L10n.tr("在浏览器中打开"))
                         .accessibilityLabel(L10n.tr("在浏览器中打开"))
                 }
@@ -43,8 +58,14 @@ struct HistoryPreviewView: View {
                     .accessibilityIdentifier("history.preview.done")
             }
         }
-        .frame(width: 740, height: 560)
+        .frame(width: 780, height: 580)
+        .background(Color(nsColor: .windowBackgroundColor))
         .task(id: retry) { await load() }
+        .task(id: copyRevision) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copied = false
+        }
         #else
         NavigationStack {
             canvas
@@ -166,11 +187,19 @@ struct HistoryPreviewView: View {
     private var zoomControls: some View {
         HStack(spacing: 10) {
             Button { resetZoom(to: max(1, zoom - 0.5)) } label: { Image(systemName: "minus.magnifyingglass") }
+                #if os(macOS)
+                .keyboardShortcut("-", modifiers: .command)
+                .help(L10n.tr("缩小图片"))
+                #endif
                 .disabled(image == nil || zoom <= 1)
                 .accessibilityLabel(L10n.tr("缩小图片"))
             Text(zoom, format: .percent.precision(.fractionLength(0))).font(.caption.monospacedDigit())
                 .frame(minWidth: 38)
             Button { resetZoom(to: min(4, zoom + 0.5)) } label: { Image(systemName: "plus.magnifyingglass") }
+                #if os(macOS)
+                .keyboardShortcut("+", modifiers: .command)
+                .help(L10n.tr("放大图片"))
+                #endif
                 .disabled(image == nil || zoom >= 4)
                 .accessibilityLabel(L10n.tr("放大图片"))
             #if os(iOS)
@@ -178,7 +207,9 @@ struct HistoryPreviewView: View {
                 .font(.subheadline)
                 .disabled(image == nil || zoom == 1)
             #else
-            Button(L10n.tr("适应窗口")) { resetZoom(to: 1) }.disabled(image == nil || zoom == 1)
+            Button(L10n.tr("适应窗口")) { resetZoom(to: 1) }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(image == nil || zoom == 1)
             #endif
         }
         #if os(iOS)

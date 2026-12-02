@@ -195,8 +195,15 @@ struct MacUploadNotificationControl: View {
     @State private var notifications = MacUploadNotifications.shared
     var body: some View {
         HStack(spacing: 12) {
-            Text(status).foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings.uploadNotificationStatus")
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(status)
+                    .foregroundStyle(isFullyEnabled ? .primary : .secondary)
+                    .accessibilityIdentifier("settings.uploadNotificationStatus")
+            }
             Button(notifications.authorizationStatus == .notDetermined ? L10n.tr("开启通知…") : L10n.tr("通知设置…")) {
                 if notifications.authorizationStatus == .notDetermined {
                     Task { await notifications.requestAuthorizationIfNeeded() }
@@ -207,6 +214,20 @@ struct MacUploadNotificationControl: View {
         .task { await notifications.refreshSettings() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await notifications.refreshSettings() }
+        }
+    }
+    private var isFullyEnabled: Bool {
+        switch notifications.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: notifications.bannersEnabled
+        default: false
+        }
+    }
+    private var statusColor: Color {
+        switch notifications.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            notifications.bannersEnabled ? .green : .orange
+        case .denied: .orange
+        default: Color.secondary.opacity(0.45)
         }
     }
     private var status: String {

@@ -18,6 +18,13 @@ private enum HistoryPresentation: Identifiable {
     }
 }
 
+#if os(macOS)
+private enum MacHistoryFocus: Hashable {
+    case grid
+    case table
+}
+#endif
+
 struct HistoryView: View {
     let model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -33,8 +40,12 @@ struct HistoryView: View {
         #endif
     }
     #if os(macOS)
+    @Environment(\.layoutDirection) private var layoutDirection
     @Binding var searchRequest: Int
-    @FocusState private var tableFocused: Bool
+    @FocusState private var historyFocus: MacHistoryFocus?
+    @State private var macGridColumnCount = 4
+    @State private var handledSearchRequest = 0
+    @AppStorage("upic.macos.historyLayout") private var macHistoryLayoutMode = "grid"
     #endif
     @State private var search = ""
     @State private var historyDestinationID: UUID?
@@ -53,48 +64,59 @@ struct HistoryView: View {
         let presentedGeneration = model.snapshotGeneration
         return VStack(spacing: 0) {
             #if os(macOS)
-            HStack {
-                Text(L10n.tr("上传历史")).font(.body.weight(.medium))
-                Spacer()
-                MacSearchField(text: $search, placeholder: L10n.tr("搜索文件名或目标"), identifier: "history.search", focusRequest: searchRequest)
-                    .frame(width: 240, height: 28)
-                historyMenu(records: visibleRecords).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
-            }.padding(.horizontal, 20).frame(minHeight: 52)
-            macTable(records: visibleRecords, generation: presentedGeneration)
-                .overlay {
-                    if visibleRecords.isEmpty {
-                        ContentUnavailableView {
-                            Label(query.isFiltering ? L10n.tr("没有匹配的记录") : L10n.tr("还没有上传记录"), systemImage: query.isFiltering ? "magnifyingglass" : "clock")
-                        } description: {
-                            Text(query.isFiltering ? L10n.tr("试试其他文件名或上传目标。") : L10n.tr("上传完成后，可以在这里复制和分享链接。"))
-                        } actions: {
-                            if query.isFiltering { Button(historyDestinationID == nil ? L10n.tr("清除搜索") : L10n.tr("重置筛选")) { resetHistoryFilters() } }
-                        }.padding(.top, 24)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.5) }
-                .padding(.horizontal, 20)
+            macHistoryContent(visibleRecords: visibleRecords, generation: presentedGeneration)
             #else
             iosHistoryContent(visibleRecords: visibleRecords, generation: presentedGeneration)
             #endif
         }
         #if os(macOS)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Text(query.isFiltering ? L10n.tr("\(visibleRecords.count) / \(model.records.count) 个文件") : L10n.tr("\(visibleRecords.count) 个文件"))
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(L10n.tr("详情"), systemImage: "info.circle") {
-                    if let record = selectedHistoryRecord { presentation = .details(record) }
+            VStack(spacing: 0) {
+                Divider()
+                HStack(spacing: 10) {
+                    Text(query.isFiltering ? L10n.tr("\(visibleRecords.count) / \(model.records.count) 个文件") : L10n.tr("\(visibleRecords.count) 个文件"))
+                        .font(.caption).foregroundStyle(.secondary)
+                    MacMetadataPill(text: model.snapshot.preferences.outputFormat.label, symbol: "link")
+                    Spacer()
+                    if let selected = selectedHistoryRecord {
+                        CopyLinkButton(filename: selected.filename, showsTitle: true) {
+                            model.copy(model.output(url: selected.url, filename: selected.filename))
+                        }
+                        .controlSize(.small)
+                        if HistoryPreviewRequest.supports(selected) {
+                            Button(L10n.tr("预览"), systemImage: "photo") {
+                                presentation = .preview(selected)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                    Button(L10n.tr("详情"), systemImage: "info.circle") {
+                        if let record = selectedHistoryRecord { presentation = .details(record) }
+                    }
+                        .disabled(selectedHistoryRecord == nil).controlSize(.small)
+                        .accessibilityIdentifier("history.openSelected")
                 }
-                    .disabled(selectedHistoryRecord == nil).controlSize(.small)
-                    .accessibilityIdentifier("history.openSelected")
-            }.padding(.horizontal, 20).frame(height: 48)
+                .padding(.horizontal, MacTheme.pageHorizontalPadding)
+                .frame(height: 46)
+                .background(Color(nsColor: .windowBackgroundColor))
+            }
         }
-        .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
+        .background(MacCanvasBackground())
         .onChange(of: search) { _, _ in
             if selectedHistoryRecord == nil { selectedRecordID = nil }
+        }
+        .onChange(of: searchRequest) { _, newValue in
+            handledSearchRequest = newValue
+        }
+        .onChange(of: macHistoryLayoutMode) { _, _ in
+            if presentation == nil {
+                scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: false)
+            }
+        }
+        .onChange(of: presentation == nil) { wasNil, isNil in
+            if !wasNil && isNil {
+                scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: true)
+            }
         }
         #endif
         #if os(iOS)
@@ -411,7 +433,12 @@ struct HistoryView: View {
         return Button { presentation = supportsPreview ? .preview(record) : .details(record) } label: {
             ThumbnailView(model: model, record: record)
                 #if os(macOS)
-                .frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 4))
+                .frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
                 #else
                 .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 #endif
@@ -423,59 +450,374 @@ struct HistoryView: View {
 
     #if os(macOS)
     private var selectedHistoryRecord: UploadRecord? { model.records.first { $0.id == selectedRecordID && query.matches($0) } }
+    private var activeHistoryFocus: MacHistoryFocus { macHistoryLayoutMode == "grid" ? .grid : .table }
+    private var isEditingTextInWindow: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
 
-    private func macTable(records: [UploadRecord], generation: UUID?) -> some View {
-        Table(records, selection: $selectedRecordID) {
-            TableColumn(L10n.tr("文件")) { record in
-                HStack(spacing: 10) {
-                    historyThumbnailButton(record)
-                    Text(record.filename).lineLimit(1).truncationMode(.middle)
-                        .help(record.filename)
-                        .accessibilityIdentifier("history.record.\(record.id.uuidString)")
-                }.frame(height: 42)
-            }.width(min: 220, ideal: 330)
-            TableColumn(L10n.tr("上传到"), value: \.destinationName).width(min: 80, ideal: 100, max: 120)
-            TableColumn(L10n.tr("上传时间")) { record in
-                Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
-                    .foregroundStyle(.secondary)
-            }.width(120)
-            TableColumn("") { record in
-                CopyLinkButton(filename: record.filename) { model.copy(model.output(url: record.url, filename: record.filename)) }
-            }.width(28)
+    private func focusHistoryIfIdle(_ target: MacHistoryFocus) {
+        if searchRequest != handledSearchRequest {
+            handledSearchRequest = searchRequest
+            return
         }
-        .alternatingRowBackgrounds(.disabled)
-        .focusable()
-        .focused($tableFocused)
-        .simultaneousGesture(TapGesture().onEnded { tableFocused = true })
-        .onChange(of: selectedRecordID) { _, id in
-            if id != nil { tableFocused = true }
+        guard !isEditingTextInWindow else { return }
+        historyFocus = target
+    }
+
+    private func scheduleHistoryFocus(_ target: MacHistoryFocus, preserveTextEditing: Bool) {
+        let capturedSearch = searchRequest
+        historyFocus = nil
+        DispatchQueue.main.async {
+            guard presentation == nil,
+                  searchRequest == capturedSearch,
+                  activeHistoryFocus == target,
+                  !preserveTextEditing || !isEditingTextInWindow else { return }
+            historyFocus = target
         }
-        .onKeyPress(.return) {
-            guard let record = selectedHistoryRecord else { return .ignored }
+    }
+
+    private func handleMacKeyPress(
+        _ press: KeyPress,
+        in records: [UploadRecord],
+        allowsHorizontal: Bool,
+        columns: Int
+    ) -> KeyPress.Result {
+        guard press.modifiers.isEmpty else { return .ignored }
+        if press.key == .return || press.key == .space {
+            guard press.phase == .down, let record = selectedHistoryRecord else { return .ignored }
             presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
             return .handled
         }
-        .onCopyCommand {
-            guard let record = selectedHistoryRecord else { return [] }
-            return [NSItemProvider(object: model.output(url: record.url, filename: record.filename) as NSString)]
+
+        let action: HistoryNavigationAction?
+        switch press.key {
+        case .leftArrow: action = allowsHorizontal ? .left : nil
+        case .rightArrow: action = allowsHorizontal ? .right : nil
+        case .upArrow: action = .up
+        case .downArrow: action = .down
+        case .home: action = .first
+        case .end: action = .last
+        default: action = nil
         }
-        .contextMenu(forSelectionType: UUID.self) { ids in
-            if let id = ids.first, let record = records.first(where: { $0.id == id }) {
-                if HistoryPreviewRequest.supports(record) {
-                    Button(L10n.tr("预览图片"), systemImage: "photo") { presentation = .preview(record) }
+        guard let action,
+              let nextID = HistoryKeyboardNavigation.nextSelection(
+                  in: records.map(\.id),
+                  current: selectedRecordID,
+                  action: action,
+                  columns: columns,
+                  isRightToLeft: layoutDirection == .rightToLeft
+              ) else {
+            return .ignored
+        }
+        selectedRecordID = nextID
+        return .handled
+    }
+
+    @ViewBuilder
+    private func macHistoryContent(visibleRecords: [UploadRecord], generation: UUID?) -> some View {
+        let targets = HistoryQuery.targets(in: model.records)
+        HStack(spacing: 10) {
+            MacTintedBadge(symbol: "clock.fill", color: .teal, size: 24)
+            Text(L10n.tr("上传历史")).font(.headline)
+            Spacer()
+            if !model.records.isEmpty {
+                Picker(L10n.tr("视图模式"), selection: $macHistoryLayoutMode) {
+                    Image(systemName: "square.grid.2x2").tag("grid")
+                        .accessibilityLabel(L10n.tr("切换为画廊视图"))
+                    Image(systemName: "list.bullet").tag("list")
+                        .accessibilityLabel(L10n.tr("切换为列表视图"))
                 }
-                Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
-                Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") { model.copy(model.output(url: record.url, filename: record.filename)) }
-                ShareLink(item: model.output(url: record.url, filename: record.filename)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
-                if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
-                    Link(L10n.tr("在浏览器中打开"), destination: url)
-                }
-                Divider()
-                Button(L10n.tr("删除历史记录"), role: .destructive) { requestRecordDeletion(record, generation: generation) }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 68)
+                .accessibilityIdentifier("history.layoutToggle")
             }
-        } primaryAction: { ids in
-            if let id = ids.first, let record = records.first(where: { $0.id == id }) {
-                presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
+            MacSearchField(text: $search, placeholder: L10n.tr("搜索文件名或目标"), identifier: "history.search", focusRequest: searchRequest)
+                .frame(width: 224, height: 28)
+            historyMenu(records: visibleRecords).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+        }
+        .padding(.horizontal, MacTheme.pageHorizontalPadding)
+        .frame(minHeight: 54)
+
+        if targets.count > 1 || historyDestinationID != nil {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    macFilterChip(title: L10n.tr("全部"), selected: historyDestinationID == nil) {
+                        historyDestinationID = nil
+                        historyFocus = activeHistoryFocus
+                    }
+                    ForEach(targets, id: \.id) { target in
+                        macFilterChip(title: target.name, selected: historyDestinationID == target.id) {
+                            historyDestinationID = target.id
+                            historyFocus = activeHistoryFocus
+                        }
+                    }
+                }
+                .padding(.horizontal, MacTheme.pageHorizontalPadding)
+            }
+            .padding(.bottom, 10)
+        }
+
+        Group {
+            if visibleRecords.isEmpty {
+                macHistoryEmptyState
+            } else if macHistoryLayoutMode == "grid" {
+                macGrid(records: visibleRecords, generation: generation)
+            } else {
+                macTable(records: visibleRecords, generation: generation)
+                    .clipShape(RoundedRectangle(cornerRadius: MacTheme.cardRadius, style: .continuous))
+                    .macFlagshipCard(radius: MacTheme.cardRadius)
+                    .padding(.horizontal, MacTheme.pageHorizontalPadding)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func macFilterChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .white : .primary)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(selected ? AnyShapeStyle(UPicTheme.brandGradient) : AnyShapeStyle(MacTheme.cardSurface))
+                )
+                .overlay {
+                    if !selected {
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var macHistoryEmptyState: some View {
+        VStack(spacing: 14) {
+            MacTintedBadge(
+                symbol: query.isFiltering ? "magnifyingglass" : "photo.stack.fill",
+                color: UPicTheme.brandAzure,
+                size: 54
+            )
+            VStack(spacing: 6) {
+                Text(query.isFiltering ? L10n.tr("没有匹配的记录") : L10n.tr("还没有上传记录"))
+                    .font(.headline)
+                Text(query.isFiltering ? L10n.tr("试试其他文件名或上传目标。") : L10n.tr("上传完成后，可以在这里复制和分享链接。"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            if query.isFiltering {
+                Button(historyDestinationID == nil ? L10n.tr("清除搜索") : L10n.tr("重置筛选")) {
+                    resetHistoryFilters()
+                    historyFocus = activeHistoryFocus
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(UPicTheme.brandAzure)
+                .controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .macFlagshipCard(radius: MacTheme.cardRadius)
+        .padding(.horizontal, MacTheme.pageHorizontalPadding)
+    }
+
+    private func macGrid(records: [UploadRecord], generation: UUID?) -> some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: HistoryKeyboardNavigation.gridSpacing),
+            count: macGridColumnCount
+        )
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: HistoryKeyboardNavigation.gridSpacing) {
+                    ForEach(records) { record in
+                        macGridCard(record, generation: generation)
+                            .id(record.id)
+                    }
+                }
+                .padding(.horizontal, MacTheme.pageHorizontalPadding)
+                .padding(.vertical, 4)
+            }
+            .onGeometryChange(for: Int.self) { geometry in
+                HistoryKeyboardNavigation.gridColumnCount(
+                    availableWidth: max(0, geometry.size.width - MacTheme.pageHorizontalPadding * 2)
+                )
+            } action: { newCount in
+                macGridColumnCount = newCount
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($historyFocus, equals: .grid)
+            .onAppear {
+                if let selectedRecordID { proxy.scrollTo(selectedRecordID) }
+                focusHistoryIfIdle(.grid)
+            }
+            .onChange(of: selectedRecordID) { _, newValue in
+                if let newValue { proxy.scrollTo(newValue) }
+            }
+            .onKeyPress(phases: [.down, .repeat]) { press in
+                handleMacKeyPress(press, in: records, allowsHorizontal: true, columns: macGridColumnCount)
+            }
+            .onDeleteCommand {
+                guard let record = selectedHistoryRecord else { return }
+                requestRecordDeletion(record, generation: generation)
+            }
+            .onCopyCommand {
+                guard let record = selectedHistoryRecord else { return [] }
+                return [NSItemProvider(object: model.output(url: record.url, filename: record.filename) as NSString)]
+            }
+        }
+    }
+
+    private func macGridCard(_ record: UploadRecord, generation: UUID?) -> some View {
+        let supportsPreview = HistoryPreviewRequest.supports(record)
+        let isSelected = selectedRecordID == record.id
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                Button {
+                    selectedRecordID = record.id
+                    presentation = supportsPreview ? .preview(record) : .details(record)
+                } label: {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.04))
+                        .frame(height: 132)
+                        .overlay {
+                            ThumbnailView(model: model, record: record)
+                        }
+                        .clipped()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(supportsPreview ? L10n.tr("预览图片") : L10n.tr("查看详情"))
+                .accessibilityHint(record.filename)
+                .accessibilityIdentifier("history.preview.\(record.id.uuidString)")
+
+                CopyLinkButton(filename: record.filename, elevatedBackdrop: true) {
+                    model.copy(model.output(url: record.url, filename: record.filename))
+                }
+                .padding(8)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.filename)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(record.filename)
+                    .accessibilityIdentifier("history.record.\(record.id.uuidString)")
+                HStack(spacing: 4) {
+                    Text(record.destinationName).lineLimit(1)
+                    Text("·")
+                    Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+                        .monospacedDigit()
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                selectedRecordID = record.id
+                historyFocus = .grid
+                presentation = .details(record)
+            }
+            .onTapGesture {
+                selectedRecordID = record.id
+                historyFocus = .grid
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: MacTheme.cardRadius, style: .continuous))
+        .macFlagshipCard(radius: MacTheme.cardRadius)
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: MacTheme.cardRadius, style: .continuous)
+                    .strokeBorder(UPicTheme.brandAzure, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .macHoverHighlight(radius: MacTheme.cardRadius)
+        .contextMenu {
+            macRecordContextMenu(record, generation: generation)
+        }
+    }
+
+    @ViewBuilder
+    private func macRecordContextMenu(_ record: UploadRecord, generation: UUID?) -> some View {
+        if HistoryPreviewRequest.supports(record) {
+            Button(L10n.tr("预览图片"), systemImage: "photo") { presentation = .preview(record) }
+        }
+        Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
+        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") { model.copy(model.output(url: record.url, filename: record.filename)) }
+        ShareLink(item: model.output(url: record.url, filename: record.filename)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
+        if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
+            Link(L10n.tr("在浏览器中打开"), destination: url)
+        }
+        Divider()
+        Button(L10n.tr("删除历史记录"), role: .destructive) { requestRecordDeletion(record, generation: generation) }
+    }
+
+    private func macTable(records: [UploadRecord], generation: UUID?) -> some View {
+        ScrollViewReader { proxy in
+            Table(records, selection: $selectedRecordID) {
+                TableColumn(L10n.tr("文件")) { record in
+                    HStack(spacing: 10) {
+                        historyThumbnailButton(record)
+                        Text(record.filename).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            .help(record.filename)
+                            .accessibilityIdentifier("history.record.\(record.id.uuidString)")
+                    }
+                    .frame(height: 46)
+                    .id(record.id)
+                }.width(min: 220, ideal: 340)
+                TableColumn(L10n.tr("上传到")) { record in
+                    MacMetadataPill(text: record.destinationName)
+                }.width(min: 90, ideal: 120, max: 160)
+                TableColumn(L10n.tr("上传时间")) { record in
+                    Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }.width(124)
+                TableColumn("") { record in
+                    CopyLinkButton(filename: record.filename) { model.copy(model.output(url: record.url, filename: record.filename)) }
+                }.width(42)
+            }
+            .alternatingRowBackgrounds(.disabled)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($historyFocus, equals: .table)
+            .simultaneousGesture(TapGesture().onEnded { historyFocus = .table })
+            .onAppear {
+                if let selectedRecordID { proxy.scrollTo(selectedRecordID) }
+                focusHistoryIfIdle(.table)
+            }
+            .onChange(of: selectedRecordID) { _, id in
+                if let id {
+                    historyFocus = .table
+                    proxy.scrollTo(id)
+                }
+            }
+            .onKeyPress(phases: [.down, .repeat]) { press in
+                handleMacKeyPress(press, in: records, allowsHorizontal: false, columns: 1)
+            }
+            .onDeleteCommand {
+                guard let record = selectedHistoryRecord else { return }
+                requestRecordDeletion(record, generation: generation)
+            }
+            .onCopyCommand {
+                guard let record = selectedHistoryRecord else { return [] }
+                return [NSItemProvider(object: model.output(url: record.url, filename: record.filename) as NSString)]
+            }
+            .contextMenu(forSelectionType: UUID.self) { ids in
+                if let id = ids.first, let record = records.first(where: { $0.id == id }) {
+                    macRecordContextMenu(record, generation: generation)
+                }
+            } primaryAction: { ids in
+                if let id = ids.first, let record = records.first(where: { $0.id == id }) {
+                    presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
+                }
             }
         }
     }
@@ -526,6 +868,7 @@ struct HistoryDetailView: View {
         #if os(macOS)
         DesktopHistoryDetail(record: record,
                              output: model.output(url: record.url, filename: record.filename),
+                             formatLabel: model.snapshot.preferences.outputFormat.label,
                              copy: { model.copy(model.output(url: record.url, filename: record.filename)) },
                              close: { dismiss() },
                              thumbnailData: historyThumbnailData(model: model, record: record)) {

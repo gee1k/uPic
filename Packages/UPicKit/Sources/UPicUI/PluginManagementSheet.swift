@@ -11,7 +11,7 @@ struct PluginManagementSheet: View {
         Group {
             #if os(macOS)
             PluginsView(model: model, onClose: { dismiss() })
-                .frame(width: 600, height: 500)
+                .frame(width: 660, height: 540)
             #else
             NavigationStack {
                 PluginsView(model: model)

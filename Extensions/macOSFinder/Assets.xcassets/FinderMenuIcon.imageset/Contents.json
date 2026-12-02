@@ -1,0 +1,18 @@
+{
+  "images" : [
+    {
+      "filename" : "FinderMenuIcon.png",
+      "idiom" : "mac",
+      "scale" : "1x"
+    },
+    {
+      "filename" : "FinderMenuIcon@2x.png",
+      "idiom" : "mac",
+      "scale" : "2x"
+    }
+  ],
+  "info" : {
+    "author" : "uPic",
+    "version" : 1
+  }
+}

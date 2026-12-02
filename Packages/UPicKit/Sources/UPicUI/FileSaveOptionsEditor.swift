@@ -135,7 +135,7 @@ struct FileSaveOptionsEditor: View {
                 .padding(.vertical, 6)
                 .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                 #else
-                FormActionLabel(title: L10n.tr("添加变量"), symbol: "plus")
+                Label(L10n.tr("添加变量"), systemImage: "plus")
                 #endif
             }
             .fixedSize()
@@ -195,12 +195,25 @@ struct FileSaveOptionsEditor: View {
             .padding(.vertical, 4)
             #else
             VStack(alignment: .leading, spacing: 6) {
-                Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    Image(systemName: capability == .objectKey ? "folder" : "doc.text")
+                        .font(.caption2.weight(.semibold))
+                    Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                        .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(.secondary)
                 Text(location.objectKey)
                     .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(0.045))
+                    )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
                     .accessibilityValue(location.objectKey)
@@ -209,8 +222,9 @@ struct FileSaveOptionsEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
+            .padding(.top, 4)
             .padding(.leading, 128)
+            .padding(.trailing, 30)
             #endif
         case let .failure(error):
             HStack(alignment: .top, spacing: 8) {
@@ -221,6 +235,9 @@ struct FileSaveOptionsEditor: View {
                     .font(.footnote).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            #if os(macOS)
+            .padding(.leading, 128)
+            #endif
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("destination.fileSave.error")
         }

@@ -72,23 +72,27 @@ struct MultilineConfigurationEditor: View {
     var body: some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            HStack {
-                Label(title, systemImage: isSecret ? "key" : "text.alignleft").font(.headline)
+            DesktopPanelHeader(title: title, symbol: isSecret ? "key.fill" : "text.alignleft", tint: isSecret ? .orange : UPicTheme.brandAzure)
+            content
+                .padding(20)
+                .background(MacCanvasBackground())
+            DesktopPanelFooter {
+                if hasChanges {
+                    MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
+                }
                 Spacer()
-            }.padding(20)
-            Divider()
-            content.padding(20)
-            Divider()
-            HStack {
                 Button(L10n.tr("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("destination.multiline.cancel")
-                Spacer()
-                Button(L10n.tr("应用")) { apply() }.keyboardShortcut(.return, modifiers: .command)
+                Button(L10n.tr("应用")) { apply() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
+                    .keyboardShortcut(.return, modifiers: .command)
                     .disabled(importTask != nil).accessibilityIdentifier("destination.multiline.apply")
-            }.padding(16)
-        }.frame(width: 560, height: 430)
-            .modifier(importBehavior)
-            .interactiveDismissDisabled(importTask != nil || hasChanges)
+            }
+        }
+        .frame(width: 580, height: 450)
+        .modifier(importBehavior)
+        .interactiveDismissDisabled(importTask != nil || hasChanges)
         #else
         NavigationStack {
             content.padding(UPicTheme.pageHorizontalPadding)
@@ -126,8 +130,12 @@ struct MultilineConfigurationEditor: View {
                     prominent: true
                 )
                 #else
-                Label(L10n.tr("编辑时显示完整内容。"), systemImage: "lock.open")
-                    .font(.caption).foregroundStyle(.secondary)
+                MacMetadataPill(
+                    text: L10n.tr("编辑时显示完整内容。"),
+                    symbol: "lock.open.fill",
+                    tint: .orange,
+                    prominent: true
+                )
                 #endif
             }
             NativePlainTextEditor(text: $draft, accessibilityLabel: title,
@@ -137,8 +145,8 @@ struct MultilineConfigurationEditor: View {
                 .iosFlagshipCard(radius: 14)
                 #else
                 .padding(6)
-                .background(.background, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary, lineWidth: 1))
+                .background(MacTheme.wellSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.11), lineWidth: 1))
                 #endif
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("destination.multiline.editor")

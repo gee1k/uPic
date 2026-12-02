@@ -80,14 +80,18 @@ public struct ShareUploadView: View {
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("share.mainAppRequired")
         #else
-        VStack(alignment: .leading, spacing: 16) {
-            Label(L10n.tr("请先打开 uPic"), systemImage: "arrow.up.forward.app")
-                .font(.headline)
-            Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 14) {
+            UPicCloudMark(size: 52)
+            VStack(spacing: 5) {
+                Text(L10n.tr("请先打开 uPic"))
+                    .font(.headline)
+                Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                    .font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("share.mainAppRequired")
         #endif
     }
@@ -224,11 +228,18 @@ public struct ShareUploadView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if session.phase == .accountChanged {
-                    Label(L10n.tr("账户已变化"), systemImage: "person.crop.circle.badge.exclamationmark")
-                        .font(.headline)
-                    Text(L10n.tr("本次分享已停止，请关闭后重新分享。"))
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("share.accountChanged")
+                    DesktopPanelGroup {
+                        HStack(alignment: .top, spacing: 12) {
+                            MacTintedBadge(symbol: "person.crop.circle.badge.exclamationmark", color: .orange, size: 36)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.tr("账户已变化")).font(.headline)
+                                Text(L10n.tr("本次分享已停止，请关闭后重新分享。"))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("share.accountChanged")
+                            }
+                        }
+                    }
                 } else if session.phase == .submitted {
                     MacShareResults(jobs: session.ownJobs, destination: session.submissionTarget) { job in
                         guard let result = job.resultURL else { return false }
@@ -240,17 +251,30 @@ public struct ShareUploadView: View {
                     }
                 } else {
                     if session.phase == .preparing {
-                        ProgressView(L10n.tr("正在准备分享的文件…"))
+                        DesktopPanelGroup {
+                            HStack(spacing: 10) {
+                                ProgressView().controlSize(.small)
+                                Text(L10n.tr("正在准备分享的文件…")).foregroundStyle(.secondary)
+                            }
+                        }
                     } else {
-                        Label(L10n.tr("\(session.files.count) 个文件"), systemImage: "doc.on.doc")
-                            .font(.headline)
-                        if !session.files.isEmpty {
-                            Text(session.files.prefix(3).map(\.lastPathComponent).joined(separator: L10n.tr("、")) + (session.files.count > 3 ? L10n.tr(" 等") : ""))
-                                .foregroundStyle(.secondary).lineLimit(3)
-                                .truncationMode(.middle)
+                        DesktopPanelGroup {
+                            HStack(spacing: 12) {
+                                MacTintedBadge(symbol: "doc.on.doc.fill", color: UPicTheme.brandAzure, size: 36)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(L10n.tr("\(session.files.count) 个文件"))
+                                        .font(.headline)
+                                    if !session.files.isEmpty {
+                                        Text(session.files.prefix(3).map(\.lastPathComponent).joined(separator: L10n.tr("、")) + (session.files.count > 3 ? L10n.tr(" 等") : ""))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary).lineLimit(2)
+                                            .truncationMode(.middle)
+                                    }
+                                }
+                            }
                         }
                     }
-                    VStack(alignment: .leading, spacing: 12) {
+                    DesktopPanelGroup {
                         HStack {
                             Text(L10n.tr("上传目标")).foregroundStyle(.secondary)
                             Spacer(minLength: 12)
@@ -263,27 +287,57 @@ public struct ShareUploadView: View {
                             .accessibilityIdentifier("share.destination")
                         }
                         if let destination = session.selectedDestination {
+                            let state = model.configurationState(for: destination)
+                            let service = StorageService.identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID })
+                            let host = destination.configuration["publicBaseURL"].flatMap(URL.init(string:))?.host
+                            let subtitle = host ?? (destination.name == service.name ? nil : service.name)
                             Divider()
-                            ServiceIdentity(service: .identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID }),
-                                            title: destination.name,
-                                            subtitle: model.configurationState(for: destination).label)
+                            HStack(spacing: 12) {
+                                MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(destination.name).font(.callout.weight(.semibold)).lineLimit(1)
+                                    if let subtitle {
+                                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                MacMetadataPill(
+                                    text: state.label,
+                                    symbol: state == .ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                    tint: state == .ready ? .green : .orange,
+                                    prominent: true
+                                )
+                            }
                         }
                     }
-                    .padding(14)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                     if let issue = session.targetIssue {
-                        Text(issue).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("share.targetIssue")
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .padding(.top, 2)
+                            Text(issue).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("share.targetIssue")
+                        }
                     }
                 }
                 if let message = session.message ?? model.error {
-                    Label(message, systemImage: "exclamationmark.circle")
+                    Label(message, systemImage: "exclamationmark.circle.fill")
                         .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("share.error")
                 }
                 if !model.entitlements.canUpload {
-                    Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(UPicTheme.brandAzure)
+                            .padding(.top, 2)
+                        Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .font(.callout)
@@ -314,7 +368,7 @@ struct MacSharePanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: L10n.tr("通过 uPic 上传"), symbol: "square.and.arrow.up")
+            DesktopPanelHeader(title: L10n.tr("通过 uPic 上传"), symbol: "square.and.arrow.up", showsBrandMark: true)
             content().frame(maxWidth: .infinity, maxHeight: .infinity)
             DesktopPanelFooter {
                 if !resultOutput.isEmpty && !isClosing {
@@ -324,7 +378,7 @@ struct MacSharePanel<Content: View>: View {
                     ShareLink(item: resultOutput) {
                         Image(systemName: "square.and.arrow.up")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.bordered)
                     .help(L10n.tr("分享链接"))
                     .accessibilityLabel(L10n.tr("分享链接"))
                     .accessibilityIdentifier("share.shareSuccessful")
@@ -341,6 +395,7 @@ struct MacSharePanel<Content: View>: View {
                 if showsUpload && !isClosing {
                     Button(L10n.tr("上传"), action: upload)
                         .buttonStyle(.borderedProminent)
+                        .tint(UPicTheme.brandAzure)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canUpload)
                         .accessibilityIdentifier("share.upload")
@@ -350,7 +405,7 @@ struct MacSharePanel<Content: View>: View {
             .accessibilityIdentifier("share.actions")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(MacCanvasBackground())
     }
 }
 
@@ -403,7 +458,7 @@ struct ShareResultSummary: View {
                 }
                 .accessibilityHidden(true)
                 #else
-                StorageServiceIcon(service: .identify(destination), size: 28)
+                MacServiceIconTile(service: .identify(destination), tileSize: 36, iconSize: 22)
                     .accessibilityHidden(true)
                 #endif
             }
@@ -421,8 +476,10 @@ struct MacShareResults: View {
     let copy: (UploadJob) -> Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ShareResultSummary(jobs: jobs, destination: destination)
+        VStack(alignment: .leading, spacing: 14) {
+            DesktopPanelGroup {
+                ShareResultSummary(jobs: jobs, destination: destination)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(jobs) { job in
                     if job.id != jobs.first?.id { Divider().padding(.horizontal, 14) }
@@ -431,10 +488,7 @@ struct MacShareResults: View {
                         .padding(14)
                 }
             }
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.5)
-            }
+            .macFlagshipCard(radius: MacTheme.cardRadius)
         }
     }
 }
@@ -531,8 +585,9 @@ struct ShareCopyButton: View {
     @State private var feedback = ShareCopyFeedback()
 
     @ViewBuilder var body: some View {
-        if prominent && isDefault { button.buttonStyle(.borderedProminent).tint(.blue).keyboardShortcut(.defaultAction) }
-        else if prominent { button.buttonStyle(.borderedProminent).tint(.blue) }
+        let accent = feedback.isCopied ? Color.green : UPicTheme.brandAzure
+        if prominent && isDefault { button.buttonStyle(.borderedProminent).tint(accent).keyboardShortcut(.defaultAction) }
+        else if prominent { button.buttonStyle(.borderedProminent).tint(accent) }
         else {
             #if os(iOS)
             if isFormRow { button.buttonStyle(.automatic) }

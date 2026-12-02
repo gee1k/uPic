@@ -104,18 +104,20 @@ struct LegacyImportView: View {
     var body: some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            DesktopPanelHeader(title: L10n.tr("导入旧版数据"), symbol: "square.and.arrow.down")
-            formContent
+            DesktopPanelHeader(title: L10n.tr("导入旧版数据"), symbol: "square.and.arrow.down.fill", tint: .orange)
+            macFormContent
             DesktopPanelFooter {
                 Spacer()
                 Button(L10n.tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(isLoadingOrImporting)
                 Button(L10n.tr("导入")) { Task { await performImport() } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction)
                     .disabled(preview == nil || isLoadingOrImporting || completed != nil || generation == nil)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: 520, height: 580)
+        .background(MacCanvasBackground())
+        .frame(width: 560, height: 520)
         .modifier(importLifecycle)
         #else
         NavigationStack {
@@ -134,6 +136,180 @@ struct LegacyImportView: View {
         #endif
     }
 
+    #if os(macOS)
+    private var macFormContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let onDeviceSummary {
+                    DesktopPanelGroup {
+                        HStack(alignment: .top, spacing: 14) {
+                            MacTintedBadge(symbol: "arrow.down.doc.fill", color: UPicTheme.brandAzure, size: 42)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.tr("发现本机旧版 uPic 数据")).font(.headline)
+                                Text(onDeviceDescription(for: onDeviceSummary))
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 10) {
+                            Button(source == .onDevice ? L10n.tr("重新读取本机数据") : L10n.tr("读取本机旧版数据"), systemImage: "arrow.down.circle") {
+                                loadOnDeviceData()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(UPicTheme.brandAzure)
+                            .disabled(isLoadingOrImporting)
+                            .accessibilityIdentifier("legacyImport.readOnDevice")
+
+                            if canOfferCleanup(for: onDeviceSummary) {
+                                Button(cleanupButtonTitle(for: onDeviceSummary), systemImage: "trash", role: .destructive) {
+                                    confirmingCleanup = true
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isLoadingOrImporting)
+                                .accessibilityIdentifier("legacyImport.cleanupOnDevice")
+                            }
+                        }
+                    }
+                }
+                if let completed {
+                    DesktopPanelGroup {
+                        Label(completed, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                            .font(.callout)
+                    }
+                }
+                if let error {
+                    DesktopPanelGroup {
+                        Label(error, systemImage: "exclamationmark.circle.fill")
+                            .foregroundStyle(.red)
+                            .font(.callout)
+                    }
+                }
+                if isLoadingOrImporting {
+                    DesktopPanelGroup {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text(cleaningUp ? L10n.tr("正在清理本机旧版数据…") : busy ? L10n.tr("正在导入…") : L10n.tr("正在读取旧版数据…"))
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if source == .onDevice, let preview {
+                    macPreviewCard(preview)
+                }
+
+                DesktopPanelGroup {
+                    if onDeviceSummary == nil {
+                        HStack(alignment: .top, spacing: 14) {
+                            MacTintedBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 42)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.tr("带回旧版配置与历史")).font(.headline)
+                                Text(L10n.tr("选择旧版导出的 JSON 文件，确认预览后再导入。原位升级时会自动检测本机旧版数据，已有项目会自动跳过。"))
+                                    .font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    } else {
+                        Text(L10n.tr("或从 JSON 文件导入")).font(.subheadline.weight(.semibold))
+                        Text(L10n.tr("如果你在旧版导出过 JSON 备份，也可以从文件导入。"))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        Button(selectedFileName == nil ? L10n.tr("选择 JSON 文件…") : L10n.tr("重新选择文件…"), systemImage: "doc") {
+                            choosing = true
+                        }
+                        .disabled(isLoadingOrImporting)
+                        if let selectedFileName {
+                            Text(selectedFileName).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Divider()
+                    DisclosureGroup(L10n.tr("日期格式（可选）")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Picker(L10n.tr("数字日期的起点"), selection: $epoch) {
+                                Text(L10n.tr("不转换数字日期")).tag("auto")
+                                Text(L10n.tr("Unix · 1970 年")).tag("unix")
+                                Text(L10n.tr("Apple · 2001 年")).tag("apple")
+                            }.disabled(isLoadingOrImporting)
+                            Text(L10n.tr("通常无需调整。只有导出文件以数字保存日期时，才需要选择对应起点。"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 6)
+                    }
+                    .font(.callout)
+                }
+
+                if source != .onDevice, let preview {
+                    macPreviewCard(preview)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func macPreviewCard(_ preview: LegacyImportPreview) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.tr("导入预览")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+            DesktopPanelGroup {
+                if let sourceLabel = sourceDisplayLabel {
+                    LabeledContent(L10n.tr("数据来源"), value: sourceLabel)
+                    Divider()
+                }
+                HStack(spacing: 10) {
+                    MacMetadataPill(text: L10n.tr("上传目标") + " \(preview.destinations.count)", symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
+                    MacMetadataPill(text: L10n.tr("历史记录") + " \(preview.records.count)", symbol: "clock.fill", tint: .teal, prominent: true)
+                    MacMetadataPill(text: L10n.tr("访问凭据") + " \(preview.credentialCount)", symbol: "key.fill", tint: .orange, prominent: true)
+                }
+                if !preview.destinations.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(preview.destinations.prefix(30)) { destination in
+                            let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
+                            let service = StorageService.identify(destination, plugin: plugin)
+                            HStack(spacing: 10) {
+                                MacServiceIconTile(service: service, tileSize: 32, iconSize: 19)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(destination.name).font(.callout.weight(.medium))
+                                    Text(service.name).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                let existing = existingItemCountInPreview
+                if existing > 0 {
+                    Divider()
+                    Text(L10n.tr("其中 \(existing) 项已存在于当前资料库，导入时会自动跳过。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        if !preview.warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.tr("需要核对")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                DesktopPanelGroup {
+                    ForEach(Array(preview.warnings.prefix(50).enumerated()), id: \.offset) { item in
+                        if item.offset > 0 { Divider() }
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .padding(.top, 2)
+                            Text(item.element).font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #endif
+
+    #if !os(macOS)
     private var formContent: some View {
         Form {
             if let onDeviceSummary {
@@ -174,7 +350,6 @@ struct LegacyImportView: View {
     @ViewBuilder
     private func onDeviceSection(summary: LegacyOnDeviceSummary) -> some View {
         Section {
-            #if os(iOS)
             HStack(alignment: .top, spacing: 14) {
                 IOSTintedSymbolBadge(symbol: "arrow.down.doc.fill", color: UPicTheme.brandAzure, size: 46)
                 VStack(alignment: .leading, spacing: 4) {
@@ -221,33 +396,12 @@ struct LegacyImportView: View {
                 .padding(.vertical, 2)
                 .accessibilityIdentifier("legacyImport.cleanupOnDevice")
             }
-            #else
-            Label(L10n.tr("发现本机旧版 uPic 数据"), systemImage: "arrow.down.doc").font(.headline)
-            Text(onDeviceDescription(for: summary)).foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Button(source == .onDevice ? L10n.tr("重新读取本机数据") : L10n.tr("读取本机旧版数据"), systemImage: "arrow.down.circle") {
-                    loadOnDeviceData()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isLoadingOrImporting)
-                .accessibilityIdentifier("legacyImport.readOnDevice")
-
-                if canOfferCleanup(for: summary) {
-                    Button(cleanupButtonTitle(for: summary), systemImage: "trash", role: .destructive) {
-                        confirmingCleanup = true
-                    }
-                    .disabled(isLoadingOrImporting)
-                    .accessibilityIdentifier("legacyImport.cleanupOnDevice")
-                }
-            }
-            #endif
         }
     }
 
     @ViewBuilder
     private func jsonFileSection(hasOnDeviceOption: Bool) -> some View {
         Section {
-            #if os(iOS)
             if !hasOnDeviceOption {
                 HStack(alignment: .top, spacing: 14) {
                     IOSTintedSymbolBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 46)
@@ -309,26 +463,6 @@ struct LegacyImportView: View {
                     Text(L10n.tr("日期格式（可选）"))
                 }
             }
-            #else
-            if !hasOnDeviceOption {
-                Label(L10n.tr("带回旧版配置与历史"), systemImage: "square.and.arrow.down").font(.headline)
-                Text(L10n.tr("选择旧版导出的 JSON 文件，确认预览后再导入。原位升级时会自动检测本机旧版数据，已有项目会自动跳过。")).foregroundStyle(.secondary)
-            } else {
-                Text(L10n.tr("如果你在旧版导出过 JSON 备份，也可以从文件导入。")).foregroundStyle(.secondary)
-            }
-            Button(selectedFileName == nil ? L10n.tr("选择 JSON 文件…") : L10n.tr("重新选择文件…"), systemImage: "doc") { choosing = true }
-                .disabled(isLoadingOrImporting)
-            if let selectedFileName { Text(selectedFileName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-            DisclosureGroup(L10n.tr("日期格式（可选）")) {
-                Picker(L10n.tr("数字日期的起点"), selection: $epoch) {
-                    Text(L10n.tr("不转换数字日期")).tag("auto")
-                    Text(L10n.tr("Unix · 1970 年")).tag("unix")
-                    Text(L10n.tr("Apple · 2001 年")).tag("apple")
-                }.disabled(isLoadingOrImporting)
-                Text(L10n.tr("通常无需调整。只有导出文件以数字保存日期时，才需要选择对应起点。"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            #endif
         } header: {
             if hasOnDeviceOption {
                 Text(L10n.tr("或从 JSON 文件导入"))
@@ -339,7 +473,6 @@ struct LegacyImportView: View {
     @ViewBuilder
     private func previewSection(_ preview: LegacyImportPreview) -> some View {
         Section {
-            #if os(iOS)
             if let sourceLabel = sourceDisplayLabel {
                 LabeledContent {
                     Text(sourceLabel).foregroundStyle(.secondary).lineLimit(1)
@@ -391,18 +524,6 @@ struct LegacyImportView: View {
                 }
                 .padding(.vertical, 2)
             }
-            #else
-            if let sourceLabel = sourceDisplayLabel {
-                LabeledContent(L10n.tr("数据来源"), value: sourceLabel)
-            }
-            LabeledContent(L10n.tr("上传目标"), value: String(preview.destinations.count))
-            LabeledContent(L10n.tr("历史记录"), value: String(preview.records.count))
-            LabeledContent(L10n.tr("访问凭据"), value: String(preview.credentialCount))
-            ForEach(preview.destinations.prefix(30)) { destination in
-                let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
-                ServiceIdentity(service: .identify(destination, plugin: plugin), title: destination.name)
-            }
-            #endif
         } header: {
             Text(L10n.tr("导入预览"))
         } footer: {
@@ -419,6 +540,7 @@ struct LegacyImportView: View {
             }
         }
     }
+    #endif
 
     private var sourceDisplayLabel: String? {
         switch source {

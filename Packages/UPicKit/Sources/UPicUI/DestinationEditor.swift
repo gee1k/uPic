@@ -135,7 +135,7 @@ struct DestinationEditor: View {
         Group {
             #if os(macOS)
             if embedded { embeddedContent }
-            else { modalContent.frame(width: 560, height: 500) }
+            else { modalContent.frame(width: 600, height: 560) }
             #else
             modalContent
             #endif
@@ -202,12 +202,36 @@ struct DestinationEditor: View {
     }
 
     private var modalContent: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            editorContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            DesktopPanelFooter {
+                if saving {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.tr("正在保存…")).font(.caption).foregroundStyle(.secondary)
+                } else if hasChanges {
+                    MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
+                }
+                Spacer()
+                Button(L10n.tr("取消")) { cancel() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(saving)
+                    .accessibilityIdentifier("destination.cancel")
+                if existing != nil || selectedService != nil {
+                    Button(saving ? L10n.tr("正在保存…") : L10n.tr("保存")) { Task { await save() } }
+                        .buttonStyle(.borderedProminent)
+                        .tint(UPicTheme.brandAzure)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(saving || plugin == nil || accountGeneration == nil)
+                }
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        #else
         NavigationStack {
             editorContent
                 .navigationTitle(existing != nil ? L10n.tr("编辑上传目标") : selectedService == nil ? L10n.tr("选择存储服务") : L10n.tr("添加上传目标"))
-                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(L10n.tr("取消")) { cancel() }.disabled(saving)
@@ -221,6 +245,7 @@ struct DestinationEditor: View {
                     }
                 }
         }
+        #endif
     }
 
     #if os(macOS)
@@ -228,15 +253,25 @@ struct DestinationEditor: View {
         VStack(spacing: 0) {
             editorContent.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            HStack {
-                if saving { ProgressView().controlSize(.small) }
-                else if hasChanges { Text(L10n.tr("未保存")).font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                if saving {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.tr("正在保存…")).font(.caption).foregroundStyle(.secondary)
+                } else if hasChanges {
+                    MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
+                }
                 Spacer()
                 Button(L10n.tr("取消")) { cancel() }.keyboardShortcut(.cancelAction).disabled(saving)
+                    .accessibilityIdentifier("destination.cancel")
                 Button(saving ? L10n.tr("正在保存…") : L10n.tr("保存")) { Task { await save() } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction)
                     .disabled(saving || plugin == nil || accountGeneration == nil || (existing != nil && !hasChanges))
-            }.frame(height: 48).padding(.horizontal, 20)
+            }
+            .frame(height: 48)
+            .padding(.horizontal, 20)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
     #endif
@@ -274,13 +309,33 @@ struct DestinationEditor: View {
 
     private var serviceSelection: some View {
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 16) {
-            Text(L10n.tr("选择存储服务")).font(.title3)
-            TextField(L10n.tr("搜索存储服务"), text: $serviceSearch)
-                .textFieldStyle(.roundedBorder).accessibilityIdentifier("destination.serviceSearch")
-            List { serviceChoices }.listStyle(.inset)
-                .overlay { serviceSearchEmptyState }
-        }.padding(24)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.tr("选择存储服务")).font(.title3.weight(.semibold))
+                    Text(L10n.tr("选择你要连接的云存储或文件托管服务"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                MacSearchField(text: $serviceSearch, placeholder: L10n.tr("搜索存储服务"), identifier: "destination.serviceSearch")
+                    .frame(height: 28)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
+            .padding(.bottom, 14)
+
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    serviceChoices
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 22)
+                .padding(.top, 2)
+            }
+            .overlay { serviceSearchEmptyState }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(MacCanvasBackground())
         #else
         let useTwoColumns = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
         return ScrollView {
@@ -371,13 +426,34 @@ struct DestinationEditor: View {
             .accessibilityIdentifier("destination.service.\(service.id)")
             #else
             Button { choose(service) } label: {
-                HStack(spacing: 10) {
-                    StorageServiceIcon(service: service, size: 28)
-                    Text(service.name).foregroundStyle(.primary)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }.padding(.vertical, 3).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("destination.service.\(service.id)")
+                HStack(spacing: 12) {
+                    MacServiceIconTile(service: service, tileSize: 40, iconSize: 24)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(service.name)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if !service.subtitle.isEmpty {
+                            Text(service.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 11)
+                .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                .macFlagshipCard(radius: MacTheme.cardRadius)
+                .macHoverHighlight(radius: MacTheme.cardRadius)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("destination.service.\(service.id)")
             #endif
         }
     }
@@ -405,14 +481,20 @@ struct DestinationEditor: View {
         }
         .padding(.vertical, 6)
         #else
-        VStack(alignment: .leading, spacing: 10) {
-            Label(L10n.tr("此目标的插件暂不可用"), systemImage: "exclamationmark.circle")
-                .font(.subheadline.weight(.medium))
-            Text(L10n.tr("配置已保留。请先启用或恢复插件，再继续编辑。"))
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            managePluginsButton
-        }.padding(.vertical, 6)
+        HStack(alignment: .top, spacing: 14) {
+            MacTintedBadge(symbol: "exclamationmark.triangle.fill", color: .orange, size: 36)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.tr("此目标的插件暂不可用"))
+                    .font(.subheadline.weight(.semibold))
+                Text(L10n.tr("配置已保留。请先启用或恢复插件，再继续编辑。"))
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L10n.tr("管理插件…"), systemImage: "puzzlepiece.extension") { showingPluginManager = true }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("destination.managePlugins")
+            }
+            Spacer(minLength: 0)
+        }.padding(.vertical, 4)
         #endif
     }
 
@@ -441,91 +523,131 @@ struct DestinationEditor: View {
             macServiceHeader
             Divider()
             ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    macFieldSection(L10n.tr("基本信息")) {
-                        ConfigurationFieldRow(L10n.tr("名称")) {
-                            TextField(L10n.tr("目标名称"), text: $name, prompt: Text(service?.name ?? ""))
-                                .accessibilityIdentifier("destination.name")
-                        }
-                    }
-                    if plugin != nil && !connectionFields.isEmpty {
-                        Divider()
-                        macFieldSection(L10n.tr("连接")) {
-                            ForEach(connectionFields) { field in
-                                if field.id == "endpoint" && splitEndpoint { bucketConnection }
-                                else { configurationField(field) }
-                            }
-                        }
-                    } else if plugin == nil {
-                        pluginUnavailable
-                    }
-                    if !secretFields.isEmpty {
-                        Divider()
-                        macFieldSection(L10n.tr("访问凭据")) {
-                            ForEach(secretFields.filter { $0.id != "sessionToken" }) { configurationField($0) }
-                            if let token = secretFields.first(where: { $0.id == "sessionToken" }) {
-                                ConfigurationFieldRow("", showsControlLabel: true) {
-                                    macDisclosureButton(L10n.tr("临时凭据（可选）"), isExpanded: $macTemporaryCredentials)
-                                        .accessibilityIdentifier("destination.temporaryCredentials")
-                                }
-                                if macTemporaryCredentials { configurationField(token) }
-                            }
-                        }
-                    }
-                    Divider()
-                    if let plugin {
-                        macFieldSection(L10n.tr("文件保存")) {
-                            FileSaveOptionsEditor(options: $fileSaveOptions,
-                                capability: plugin.manifest.effectiveFileSaveCapability)
-                        }.id("destination.row.fileSave")
-                        Divider()
-                    }
+                ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        macDisclosureButton(L10n.tr("图片处理"), isExpanded: $advanced, isSection: true)
-                        if advanced { macImageProcessing }
+                        macFieldCard(L10n.tr("基本信息"), symbol: "tag.fill", color: UPicTheme.brandAzure) {
+                            ConfigurationFieldRow(L10n.tr("名称")) {
+                                TextField(L10n.tr("目标名称"), text: $name, prompt: Text(service?.name ?? ""))
+                                    .accessibilityIdentifier("destination.name")
+                            }
+                        }
+                        if plugin != nil && !connectionFields.isEmpty {
+                            macFieldCard(L10n.tr("连接"), symbol: "network", color: .teal) {
+                                ForEach(connectionFields) { field in
+                                    if field.id == "endpoint" && splitEndpoint { bucketConnection }
+                                    else { configurationField(field) }
+                                }
+                            }
+                        } else if plugin == nil {
+                            DesktopPanelGroup { pluginUnavailable }
+                        }
+                        if !secretFields.isEmpty {
+                            macFieldCard(L10n.tr("访问凭据"), symbol: "key.fill", color: .orange) {
+                                ForEach(secretFields.filter { $0.id != "sessionToken" }) { configurationField($0) }
+                                if let token = secretFields.first(where: { $0.id == "sessionToken" }) {
+                                    ConfigurationFieldRow("", showsControlLabel: true) {
+                                        macDisclosureButton(L10n.tr("临时凭据（可选）"), isExpanded: $macTemporaryCredentials)
+                                            .accessibilityIdentifier("destination.temporaryCredentials")
+                                    }
+                                    if macTemporaryCredentials { configurationField(token) }
+                                }
+                            }
+                        }
+                        if let plugin {
+                            macFieldCard(L10n.tr("文件保存"), symbol: "folder.fill", color: .indigo) {
+                                FileSaveOptionsEditor(options: $fileSaveOptions,
+                                    capability: plugin.manifest.effectiveFileSaveCapability)
+                            }.id("destination.row.fileSave")
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button { withAnimation(.easeOut(duration: 0.16)) { advanced.toggle() } } label: {
+                                HStack(spacing: 10) {
+                                    MacSettingsBadge(symbol: "wand.and.stars", color: .purple, size: 22)
+                                    Text(L10n.tr("图片处理"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Spacer(minLength: 8)
+                                    if resize || compress || convert || stripLocation {
+                                        MacMetadataPill(text: L10n.tr("已开启"), tint: .purple, prominent: true)
+                                    }
+                                    Image(systemName: advanced ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 13)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .macRowHover(radius: MacTheme.cardRadius)
+                            .accessibilityLabel(L10n.tr("图片处理"))
+                            .accessibilityValue(advanced ? L10n.tr("已展开") : L10n.tr("已折叠"))
+                            .accessibilityIdentifier("destination.imageProcessing")
+
+                            if advanced {
+                                Divider().padding(.horizontal, 16)
+                                macImageProcessing
+                                    .padding(16)
+                            }
+                        }
+                        .macFlagshipCard(radius: MacTheme.cardRadius)
                     }
+                    .textFieldStyle(.roundedBorder).controlSize(.regular)
+                    .padding(.horizontal, 20).padding(.vertical, 18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .textFieldStyle(.roundedBorder).controlSize(.regular)
-                .padding(.horizontal, 20).padding(.vertical, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onChange(of: validationAttempt) { _, _ in
+                    guard let validationIssue else { return }
+                    withAnimation { proxy.scrollTo("destination.row.\(validationIssue.fieldID)", anchor: .center) }
+                }
             }
-            .onChange(of: validationAttempt) { _, _ in
-                guard let validationIssue else { return }
-                withAnimation { proxy.scrollTo("destination.row.\(validationIssue.fieldID)", anchor: .center) }
-            }
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(MacCanvasBackground())
             .accessibilityIdentifier("destination.form")
         }
     }
 
     private var macServiceHeader: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 12) {
             if let service {
-                StorageServiceIcon(service: service, size: 24)
-                Text(service.name).font(.headline).lineLimit(1)
-            } else { Text(L10n.tr("上传目标")).font(.headline) }
+                MacServiceIconTile(service: service, tileSize: 36, iconSize: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(service.name).font(.headline).lineLimit(1)
+                    if !service.subtitle.isEmpty {
+                        Text(service.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            } else {
+                Text(L10n.tr("上传目标")).font(.headline)
+            }
             Spacer(minLength: 8)
             if existing == nil {
-                Button(L10n.tr("更换服务")) { requestServiceChange() }.controlSize(.small)
+                Button(L10n.tr("更换服务")) { requestServiceChange() }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("destination.changeService")
             }
         }
-        .frame(height: 52).padding(.horizontal, 20)
-        .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
+        .frame(height: 58)
+        .padding(.horizontal, 20)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func macFieldSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+    private func macFieldCard<Content: View>(_ title: String, symbol: String, color: Color, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 9) {
+                MacSettingsBadge(symbol: symbol, color: color, size: 22)
+                Text(title).font(.subheadline.weight(.semibold))
+            }
             VStack(alignment: .leading, spacing: 12, content: content)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .macFlagshipCard(radius: MacTheme.cardRadius)
     }
 
     private func macDisclosureButton(_ title: String, isExpanded: Binding<Bool>, isSection: Bool = false) -> some View {
-        Button { isExpanded.wrappedValue.toggle() } label: {
+        Button { withAnimation(.easeOut(duration: 0.16)) { isExpanded.wrappedValue.toggle() } } label: {
             HStack(spacing: 7) {
-                Text(title).font(isSection ? .subheadline.weight(.semibold) : .body)
+                Text(title).font(isSection ? .subheadline.weight(.semibold) : .callout)
                 Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
                     .font(.system(size: 9, weight: .semibold)).frame(width: 10)
                 Spacer(minLength: 0)
@@ -808,7 +930,12 @@ struct DestinationEditor: View {
                     Text(L10n.tr("编辑…"))
                     #endif
                 }
+                    #if os(iOS)
                     .buttonStyle(.borderless)
+                    #else
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    #endif
                     .accessibilityLabel(L10n.tr("编辑\(fieldLabel(field))"))
                     .accessibilityIdentifier("destination.multiline.\(field.id)")
             }
@@ -928,6 +1055,7 @@ struct DestinationEditor: View {
         resize = existing.imageOptions.maximumDimension != nil; maximumDimension = existing.imageOptions.maximumDimension ?? 2048
         compress = existing.imageOptions.jpegQuality != nil; quality = existing.imageOptions.jpegQuality ?? 0.85
         convert = existing.imageOptions.convertHEICToJPEG; stripLocation = existing.imageOptions.removeLocation
+        advanced = resize || compress || convert || stripLocation
         fileSaveOptions = existing.fileSaveOptions
         macTemporaryCredentials = !(values["sessionToken"] ?? "").isEmpty
     }

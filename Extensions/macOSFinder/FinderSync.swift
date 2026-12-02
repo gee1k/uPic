@@ -25,7 +25,14 @@ final class FinderSync: FIFinderSync {
         let menu = NSMenu(title: "uPic")
         let item = NSMenuItem(title: L10n.tr("通过 uPic 上传"), action: #selector(uploadSelection(_:)), keyEquivalent: "")
         item.target = self
-        item.image = MainActor.assumeIsolated { MacUploadGlyph.image(size: 16, template: false) }
+        if let icon = Bundle(for: FinderSync.self).image(forResource: "FinderMenuIcon") {
+            let copy = icon.copy() as? NSImage ?? icon
+            copy.size = NSSize(width: 16, height: 16)
+            copy.isTemplate = false
+            item.image = copy
+        } else {
+            item.image = MainActor.assumeIsolated { MacUploadGlyph.image(size: 16, template: false) }
+        }
         if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }
         item.identifier = NSUserInterfaceItemIdentifier("upic.finder.upload")
         menu.addItem(item)

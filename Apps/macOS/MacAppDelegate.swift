@@ -69,11 +69,14 @@ import UPicUI
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Launch Services can cache a previous build's icon at this same app
-        // path. Use this installation's resource for the Dock and About page.
-        if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
-           let url = Bundle.main.url(forResource: (name as NSString).deletingPathExtension,
-                                     withExtension: "icns"),
-           let icon = NSImage(contentsOf: url) {
+        // path. Load the compiled AppIcon directly from this bundle's asset
+        // catalog first so Liquid Glass / high-res artwork is preserved.
+        if let icon = Bundle.main.image(forResource: "AppIcon") {
+            NSApp.applicationIconImage = icon
+        } else if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+                  let url = Bundle.main.url(forResource: (name as NSString).deletingPathExtension,
+                                            withExtension: "icns"),
+                  let icon = NSImage(contentsOf: url) {
             NSApp.applicationIconImage = icon
         }
         NSApp.servicesProvider = self
