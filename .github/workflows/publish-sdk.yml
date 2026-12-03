@@ -1,0 +1,117 @@
+name: Publish @upic/plugin-sdk
+
+on:
+  push:
+    tags:
+      - 'sdk-v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run only (verify and pack without publishing to npm)
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-sdk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify and publish @upic/plugin-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Verify package metadata and tag version
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
+          const pkg = JSON.parse(await readFile('PluginSDK/package.json', 'utf8'));
+          if (pkg.name !== '@upic/plugin-sdk') {
+            throw new Error(`Unexpected package name: ${pkg.name}`);
+          }
+          if (pkg.private === true) {
+            throw new Error('PluginSDK/package.json must not be marked private');
+          }
+          if (pkg.publishConfig?.access !== 'public') {
+            throw new Error('PluginSDK/package.json must set publishConfig.access to public');
+          }
+          if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)) {
+            throw new Error(`Invalid package version: ${pkg.version}`);
+          }
+          if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME?.startsWith('sdk-v')) {
+            const tagVersion = process.env.GITHUB_REF_NAME.slice('sdk-v'.length);
+            if (tagVersion !== pkg.version) {
+              throw new Error(`Tag ${process.env.GITHUB_REF_NAME} does not match PluginSDK/package.json version ${pkg.version}`);
+            }
+            console.log(`Verified tag ${process.env.GITHUB_REF_NAME} matches @upic/plugin-sdk@${pkg.version}`);
+          } else {
+            console.log(`Manual run for @upic/plugin-sdk@${pkg.version} on ${process.env.GITHUB_REF_NAME}`);
+          }
+          JS
+
+      - name: Install pinned SDK dependencies
+        run: npm --prefix PluginSDK ci
+
+      - name: Run SDK checks and tests
+        run: npm --prefix PluginSDK run check
+
+      - name: Verify independent Python signing vectors
+        run: python3 PluginSDK/tests/reference-vectors.py
+
+      - name: Smoke-test npm pack tarball and CLI binaries
+        run: |
+          set -euo pipefail
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          (cd PluginSDK && npm pack --pack-destination "$SMOKE_DIR")
+          TARBALL="$(ls "$SMOKE_DIR"/upic-plugin-sdk-*.tgz)"
+          TAR_LISTING="$(tar -tvzf "$TARBALL")"
+          grep -Eq '^-..x.*package/scripts/build\.mjs$' <<< "$TAR_LISTING"
+          grep -Eq '^-..x.*package/scripts/package\.mjs$' <<< "$TAR_LISTING"
+          grep -Eq '^-..x.*package/scripts/sign-update\.mjs$' <<< "$TAR_LISTING"
+          cp -R PluginSDK/template "$SMOKE_DIR/consumer"
+          cd "$SMOKE_DIR/consumer"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --save-dev "$TARBALL" typescript@7.0.2
+          npx --no-install tsc --project tsconfig.json
+          npx --no-install upic-plugin-build --plugin .
+          npx --no-install upic-plugin-build --plugin . --check
+          npx --no-install upic-plugin-package --plugin . --out ./dist
+          npx --no-install upic-plugin-sign --help
+
+      - name: Publish @upic/plugin-sdk (dry run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        working-directory: PluginSDK
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --dry-run --access public
+
+      - name: Publish @upic/plugin-sdk to npm
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run) }}
+        working-directory: PluginSDK
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "Error: NPM_TOKEN secret is required for publishing." >&2
+            exit 1
+          fi
+          npm publish --provenance --access public

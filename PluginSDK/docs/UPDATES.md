@@ -32,24 +32,19 @@ manifest 增加以下两个可选字段：
 
 使用 SDK 支持的 Node 22.13 及以上的 22.x，或 24 及以上。签名脚本本身只使用 Node 内建模块；构建/打包仍使用 SDK 的锁定依赖。发行私钥由发布者在仓库之外单独管理；工具读取已有 Ed25519 PKCS#8 PEM 文件，不生成私钥。CI 应使用受保护的临时文件，禁止把私钥、口令或私钥内容作为参数、日志、插件资源提交。当前 CLI 不直接接入硬件密钥或加密 PEM 口令交互。
 
-先获取**公钥**并写入待发布插件的 manifest；确认 `updateURL` 已是你的真实发布地址，然后重新构建、打包：
+先获取**公钥**并写入待发布插件的 manifest；确认 `updateURL` 已是你的真实发布地址，然后重新构建、打包。在安装了 `@upic/plugin-sdk` 的独立插件工程中，直接使用包提供的 `upic-plugin-sign` 与 `upic-plugin-package` CLI：
 
 ```sh
-node PluginSDK/scripts/sign-update.mjs public-key --private-key "$UPIC_SIGNING_KEY"
-npm --prefix PluginSDK run package
-```
-
-上面的路径从 uPic 源码仓库根目录运行，默认打包官方集合。独立插件工程安装本地 SDK tarball 后，改用以下路径；`sign` / `verify` 子命令同样使用这个脚本位置，没有另外的 npm 签名 bin：
-
-```sh
-node node_modules/@upic/plugin-sdk/scripts/sign-update.mjs public-key --private-key "$UPIC_SIGNING_KEY"
+npx --no-install upic-plugin-sign public-key --private-key "$UPIC_SIGNING_KEY"
 npx --no-install upic-plugin-package --plugin . --out ./dist
 ```
+
+若在 `gee1k/uPic` 源码仓库根目录操作，也可直接运行 `node PluginSDK/scripts/sign-update.mjs ...` 与 `npm --prefix PluginSDK run package`（省略 `--plugin` 时默认打包官方集合）。
 
 `public-key` 只输出 Base64 公钥。签名工具从 ZIP 根目录 manifest 派生插件 ID 与版本，核对签名私钥对应 manifest 公钥，并计算实际 ZIP 摘要。无需另外手抄身份或 SHA-256：
 
 ```sh
-node PluginSDK/scripts/sign-update.mjs sign \
+npx --no-install upic-plugin-sign sign \
   --private-key "$UPIC_SIGNING_KEY" \
   --package "$UPIC_PLUGIN_ARCHIVE" \
   --package-url "$UPIC_PACKAGE_URL" \
@@ -69,13 +64,13 @@ SDK 0.9.0 的打包 CLI 同样保护已存在的版本工件：相同 manifest /
 发布前用独立给定的可信公钥验签，并同时核对包摘要和身份：
 
 ```sh
-node PluginSDK/scripts/sign-update.mjs verify \
+npx --no-install upic-plugin-sign verify \
   --metadata "$UPIC_UPDATE_METADATA" \
   --public-key "$UPIC_UPDATE_PUBLIC_KEY" \
   --package "$UPIC_PLUGIN_ARCHIVE"
 ```
 
-确认结果后再由发布者部署版本包和元数据；这些命令不会部署。没有签名公钥的旧插件可用明文 `UPicPluginUpdateOffer` 作为 `updateURL` 响应，但只能手动下载安装并在本机审核，不支持自动激活。
+确认结果后再由发布者部署版本包和元数据；这些命令不会部署。第三方插件作者可将已签名或待索引的扩展提交至社区插件注册表与扩展仓库 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)。没有签名公钥的旧插件可用明文 `UPicPluginUpdateOffer` 作为 `updateURL` 响应，但只能手动下载安装并在本机审核，不支持自动激活。
 
 ## 验证边界
 

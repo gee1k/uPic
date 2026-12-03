@@ -2,23 +2,21 @@
 
 此目录仅演示 multipart 请求和 `{url,id}` 响应。它没有真实上传服务，也不是可直接使用的图床插件。
 
-复制本目录到你自己的工程，使用 Node 22（至少 22.13）或 24 及以上，安装本地 SDK 和类型检查工具。SDK 尚未发布到 npm；先从源码生成一个本地 tarball（路径替换为自己的实际目录）：
+复制本目录到你自己的工程（可直接从已安装的 `node_modules/@upic/plugin-sdk/template` 或仓库 `PluginSDK/template` 复制），使用 Node 22（至少 22.13）或 24 及以上，直接从 npm 安装 `@upic/plugin-sdk` 和类型检查工具：
 
 ```sh
-cd /absolute/path/to/uPic-Next/PluginSDK
-npm ci
-mkdir -p /absolute/path/to/sdk-packages
-npm pack --pack-destination /absolute/path/to/sdk-packages
-
-cd /absolute/path/to/my-plugin
+cd /path/to/my-plugin
 npm init -y
-npm install --save-dev /absolute/path/to/sdk-packages/upic-plugin-sdk-0.14.0.tgz typescript@7.0.2
+npm install --save-dev @upic/plugin-sdk typescript@7.0.2
 npx --no-install tsc --project tsconfig.json
 npx --no-install upic-plugin-build --plugin .
+npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
 ```
 
-tarball 安装会一并安装构建依赖和预生成的 `.d.mts` 类型声明，不依赖 SDK 工作区的 `node_modules`。若为了联合开发而改用 `npm install --save-dev /absolute/path/to/uPic-Next/PluginSDK`，npm 会链接源码目录；须先在该 SDK 目录运行 `npm ci`，修改 JSDoc 后运行 `npm run build:types`。仅在插件目录安装 TypeScript 不会为链接的 SDK 补齐构建依赖。保留插件工程自己的 `package-lock.json`。
+安装包已包含构建依赖、预生成的 `.d.mts` 类型声明以及三个 CLI：`upic-plugin-build`、`upic-plugin-package` 和用于 Ed25519 更新签名的 `upic-plugin-sign`（详见 `node_modules/@upic/plugin-sdk/docs/UPDATES.md`）。不需要克隆 `gee1k/uPic` 源码仓库。保留插件工程自己的 `package-lock.json`。
+
+如需本地联调尚未发布的 SDK 变更，可在 `gee1k/uPic/PluginSDK` 中运行 `npm ci && npm pack --pack-destination /path/to/sdk-packages` 生成本地 `.tgz` 后再安装；若为了联合开发而改用 `npm install --save-dev /path/to/uPic/PluginSDK`，npm 会链接源码目录，须先在该 SDK 目录运行 `npm ci`，修改 JSDoc 后运行 `npm run build:types`。仅在插件目录安装 TypeScript 不会为链接的 SDK 补齐构建依赖。
 
 成功时分别输出 `Built 1 portable plugin`、`Packaged 1 plugin(s)`；当前目录应出现 `plugin.js`，`dist/` 下出现以插件 ID / 版本命名的 `.upicplugin` 和本地 `catalog.json`。这些命令不会发布到服务器。
 
@@ -50,7 +48,7 @@ CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`
 
 | 问题 | 处理方法 |
 | --- | --- |
-| 本地链接的 SDK 找不到 `esbuild` | 按上面的 tarball 流程安装，或在被链接的 SDK 源码目录先运行 `npm ci`。 |
+| 本地链接的 SDK 找不到 `esbuild` | 直接从 npm 安装 `@upic/plugin-sdk`（或使用 `npm pack` 生成的本地 `.tgz`），或在被链接的 SDK 源码目录先运行 `npm ci`。 |
 | `requiredCapabilities requires plugin protocol sdkVersion 2` | 将 manifest 协议改为 `2`，保留实际使用的能力声明，重新构建。 |
 | `Unknown required runtime capability` | 对照当前 SDK 的完整能力表修正名称；不存在的能力不能通过同意权限启用。 |
 | App 提示协议/能力不支持 | 更新 uPic；若必须兼容旧 App，改写插件以只使用旧能力并发布新版本，不要只删掉声明。 |
@@ -58,6 +56,6 @@ CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`
 | 打包或 App 拒绝同版本不同内容 | 增加自己的 `manifest.version` 后重新构建/打包。`--overwrite` 仅覆盖开发输出，不会绕过宿主检查。 |
 | 用户修复旧任务固定的损坏版本 | 提供当时发布的原始 `.upicplugin`；重新编译的同版本新内容不能修复该版本。发布新版只供新任务或明确切换，旧任务仍需要原版本。 |
 
-先通过类型检查，再构建，最后把 `dist/` 中的 `.upicplugin` 通过 uPic 插件页的文件安装入口导入。模板地址是合成域名；本地构建和 hook 检查不证明真实服务上传成功，接入后仍需用自己的测试服务完成实际上传验证。
+先通过类型检查，再构建，最后把 `dist/` 中的 `.upicplugin` 通过 uPic 插件页的文件安装入口导入。模板地址是合成域名；本地构建和 hook 检查不证明真实服务上传成功，接入后仍需用自己的测试服务完成实际上传验证。完成测试后，可将插件发布并提交到社区扩展仓库与注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)，并使用 `npx --no-install upic-plugin-sign` 生成签名更新元数据。
 
 服务支持客户端改名或对象路径时，声明 `fileSaveCapability: "filename"` 或 `"objectKey"`，同时要求协议 2 与 `upload.naming`；不支持时省略。不要在插件中重新生成名称，使用固定 `ctx.file.name` / `ctx.objectKey`，详见安装包中的 `docs/FILE-SAVING.md`。

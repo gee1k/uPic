@@ -76,11 +76,11 @@ SDK 0.14.0 的插件语言目录使当前六个官方包都要求协议 2 的 `m
 
 ## 独立工程与平台边界
 
-SDK 尚未发布到 npm。先按[模板流程](../template/README.md)从源码生成本地 tarball，再在自己的工程安装；所需 Node 范围是 22.13 及以上的 22.x，或 24 及以上。已安装包包含 `src/`、生成的 `.d.mts`、`types.d.ts`、`template/`、`examples/`、作者脚本与文档，不包含仓库测试、Python/OpenSSL oracle、顶层 TypeScript 配置或 `OfficialPlugins/`。
+独立插件工程可直接通过 `npm install --save-dev @upic/plugin-sdk` 安装 SDK（完整流程见[模板说明](../template/README.md)），无需克隆 `gee1k/uPic`；如需测试未发布的 SDK 源码变更，仍可在 `PluginSDK/` 运行 `npm pack` 生成本地 tarball 安装。所需 Node 范围是 22.13 及以上的 22.x，或 24 及以上。已安装包包含 `src/`、生成的 `.d.mts`、`types.d.ts`、`template/`、`examples/`、作者脚本（含 `upic-plugin-build`、`upic-plugin-package`、`upic-plugin-sign` 三个 CLI）与文档，不包含仓库测试、Python/OpenSSL oracle、顶层 TypeScript 配置或 `OfficialPlugins/`。第三方插件可在社区扩展仓库与注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins) 发布与登记。
 
 | 使用位置 | 正确入口 |
 | --- | --- |
-| 独立插件工程 | 模板 `tsconfig.json` + 自己安装的 TypeScript；`npx --no-install tsc --project tsconfig.json`，然后 `npx --no-install upic-plugin-build --plugin .` / `npx --no-install upic-plugin-package --plugin . --out ./dist` |
+| 独立插件工程 | 模板 `tsconfig.json` + 自己安装的 TypeScript；`npx --no-install tsc --project tsconfig.json`，然后 `npx --no-install upic-plugin-build --plugin .`、`npx --no-install upic-plugin-package --plugin . --out ./dist` 与 `npx --no-install upic-plugin-sign ...` |
 | 已安装的合成示例 | 将 `examples/<name>/manifest.json` 和 `plugin.mjs` 复制到自己的工程，同时复制 `template/tsconfig.json`；按模板安装依赖并执行同样命令，不直接修改 `node_modules` |
 | SDK 源码仓库 | `npm ci` 后运行 `npm run check`；独立 Python/OpenSSL 校验从该目录的 `tests/` 运行；省略 `--plugin` 才表示构建仓库的官方集合 |
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createHash, verify } from 'node:crypto';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,5 +86,26 @@ test('CLI exports public key, signs, verifies and refuses output overwrite witho
     assert.equal(run('verify', '--metadata', output, '--public-key', fixture().key).status, 1);
     assert.equal(run('sign', '--private-key', keyFile, '--package', packageFile, '--package-url', url, '--out', keyFile).status, 1);
     assert.equal(await readFile(keyFile, 'utf8'), pem);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('CLI runs reliably when invoked through an executable bin symlink', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'upic-signing-symlink-'));
+  try {
+    const f = fixture(), keyFile = join(directory, 'test-key.pem'), packageFile = join(directory, 'test.upicplugin'), output = join(directory, 'update.json');
+    await writeFile(keyFile, f.privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+    await writeFile(packageFile, f.archive);
+    const cli = fileURLToPath(new URL('../scripts/sign-update.mjs', import.meta.url));
+    const binLink = join(directory, 'upic-plugin-sign');
+    await symlink(cli, binLink);
+    const run = (...args) => spawnSync(binLink, args, { encoding: 'utf8' });
+    const pub = run('public-key', '--private-key', keyFile);
+    assert.equal(pub.status, 0, pub.stderr);
+    assert.equal(pub.stdout.trim(), f.key);
+    const signed = run('sign', '--private-key', keyFile, '--package', packageFile, '--package-url', url, '--out', output);
+    assert.equal(signed.status, 0, signed.stderr);
+    const verified = run('verify', '--metadata', output, '--public-key', f.key, '--package', packageFile);
+    assert.equal(verified.status, 0, verified.stderr);
+    assert.match(verified.stdout, /Verified test\.signed 1\.2\.3 and archive/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -1,4 +1,5 @@
-import { readFile, writeFile, stat } from 'node:fs/promises';
+#!/usr/bin/env node
+import { readFile, writeFile, stat, realpath } from 'node:fs/promises';
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -50,7 +51,7 @@ export async function main(args) {
     out: { type: 'string' }, metadata: { type: 'string' }, 'public-key': { type: 'string' }, help: { type: 'boolean' }
   } });
   if (values.help || positionals.length === 0) {
-    console.log('sign-update.mjs public-key --private-key KEY.pem\nsign-update.mjs sign --package PLUGIN.upicplugin --package-url HTTPS_URL --private-key KEY.pem --out UPDATE.json\nsign-update.mjs verify --metadata UPDATE.json --public-key BASE64 [--package PLUGIN.upicplugin]');
+    console.log('upic-plugin-sign public-key --private-key KEY.pem\nupic-plugin-sign sign --package PLUGIN.upicplugin --package-url HTTPS_URL --private-key KEY.pem --out UPDATE.json\nupic-plugin-sign verify --metadata UPDATE.json --public-key BASE64 [--package PLUGIN.upicplugin]');
     return;
   }
   if (positionals.length !== 1) throw new Error('Expected one command');
@@ -75,6 +76,9 @@ export async function main(args) {
   await writeFile(values.out, JSON.stringify(envelope, null, 2) + '\n', { flag: 'wx', mode: 0o644 });
   console.log(`Wrote signed metadata: ${values.out}`);
 }
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  main(process.argv.slice(2)).catch(error => { console.error(`Update metadata: ${error.message}`); process.exitCode = 1; });
+// Resolve npm's .bin symlink before comparing with Node's canonical module URL.
+// Missing argv paths (for example `node -`) must not break library imports.
+const cliEntryPath = process.argv[1] ? await realpath(resolve(process.argv[1])).catch(() => undefined) : undefined;
+if (cliEntryPath && import.meta.url === pathToFileURL(cliEntryPath).href) {
+  await main(process.argv.slice(2)).catch(error => { console.error(`Update metadata: ${error.message}`); process.exitCode = 1; });
 }

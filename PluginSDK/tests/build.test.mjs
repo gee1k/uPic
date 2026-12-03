@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -264,7 +265,7 @@ test('canonical entry symlinks retain all hook checks without changing valid loc
   } finally { await f.cleanup(); }
 });
 
-test('a real npm tarball consumer typechecks every public export and runs both npx bins', async () => {
+test('a real npm tarball consumer typechecks every public export and runs all three npx bins', async () => {
   const f = await fixture();
   try {
     await writeFile(join(f.directory, 'package.json'), JSON.stringify({ name: 'upic-external-author-test', version: '1.0.0', private: true }));
@@ -277,6 +278,11 @@ test('a real npm tarball consumer typechecks every public export and runs both n
     // npm pack also verifies the generated declarations through its real prepack hook.
     const pack = JSON.parse(run('npm', ['pack', '--offline', '--json', '--pack-destination', f.root], sdkRoot))[0];
     const tarball = join(f.root, pack.filename);
+    const tarListing = run('tar', ['-tvzf', tarball], f.root);
+    for (const binScript of ['scripts/build.mjs', 'scripts/package.mjs', 'scripts/sign-update.mjs']) {
+      assert.ok(pack.files.some(file => file.path === binScript), `CLI bin script is shipped: ${binScript}`);
+      assert.match(tarListing, new RegExp(`^-[rwx-]{2}x.*package/${binScript.replace('.', '\\.')}$`, 'm'), `Tarball entry is executable: ${binScript}`);
+    }
     const install = spawnSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--save-dev',
       tarball, 'typescript@7.0.2'], { cwd: f.directory, encoding: 'utf8', timeout: 30_000 });
     if (install.status !== 0) {
@@ -294,17 +300,28 @@ test('a real npm tarball consumer typechecks every public export and runs both n
       await mkdir(bin, { recursive: true });
       await symlink('../@upic/plugin-sdk/scripts/build.mjs', join(bin, 'upic-plugin-build'));
       await symlink('../@upic/plugin-sdk/scripts/package.mjs', join(bin, 'upic-plugin-package'));
+      await symlink('../@upic/plugin-sdk/scripts/sign-update.mjs', join(bin, 'upic-plugin-sign'));
       await symlink('../typescript/bin/tsc', join(bin, 'tsc'));
     }
     const installedSDK = join(f.directory, 'node_modules', '@upic', 'plugin-sdk');
-    assert.equal(JSON.parse(await readFile(join(installedSDK, 'package.json'), 'utf8')).license, 'Apache-2.0');
+    const installedPkg = JSON.parse(await readFile(join(installedSDK, 'package.json'), 'utf8'));
+    assert.equal(installedPkg.name, '@upic/plugin-sdk');
+    assert.equal(installedPkg.private, undefined);
+    assert.equal(installedPkg.license, 'Apache-2.0');
+    assert.deepEqual(installedPkg.publishConfig, { access: 'public' });
+    assert.equal(installedPkg.repository?.url, 'https://github.com/gee1k/uPic.git');
+    assert.equal(installedPkg.repository?.directory, 'PluginSDK');
+    assert.equal(installedPkg.bin?.['upic-plugin-sign'], './scripts/sign-update.mjs');
+    for (const binScript of ['scripts/build.mjs', 'scripts/package.mjs', 'scripts/sign-update.mjs']) {
+      assert.ok(((await stat(join(installedSDK, binScript))).mode & 0o111) !== 0, `Installed script is executable: ${binScript}`);
+    }
     assert.deepEqual(await readFile(join(installedSDK, 'LICENSE')), await readFile(join(sdkRoot, '..', 'LICENSE')));
     assert.ok(pack.files.some(file => file.path === 'LICENSE'));
     assert.ok(pack.files.some(file => file.path === 'declarations/index.d.mts'));
     for (const path of ['scripts/localization.mjs', 'docs/LOCALIZATION.md', 'docs/OBJECT-DELETE.md', 'template/locales/en.json', 'template/locales/zh-Hans.json']) {
       assert.ok(pack.files.some(file => file.path === path), `Localization authoring resource is shipped: ${path}`);
     }
-    assert.ok(!pack.files.some(file => /(?:^|\/)(?:CQuickJS|quickjs\.[ch])(?:\/|$)/.test(file.path)));
+    assert.ok(!pack.files.some(file => /(?:^|\/)(?:CQuickJS|quickjs\.[ch]|tests|OfficialPlugins)(?:\/|$)|^(?:package-lock\.json|tsconfig(?:\.types)?\.json)$/.test(file.path)));
     const exports = Object.keys(await import('../src/index.mjs'));
     const publicTypes = ["import * as SDK from '@upic/plugin-sdk';",
       '/** @type {{ [K in keyof typeof SDK]: 0 extends (1 & typeof SDK[K]) ? never : typeof SDK[K] }} */',
@@ -368,6 +385,43 @@ test('a real npm tarball consumer typechecks every public export and runs both n
       assert.ok(localizedArchive.includes(Buffer.from(path)));
       assert.ok(localizedArchive.includes(Buffer.from(text)));
     }
+    // Verify the third npx bin (upic-plugin-sign) end-to-end against a packaged archive.
+    assert.match(run('npx', ['--no-install', 'upic-plugin-sign', '--help']), /upic-plugin-sign/);
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const keyFile = join(f.root, 'signing-key.pem');
+    await writeFile(keyFile, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+    const publicKeyBase64 = run('npx', ['--no-install', 'upic-plugin-sign', 'public-key', '--private-key', keyFile]).trim();
+    assert.equal(Buffer.from(publicKeyBase64, 'base64').length, 32);
+    const signedMetadata = {
+      ...metadata,
+      version: '0.1.2',
+      updateURL: 'https://updates.example.invalid/example.custom-upload.json',
+      updatePublicKey: publicKeyBase64,
+    };
+    await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(signedMetadata));
+    assert.match(run('npx', ['--no-install', 'upic-plugin-build', '--plugin', '.']), /Built 1 portable plugin/);
+    assert.match(run('npx', ['--no-install', 'upic-plugin-package', '--plugin', '.', '--out', './dist']), /Packaged 1 plugin/);
+    const signedPackage = './dist/example.custom-upload-0.1.2.upicplugin';
+    const updateFile = './dist/update.json';
+    const signOut = run('npx', ['--no-install', 'upic-plugin-sign', 'sign',
+      '--package', signedPackage,
+      '--package-url', 'https://downloads.example.invalid/example.custom-upload-0.1.2.upicplugin',
+      '--private-key', keyFile,
+      '--out', updateFile]);
+    assert.match(signOut, /Wrote signed metadata/);
+    assert.ok(!signOut.includes('PRIVATE KEY'));
+    assert.match(run('npx', ['--no-install', 'upic-plugin-sign', 'verify',
+      '--metadata', updateFile,
+      '--public-key', publicKeyBase64,
+      '--package', signedPackage]), /Verified example\.custom-upload 0\.1\.2 and archive/);
+    const { privateKey: otherKey } = generateKeyPairSync('ed25519');
+    const otherKeyFile = join(f.root, 'other-key.pem');
+    await writeFile(otherKeyFile, otherKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+    const otherPublicKey = run('npx', ['--no-install', 'upic-plugin-sign', 'public-key', '--private-key', otherKeyFile]).trim();
+    const wrongKeyVerify = spawnSync('npx', ['--no-install', 'upic-plugin-sign', 'verify',
+      '--metadata', updateFile, '--public-key', otherPublicKey, '--package', signedPackage],
+      { cwd: f.directory, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(wrongKeyVerify.status, 1);
   } finally { await f.cleanup(); }
 });
 

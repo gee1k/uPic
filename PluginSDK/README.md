@@ -72,7 +72,7 @@ export function finishUpload(ctx) {
 
 这些是作者工具的静态约束，不执行插件代码，不证明所有返回路径都是合法 JSON，也不承诺识别任意间接代码生成。开发和 CI 必须继续执行 JSDoc `checkJs`；原生宿主在真正执行时检查返回类型、权限、内存和时间限制。打包器不是运行时沙箱。
 
-所有公共工具及重要内部函数都有 JSDoc。`npm run typecheck` 使用 TypeScript 严格 `checkJs` 检查公共运行时工具、六家插件和模板，文档中的参数类型参与检查。完整字段说明见 [types.d.ts](types.d.ts)，工具参数与异常见对应 `.mjs`；不需要另写重复的函数类型声明。分发包携带 TypeScript 从 JSDoc 生成的 `.d.mts`，外部项目无需检查 `node_modules` 内的 JS 源码。修改公共 JSDoc 后运行 `npm run build:types`；`npm run check:types` 和 `npm pack` 的 prepack 检查会拒绝过期声明。真实 tarball 安装回归覆盖模板的严格类型检查、全部公共导出及本地 build/package。`endpoint`/`target` 拒绝基址中的编码斜杠 `%2F`、编码反斜杠 `%5C` 和原始反斜杠，不会静默改变路由层级。层级分隔符必须写为 `/`；空格、Unicode、`%25` 及表示字面 `%2F` 的 `%252F` 仍保留。需要把编码分隔符作为路由数据的服务应自行实现 URL 处理，不使用这两个 helper。
+所有公共工具及重要内部函数都有 JSDoc。`npm run typecheck` 使用 TypeScript 严格 `checkJs` 检查公共运行时工具、官方插件和模板，文档中的参数类型参与检查。完整字段说明见 [types.d.ts](types.d.ts)，工具参数与异常见对应 `.mjs`；不需要另写重复的函数类型声明。分发包携带 TypeScript 从 JSDoc 生成的 `.d.mts`，外部项目无需检查 `node_modules` 内的 JS 源码。修改公共 JSDoc 后运行 `npm run build:types`；`npm run check:types` 和 `npm pack` 的 prepack 检查会拒绝过期声明。真实 tarball 安装回归覆盖模板的严格类型检查、全部公共导出及本地 `upic-plugin-build` / `upic-plugin-package` / `upic-plugin-sign`。`endpoint`/`target` 拒绝基址中的编码斜杠 `%2F`、编码反斜杠 `%5C` 和原始反斜杠，不会静默改变路由层级。层级分隔符必须写为 `/`；空格、Unicode、`%25` 及表示字面 `%2F` 的 `%252F` 仍保留。需要把编码分隔符作为路由数据的服务应自行实现 URL 处理，不使用这两个 helper。
 
 ## 通用工具
 
@@ -166,12 +166,25 @@ npm --prefix PluginSDK run package
 
 `check` 依次检查 JSDoc 类型、产物是否过期、协议/发布/构建回归。构建测试还验证各包没有其他服务的代码、未使用工具被移除、模块依赖不可跨插件、两个 ABI globals、不同绝对目录构建及 ZIP 字节一致。Node VM 中不注入 Node、DOM、URL、fetch 或定时器；这不替代 QuickJS、URLSession 和实际云端验证。
 
-第三方开发不需要复制官方目录或写仓库相对 SDK 导入。将 `template/` 复制到独立目录，按[模板说明](template/README.md)安装本地 SDK。SDK 尚未发布到 npm。也可直接调用仓库 CLI：
+第三方开发不需要克隆 `gee1k/uPic`、复制官方目录或写仓库相对 SDK 导入。在独立工程中直接从 npm 安装 `@upic/plugin-sdk` 与 TypeScript，使用包内三个 CLI（完整起步步骤见[模板说明](template/README.md)）：
+
+```sh
+npm init -y
+npm install --save-dev @upic/plugin-sdk typescript@7.0.2
+npx --no-install tsc --project tsconfig.json
+npx --no-install upic-plugin-build --plugin .
+npx --no-install upic-plugin-build --plugin . --check
+npx --no-install upic-plugin-package --plugin . --out ./dist
+npx --no-install upic-plugin-sign --help
+```
+
+安装包内含 `template/` 与 `examples/` 作为起步参考。第三方插件可通过社区扩展仓库与插件注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins) 发布、索引与分享。若在 `gee1k/uPic` 源码仓库内联调未发布的 SDK，也可直接调用仓库脚本：
 
 ```sh
 node PluginSDK/scripts/build.mjs --plugin /path/to/my-plugin
 node PluginSDK/scripts/build.mjs --plugin /path/to/my-plugin --check
 node PluginSDK/scripts/package.mjs --plugin /path/to/my-plugin --out /path/to/releases
+node PluginSDK/scripts/sign-update.mjs --help
 ```
 
 单插件命令只处理指定目录。省略 `--plugin` 则处理源码仓库中的官方集合；tarball 不含这个兄弟目录，独立作者必须传 `--plugin`。上方 `npm run check` / Python 命令也仅用于源码仓库，不能在已安装的 `node_modules` 包中运行完整测试。示例复用、运行环境和平台边界见[独立工程说明](docs/COMPATIBILITY.md#独立工程与平台边界)。`package` 先重新构建，输出 ZIP 包含根目录 `manifest.json`、`plugin.js` 及可选声明的 `locales/*.json`；固定时间戳、文件顺序、ZIP STORE 编码保证同输入同字节。输出的 `catalog.json` 只是本地校验清单，不是已部署更新源或发布者签名。
@@ -210,7 +223,7 @@ SDK 0.12.0 增加密码派生 `pbkdf2SHA256`，固定 CommonCrypto PBKDF2-HMAC-S
 
 SDK 0.13.0 增加文件保存能力声明与 `upload.naming` 兼容性门槛。宿主传入固定的上传 basename / objectKey，插件继续负责服务协议与路径编码；[合同](docs/FILE-SAVING.md)。四个官方对象存储包独立升级，旧 ZIP 保留。
 
-SDK 0.14.0 增加插件自己的静态语言目录、`metadata.localization` 门槛与构建/ZIP/签名更新校验；[合同](docs/LOCALIZATION.md)。语言文件属于插件版本内容，内联默认文案与旧包继续保留。没有发布到 npm。
+SDK 0.14.0 增加插件自己的静态语言目录、`metadata.localization` 门槛与构建/ZIP/签名更新校验（[合同](docs/LOCALIZATION.md)），并导出 `upic-plugin-build`、`upic-plugin-package`、`upic-plugin-sign` 三个 CLI 以支持 `@upic/plugin-sdk` 独立公开 npm 发布。语言文件属于插件版本内容，内联默认文案与旧包继续保留。
 
 ## 许可
 

@@ -1,9 +1,27 @@
 {
   "name": "@upic/plugin-sdk",
   "version": "0.14.0",
-  "private": true,
   "license": "Apache-2.0",
   "description": "Provider-neutral ESM helpers, documented ABI types and portable uPic plugin build tools",
+  "homepage": "https://upic.svend.cc/plugins/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gee1k/uPic.git",
+    "directory": "PluginSDK"
+  },
+  "bugs": "https://github.com/gee1k/uPic/issues",
+  "keywords": [
+    "upic",
+    "plugin",
+    "sdk",
+    "image-uploader",
+    "macos",
+    "ios",
+    "quickjs"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
@@ -31,7 +49,8 @@
   },
   "bin": {
     "upic-plugin-build": "./scripts/build.mjs",
-    "upic-plugin-package": "./scripts/package.mjs"
+    "upic-plugin-package": "./scripts/package.mjs",
+    "upic-plugin-sign": "./scripts/sign-update.mjs"
   },
   "dependencies": {
     "acorn": "8.18.0",
