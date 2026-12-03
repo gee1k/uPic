@@ -20,9 +20,21 @@ on:
           - lsky
           - webdav
           - custom-http
+      package_base_url:
+        description: Base HTTPS URL for immutable .upicplugin package files (no redirects)
+        type: string
+        required: true
+        default: https://upic.svend.cc/plugins/updates/packages
+      sign_updates:
+        description: Sign update metadata with UPIC_PLUGIN_SIGNING_KEY secret when configured
+        type: boolean
+        required: false
+        default: true
 
-# This workflow only prepares reviewable artifacts. It has no release write
-# permission, signing keys, npm credentials or deployed update URL.
+# This workflow only prepares downloadable release artifacts (packages/ and
+# updates/). It has no repository write permission, npm credentials, or live
+# deployment step. Optional Ed25519 signing runs only when sign_updates is true
+# and the UPIC_PLUGIN_SIGNING_KEY secret is configured.
 permissions:
   contents: read
 
@@ -47,35 +59,206 @@ jobs:
       - name: Select independently versioned artifacts
         env:
           PLUGIN_SELECTION: ${{ inputs.plugin }}
+          PACKAGE_BASE_URL: ${{ inputs.package_base_url }}
         run: |
           node --input-type=module <<'JS'
-          import { mkdir, readFile, copyFile, writeFile } from 'node:fs/promises';
+          import { mkdir, readFile, copyFile, writeFile, rm } from 'node:fs/promises';
           import { createHash } from 'node:crypto';
           import { join, basename } from 'node:path';
+          import { readPackage, secureURL } from './PluginSDK/scripts/update-format.mjs';
+
+          const allowedSelections = [
+            'all', 's3', 'oss', 'cos', 'qiniu', 'see',
+            'imgur', 'github', 'lsky', 'webdav', 'custom-http',
+          ];
           const selection = process.env.PLUGIN_SELECTION;
-          if (!['all', 's3', 'oss', 'cos', 'qiniu', 'see', 'imgur', 'github', 'lsky', 'webdav', 'custom-http'].includes(selection)) {
+          if (!allowedSelections.includes(selection)) {
             throw new Error('Unknown plugin selection');
           }
+
+          const rawBaseURL = (process.env.PACKAGE_BASE_URL ?? '').trim();
+          const normalizedBaseURL = rawBaseURL.replace(/\/+$/, '');
+          secureURL(normalizedBaseURL);
+          const parsedBase = new URL(normalizedBaseURL);
+          if (parsedBase.search || parsedBase.hash) {
+            throw new Error('package_base_url must not include query parameters or a fragment');
+          }
+
           const source = 'OfficialPlugins/dist';
           const destination = 'artifacts/plugin-release';
-          const catalog = JSON.parse(await readFile(join(source, 'catalog.json'), 'utf8'));
-          catalog.plugins = catalog.plugins.filter(plugin =>
+          const packagesDir = join(destination, 'packages');
+          const updatesDir = join(destination, 'updates');
+
+          const distCatalog = JSON.parse(await readFile(join(source, 'catalog.json'), 'utf8'));
+          const selected = distCatalog.plugins.filter(plugin =>
             selection === 'all' || plugin.id === `app.upic.${selection}`);
-          if (catalog.plugins.length !== (selection === 'all' ? 10 : 1)) {
+          if (selected.length !== (selection === 'all' ? 10 : 1)) {
             throw new Error('Missing requested package');
           }
-          await mkdir(destination, { recursive: true });
-          for (const plugin of catalog.plugins) {
+
+          await rm(destination, { recursive: true, force: true });
+          await mkdir(packagesDir, { recursive: true });
+          await mkdir(updatesDir, { recursive: true });
+
+          const catalogEntries = [];
+          for (const plugin of selected) {
             if (basename(plugin.file) !== plugin.file) throw new Error('Invalid package path');
-            const archive = await readFile(join(source, plugin.file));
-            if (createHash('sha256').update(archive).digest('hex') !== plugin.sha256) {
-              throw new Error('Package checksum mismatch');
+            const archivePath = join(source, plugin.file);
+            const archive = await readFile(archivePath);
+            const sha256 = createHash('sha256').update(archive).digest('hex');
+            if (sha256 !== plugin.sha256) {
+              throw new Error(`Package checksum mismatch for ${plugin.id}`);
             }
-            await copyFile(join(source, plugin.file), join(destination, plugin.file));
+
+            const { manifest: archiveManifest } = readPackage(archive);
+            if (archiveManifest.id !== plugin.id || archiveManifest.version !== plugin.version) {
+              throw new Error(`Archive manifest mismatch for ${plugin.id}`);
+            }
+
+            const slug = plugin.id.replace(/^app\.upic\./, '');
+            const sourceManifest = JSON.parse(
+              await readFile(join('OfficialPlugins', slug, 'manifest.json'), 'utf8')
+            );
+            if (
+              sourceManifest.id !== archiveManifest.id ||
+              sourceManifest.version !== archiveManifest.version ||
+              sourceManifest.updateURL !== archiveManifest.updateURL ||
+              sourceManifest.updatePublicKey !== archiveManifest.updatePublicKey
+            ) {
+              throw new Error(`Source manifest disagrees with packaged archive for ${plugin.id}`);
+            }
+            if (!sourceManifest.updateURL || !sourceManifest.updatePublicKey) {
+              throw new Error(`Missing updateURL or updatePublicKey in ${plugin.id} manifest`);
+            }
+            const updateURL = secureURL(sourceManifest.updateURL);
+            const packageURL = secureURL(`${normalizedBaseURL}/${plugin.file}`);
+
+            await copyFile(archivePath, join(packagesDir, plugin.file));
+            catalogEntries.push({
+              id: plugin.id,
+              version: plugin.version,
+              packageFile: plugin.file,
+              packageURL,
+              updateURL,
+              updatePublicKey: sourceManifest.updatePublicKey,
+              sha256,
+            });
           }
-          await writeFile(join(destination, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
-          console.log(`Prepared ${catalog.plugins.length} package(s); nothing was published.`);
+
+          const updateCatalog = {
+            schemaVersion: 1,
+            signed: false,
+            packageBaseURL: normalizedBaseURL,
+            plugins: catalogEntries,
+          };
+          await writeFile(
+            join(updatesDir, 'catalog.json'),
+            JSON.stringify(updateCatalog, null, 2) + '\n'
+          );
+          console.log(`Prepared ${catalogEntries.length} package(s) in ${packagesDir}; nothing was published.`);
           JS
+      - name: Sign and verify update metadata
+        shell: bash
+        env:
+          SIGN_UPDATES: ${{ inputs.sign_updates }}
+          UPIC_PLUGIN_SIGNING_KEY: ${{ secrets.UPIC_PLUGIN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "${SIGN_UPDATES}" != "true" ]; then
+            echo "Signing disabled by sign_updates input; skipping Ed25519 update metadata."
+            exit 0
+          fi
+          if [ -z "${UPIC_PLUGIN_SIGNING_KEY}" ]; then
+            echo "::notice::UPIC_PLUGIN_SIGNING_KEY secret is not configured; skipping Ed25519 update signing."
+            exit 0
+          fi
+
+          umask 077
+          KEY_FILE="$(mktemp "${RUNNER_TEMP}/upic-signing-key.XXXXXX")"
+          chmod 600 "${KEY_FILE}"
+          echo "UPIC_SIGNING_KEY_FILE=${KEY_FILE}" >> "${GITHUB_ENV}"
+          printf '%s\n' "${UPIC_PLUGIN_SIGNING_KEY}" > "${KEY_FILE}"
+          unset UPIC_PLUGIN_SIGNING_KEY
+
+          KEY_FILE="${KEY_FILE}" node --input-type=module <<'JS'
+          import { readFile, writeFile } from 'node:fs/promises';
+          import { execFileSync } from 'node:child_process';
+          import { join } from 'node:path';
+
+          const keyFile = process.env.KEY_FILE;
+          if (!keyFile) throw new Error('Missing temporary signing key path');
+
+          const derivedPublicKey = execFileSync(
+            process.execPath,
+            ['PluginSDK/scripts/sign-update.mjs', 'public-key', '--private-key', keyFile],
+            { encoding: 'utf8' }
+          ).trim();
+
+          const updatesDir = 'artifacts/plugin-release/updates';
+          const packagesDir = 'artifacts/plugin-release/packages';
+          const catalogPath = join(updatesDir, 'catalog.json');
+          const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
+
+          for (const plugin of catalog.plugins) {
+            const slug = plugin.id.replace(/^app\.upic\./, '');
+            const manifest = JSON.parse(
+              await readFile(join('OfficialPlugins', slug, 'manifest.json'), 'utf8')
+            );
+            if (manifest.updatePublicKey !== derivedPublicKey || plugin.updatePublicKey !== derivedPublicKey) {
+              throw new Error(
+                `Signing key public key does not match manifest updatePublicKey for ${plugin.id}`
+              );
+            }
+
+            const packagePath = join(packagesDir, plugin.packageFile);
+            const metadataPath = join(updatesDir, `${plugin.id}.json`);
+            execFileSync(
+              process.execPath,
+              [
+                'PluginSDK/scripts/sign-update.mjs',
+                'sign',
+                '--package', packagePath,
+                '--package-url', plugin.packageURL,
+                '--private-key', keyFile,
+                '--out', metadataPath,
+              ],
+              { stdio: 'inherit' }
+            );
+            execFileSync(
+              process.execPath,
+              [
+                'PluginSDK/scripts/sign-update.mjs',
+                'verify',
+                '--metadata', metadataPath,
+                '--public-key', manifest.updatePublicKey,
+                '--package', packagePath,
+              ],
+              { stdio: 'inherit' }
+            );
+          }
+
+          catalog.signed = true;
+          await writeFile(catalogPath, JSON.stringify(catalog, null, 2) + '\n');
+          console.log(`Signed and verified ${catalog.plugins.length} update metadata file(s); nothing was published.`);
+          JS
+      - name: Scrub temporary signing key
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          candidates=()
+          if [ -n "${UPIC_SIGNING_KEY_FILE:-}" ]; then
+            candidates+=("${UPIC_SIGNING_KEY_FILE}")
+          fi
+          if [ -n "${RUNNER_TEMP:-}" ]; then
+            candidates+=("${RUNNER_TEMP}"/upic-signing-key.*)
+          fi
+          for path in ${candidates[@]+"${candidates[@]}"}; do
+            if [ -f "${path}" ]; then
+              node -e 'const fs = require("node:fs"); const p = process.argv[1]; const size = fs.statSync(p).size; fs.writeFileSync(p, Buffer.alloc(size)); fs.unlinkSync(p);' "${path}"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: plugin-release-candidate-${{ inputs.plugin }}-${{ github.run_number }}

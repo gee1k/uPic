@@ -1,10 +1,12 @@
 {
   "id": "app.upic.custom-http",
   "name": "自定义 HTTP 接口",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "连接任意自定义 HTTP 上传接口，支持 POST/PUT、自定义请求头、Multipart/二进制/JSON Base64 请求体及 JSON 路径结果提取。",
+  "updateURL": "https://upic.svend.cc/plugins/updates/app.upic.custom-http.json",
+  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "entry": "plugin.js",
   "allowedHosts": [],
   "endpointFields": [
