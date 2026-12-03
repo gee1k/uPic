@@ -15,7 +15,7 @@ export function text(value, label) {
 
 /**
  * Read a nonempty ordinary configuration field, optionally using a default.
- * @param {import('../types.js').UPicContext} ctx Current task snapshot.
+ * @param {Pick<import('../types.js').UPicContext, 'config'>} ctx Current task snapshot.
  * @param {string} name Manifest field ID.
  * @param {string} [fallback] Default when the field is absent or empty.
  * @returns {string} Validated configuration text.
@@ -28,7 +28,7 @@ export function field(ctx, name, fallback) {
 
 /**
  * Read a required credential; errors reveal only the field ID.
- * @param {import('../types.js').UPicContext} ctx Current task snapshot.
+ * @param {Pick<import('../types.js').UPicContext, 'secrets'>} ctx Current task snapshot.
  * @param {string} name Secret field ID in the manifest.
  * @returns {string} Unchanged credential text.
  * @throws {Error} When missing or unsafe for a request field.
@@ -37,7 +37,7 @@ export function secret(ctx, name) { return text(ctx.secrets[name], name); }
 
 /**
  * Read an optional credential without converting an absent value to the string "undefined".
- * @param {import('../types.js').UPicContext} ctx Current task snapshot.
+ * @param {Pick<import('../types.js').UPicContext, 'secrets'>} ctx Current task snapshot.
  * @param {string} name Secret field ID in the manifest.
  * @returns {string} Validated credential or an empty string.
  * @throws {Error} When a supplied credential contains control characters.

@@ -4,7 +4,7 @@ export { encode, encodePath, endpoint, hexBase64, target, urlBase64, utcTimestam
 export { base64, digest, hmac } from './crypto.mjs';
 export { digestBytes, hmacBytes } from './bytes-crypto.mjs';
 export { convertBytes, decodeUTF8 } from './bytes.mjs';
-export { expectStatus, jsonObject, jsonResponse, responseHeader } from './response.mjs';
+export { deleteJSONResponse, expectStatus, jsonObject, jsonResponse, responseBody, responseHeader } from './response.mjs';
 export { queryString } from './query.mjs';
 export { randomBytes, hkdfSHA256, rsaSign } from './key-material.mjs';
 export { aesGCMSeal, aesGCMOpen, chachaPolySeal, chachaPolyOpen } from './aead.mjs';

@@ -35,11 +35,11 @@ function walk(node, visit) {
  * This catches common unsupported constructs, not every possible runtime behavior or obfuscation.
  * The native VM remains responsible for capabilities, return values, limits and task authorization.
  * @param {string} source UTF-8 .mjs source to parse; never evaluated.
- * @param {{path: string, entry?: boolean}} options Diagnostic path and entry-module flag.
+ * @param {{path: string, entry?: boolean, requireDeleteHooks?: boolean}} options Diagnostic path, entry-module flag, and optional object.delete hook requirement.
  * @returns {void}
  * @throws {Error} For runtime import, unavailable unbound globals or invalid ABI hook declarations.
  */
-export function validateSource(source, { path, entry = false }) {
+export function validateSource(source, { path, entry = false, requireDeleteHooks = false }) {
   let program;
   try { program = parse(source, { ecmaVersion: 2022, sourceType: 'module', locations: true, ranges: true }); }
   catch (error) {
@@ -82,7 +82,13 @@ export function validateSource(source, { path, entry = false }) {
     }
   }
   const moduleScope = scopes.scopes.find(scope => scope.type === 'module');
-  for (const hook of ['prepareUpload', 'finishUpload']) {
+  const requiredHooks = requireDeleteHooks
+    ? ['prepareUpload', 'finishUpload', 'prepareDelete', 'finishDelete']
+    : ['prepareUpload', 'finishUpload'];
+  if (!requireDeleteHooks && (exports.has('prepareDelete') || exports.has('finishDelete'))) {
+    fail(program, 'prepareDelete and finishDelete require sdkVersion 2 and requiredCapabilities including object.delete.');
+  }
+  for (const hook of requiredHooks) {
     const local = exports.get(hook);
     const declaration = local && declarations.get(local);
     if (!declaration || !['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(declaration.type)) {

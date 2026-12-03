@@ -1,0 +1,49 @@
+{
+  "id": "app.upic.lsky",
+  "name": "兰空图床 (Lsky Pro)",
+  "version": "0.1.0",
+  "sdkVersion": 2,
+  "publisher": "uPic",
+  "description": "连接自建兰空图床 (Lsky Pro v2)，支持存储策略选择与远端删除。",
+  "homepage": "https://docs.lsky.pro/",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": [
+    "endpoint"
+  ],
+  "requiredCapabilities": [
+    "metadata.localization",
+    "object.delete"
+  ],
+  "defaultLocale": "zh-Hans",
+  "localizations": {
+    "en": "locales/en.json",
+    "zh-Hans": "locales/zh-Hans.json"
+  },
+  "fields": [
+    {
+      "id": "endpoint",
+      "label": "图床地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://img.example.com",
+      "help": "填写兰空图床站点 HTTPS 根地址（如 https://img.example.com），无需包含 /api/v1/upload。"
+    },
+    {
+      "id": "token",
+      "label": "API Token",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "secret",
+      "help": "在兰空图床获取的 API Bearer Token，仅填写令牌本身（不含 Bearer 前缀）。"
+    },
+    {
+      "id": "strategyId",
+      "label": "存储策略 ID",
+      "type": "text",
+      "required": false,
+      "placeholder": "1",
+      "help": "可选；填写正整数策略 ID 以指定存储策略，留空则使用账号默认策略。"
+    }
+  ]
+}

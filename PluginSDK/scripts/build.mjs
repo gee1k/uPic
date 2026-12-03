@@ -57,9 +57,13 @@ export async function bundlePlugin(directory) {
   catch (error) {
     throw new AuthoringError(error?.constructor === Error && !error.code ? error.message : 'Cannot read declared localization catalogs', { file: 'locales/' });
   }
+  const supportsDelete = Boolean(manifest.requiredCapabilities?.includes('object.delete'));
+  const entryContents = supportsDelete
+    ? "import { prepareUpload, finishUpload, prepareDelete, finishDelete } from './plugin.mjs';\nglobalThis.prepareUpload = prepareUpload;\nglobalThis.finishUpload = finishUpload;\nglobalThis.prepareDelete = prepareDelete;\nglobalThis.finishDelete = finishDelete;"
+    : "import { prepareUpload, finishUpload } from './plugin.mjs';\nglobalThis.prepareUpload = prepareUpload;\nglobalThis.finishUpload = finishUpload;";
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "import { prepareUpload, finishUpload } from './plugin.mjs';\nglobalThis.prepareUpload = prepareUpload;\nglobalThis.finishUpload = finishUpload;",
+    stdin: { contents: entryContents,
       resolveDir: root, sourcefile: 'abi-entry.mjs', loader: 'js' },
     bundle: true, write: false, platform: 'neutral', format: 'iife', target: 'es2020',
     treeShaking: true, charset: 'ascii', legalComments: 'none', metafile: true, logLevel: 'silent',
@@ -73,7 +77,7 @@ export async function bundlePlugin(directory) {
     plugins: [{ name: 'portable-local-modules', setup(builder) {
       builder.onLoad({ filter: /\.mjs$/ }, async args => {
         const contents = await readFile(args.path, 'utf8');
-        validateSource(contents, { path: relative(root, args.path), entry: args.path === entryPath });
+        validateSource(contents, { path: relative(root, args.path), entry: args.path === entryPath, requireDeleteHooks: supportsDelete });
         return { contents, loader: 'js' };
       });
       builder.onResolve({ filter: /.*/ }, async args => {

@@ -1,7 +1,7 @@
 /** Hook ABI 1, used by manifest protocols 1 and 2. JSON values cross the native/JavaScript boundary. */
 
 /** Native additions explicitly enforced by manifest protocol 2; these grant no permissions. */
-export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization';
+export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization' | 'object.delete';
 
 /** Service-controlled naming, a client-chosen basename, or a complete decoded object key. */
 export type UPicFileSaveCapability = 'serverAssigned' | 'filename' | 'objectKey';
@@ -289,6 +289,16 @@ export interface UPicContext {
   nowSeconds: number;
 }
 
+/** Optional pre-upload setup request executed before the main transfer (for example WebDAV MKCOL). */
+export interface UPicPreflightRequest {
+  /** Permitted preflight method. */
+  method: 'MKCOL';
+  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  url: string;
+  /** Explicit request headers. */
+  headers: Record<string, string>;
+}
+
 /** One native HTTP transfer. Requests containing credentials are sensitive checkpoints. */
 export interface UPicPreparedUpload {
   /** Absolute permitted HTTPS destination; native host revalidates authorization. */
@@ -297,14 +307,19 @@ export interface UPicPreparedUpload {
   method: 'POST' | 'PUT' | 'PATCH';
   /** Explicit headers. The host owns multipart Content-Type/boundary and transport headers. */
   headers: Record<string, string>;
-  /** File body or multipart fields plus one host-streamed file; plugins never open paths. */
-  body: { kind: 'file' } | { kind: 'multipart'; fields: Record<string, string>; fileField: string };
+  /** Raw file body, host-streamed multipart form, or host-encoded JSON object with Base64 file field; plugins never open paths. */
+  body:
+    | { kind: 'file' }
+    | { kind: 'multipart'; fields: Record<string, string>; fileField: string }
+    | { kind: 'json-base64'; fields: Record<string, string>; fileField: string };
   /** Safe to retry the same bytes/key; does not guarantee no extra bucket versions. */
   idempotent: boolean;
   /** Latest Unix second to start a new transfer; expired requests must be re-prepared. */
   expiresAt?: number;
   /** Optional planned public URL; finishUpload must still validate provider success. */
   resultURL?: string;
+  /** Optional ordered preflight requests (maximum 16, e.g. WebDAV MKCOL) executed before the upload. */
+  preflight?: UPicPreflightRequest[];
 }
 
 /** Bounded response delivered by the host after its transfer completes. */
@@ -347,6 +362,86 @@ export type UPicPrepareUpload = (ctx: UPicContext) => UPicPreparedUpload;
  * @throws A fixed error if the service did not confirm success; never expose its raw body.
  */
 export type UPicFinishUpload = (ctx: UPicFinishContext) => UPicResult;
+
+/** Persisted upload record metadata delivered to optional object.delete hooks. */
+export interface UPicDeleteRecord {
+  /** Decoded remote object key (used by object-storage, GitHub, and WebDAV providers). */
+  remoteKey?: string;
+  /** Optional non-secret remote object/file ID (for example Git blob SHA or Lsky image key). */
+  remoteID?: string;
+  /** Public HTTPS URL recorded when the upload succeeded. */
+  url: string;
+  /** Display filename of the uploaded record. */
+  filename: string;
+}
+
+/** Immutable task input passed to prepareDelete(ctx). Requires protocol 2 capability object.delete. */
+export interface UPicDeleteContext {
+  /** Ordinary manifest configuration values; supplied values are strings, optional keys may be absent. */
+  config: Record<string, string | undefined>;
+  /** Only this destination's declared secret values; optional keys may be absent. Never log or include in results. */
+  secrets: Record<string, string | undefined>;
+  /** Metadata identifying the previously uploaded object to delete. */
+  record: UPicDeleteRecord;
+  /** Optional ISO 8601 UTC task timestamp supplied by the host. */
+  timestamp?: string;
+  /** Optional task clock in Unix seconds for deterministic signing. */
+  nowSeconds?: number;
+}
+
+/** One native HTTP remote-delete request produced by prepareDelete(ctx). */
+export interface UPicPreparedDelete {
+  /** Permitted HTTP method for remote deletion (DELETE, or POST for RPC-style delete APIs such as Qiniu RS). */
+  method: 'DELETE' | 'POST';
+  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  url: string;
+  /** Explicit request headers. */
+  headers: Record<string, string>;
+  /** Optional UTF-8 request body (for example GitHub Contents API DELETE JSON payload). */
+  body?: string;
+}
+
+/** Bounded HTTP response delivered to finishDelete(ctx). */
+export interface UPicDeleteResponse {
+  /** Numeric HTTP response status. */
+  status: number;
+  /** Response header dictionary. */
+  headers: Record<string, string>;
+  /** Text response body; provider-controlled, potentially containing secrets. Never echo it in errors. */
+  bodyText: string;
+  /** Optional alias matching UPicResponse.body when provided by a host. */
+  body?: string;
+}
+
+/** Completion input passed to finishDelete(ctx). */
+export interface UPicFinishDeleteContext extends UPicDeleteContext {
+  /** Optional prepared delete request returned by prepareDelete(ctx). */
+  prepared?: UPicPreparedDelete;
+  /** Completed native delete response to interpret according to this plugin's protocol. */
+  response: UPicDeleteResponse;
+}
+
+/** Confirmed remote-delete outcome. Failures must throw an Error instead of returning false. */
+export interface UPicDeleteResult {
+  /** Always true when the provider confirmed remote deletion. */
+  deleted: true;
+}
+
+/**
+ * Prepare one synchronous remote-delete HTTP request. Requires sdkVersion 2 and object.delete.
+ * @param ctx Immutable delete snapshot.
+ * @returns Delete request plan validated and executed by the host.
+ * @throws A fixed, safe user-facing Error when configuration or record metadata cannot produce a delete request.
+ */
+export type UPicPrepareDelete = (ctx: UPicDeleteContext) => UPicPreparedDelete;
+
+/**
+ * Interpret a remote-delete HTTP response synchronously. Requires sdkVersion 2 and object.delete.
+ * @param ctx Original delete context and completed HTTP response.
+ * @returns Confirmed deletion marker `{ deleted: true }`.
+ * @throws A fixed error if the service did not confirm deletion; never expose its raw body.
+ */
+export type UPicFinishDelete = (ctx: UPicFinishDeleteContext) => UPicDeleteResult;
 
 /** Native synchronous crypto bridge. Primitive encoding semantics are part of ABI 1. */
 export interface UPicHost {

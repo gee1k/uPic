@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8",
+  "version": "0.1.9",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -61,7 +61,8 @@
   "homepage": "https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sig-v4-header-based-auth.html",
   "requiredCapabilities": [
     "upload.naming",
-    "metadata.localization"
+    "metadata.localization",
+    "object.delete"
   ],
   "fileSaveCapability": "objectKey",
   "defaultLocale": "zh-Hans",

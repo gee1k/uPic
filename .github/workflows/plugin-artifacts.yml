@@ -16,6 +16,10 @@ on:
           - qiniu
           - see
           - imgur
+          - github
+          - lsky
+          - webdav
+          - custom-http
 
 # This workflow only prepares reviewable artifacts. It has no release write
 # permission, signing keys, npm credentials or deployed update URL.
@@ -49,7 +53,7 @@ jobs:
           import { createHash } from 'node:crypto';
           import { join, basename } from 'node:path';
           const selection = process.env.PLUGIN_SELECTION;
-          if (!['all', 's3', 'oss', 'cos', 'qiniu', 'see', 'imgur'].includes(selection)) {
+          if (!['all', 's3', 'oss', 'cos', 'qiniu', 'see', 'imgur', 'github', 'lsky', 'webdav', 'custom-http'].includes(selection)) {
             throw new Error('Unknown plugin selection');
           }
           const source = 'OfficialPlugins/dist';
@@ -57,7 +61,7 @@ jobs:
           const catalog = JSON.parse(await readFile(join(source, 'catalog.json'), 'utf8'));
           catalog.plugins = catalog.plugins.filter(plugin =>
             selection === 'all' || plugin.id === `app.upic.${selection}`);
-          if (catalog.plugins.length !== (selection === 'all' ? 6 : 1)) {
+          if (catalog.plugins.length !== (selection === 'all' ? 10 : 1)) {
             throw new Error('Missing requested package');
           }
           await mkdir(destination, { recursive: true });

@@ -1,6 +1,6 @@
 /** @module qiniu Qiniu Kodo form upload restricted to one bucket and object key. */
-import { endpoint, field, jsonResponse, resultURL, secret, target, validateFile } from '@upic/plugin-sdk';
-import { uploadToken } from './signing.mjs';
+import { deleteJSONResponse, endpoint, expectStatus, field, jsonResponse, responseBody, resultURL, safePath, secret, target, validateFile } from '@upic/plugin-sdk';
+import { encodedEntryURI, manageToken, uploadToken } from './signing.mjs';
 
 /**
  * Prepare a Qiniu multipart request with a one-hour, bucket:key-scoped upload token.
@@ -31,4 +31,41 @@ export function finishUpload(ctx) {
   const data = jsonResponse(ctx.response, { label: 'Qiniu' });
   if (data.error || data.key !== ctx.objectKey || typeof data.hash !== 'string' || !data.hash) throw new Error('Qiniu did not confirm the expected object');
   return { url: resultURL(ctx.prepared.resultURL), remoteID: data.key };
+}
+
+const QINIU_RS_HOST = 'rs.qiniuapi.com';
+
+/**
+ * Prepare a Qiniu RS Delete request using a Qiniu V2 management access token.
+ * @param {import('@upic/plugin-sdk').UPicDeleteContext} ctx Immutable delete task snapshot.
+ * @returns {import('@upic/plugin-sdk').UPicPreparedDelete} Signed POST request to Qiniu RS delete API.
+ * @throws {Error} For invalid bucket, missing remote key, or missing credentials.
+ */
+export function prepareDelete(ctx) {
+  const key = safePath(ctx.record?.remoteKey || ctx.record?.remoteID || '');
+  const bucket = field(ctx, 'bucket');
+  if (bucket.includes(':')) throw new Error('Invalid Qiniu bucket name');
+  const path = `/delete/${encodedEntryURI(bucket, key)}`;
+  const authorization = manageToken(secret(ctx, 'accessKey'), secret(ctx, 'secretKey'),
+    { method: 'POST', path, host: QINIU_RS_HOST });
+  return {
+    method: 'POST',
+    url: `https://${QINIU_RS_HOST}${path}`,
+    headers: { Host: QINIU_RS_HOST, Authorization: authorization },
+  };
+}
+
+/**
+ * Validate Qiniu RS Delete response without echoing server bodies.
+ * @param {import('@upic/plugin-sdk').UPicFinishDeleteContext} ctx Delete task and HTTP response.
+ * @returns {import('@upic/plugin-sdk').UPicDeleteResult} Confirmed deletion marker.
+ * @throws {Error} For non-2xx HTTP status or JSON error payload.
+ */
+export function finishDelete(ctx) {
+  expectStatus(ctx.response, { statuses: [200, 204], label: 'Qiniu' });
+  if (responseBody(ctx.response).trim()) {
+    const data = deleteJSONResponse(ctx.response, { statuses: [200], label: 'Qiniu' });
+    if (data.error) throw new Error('Qiniu returned a delete error');
+  }
+  return { deleted: true };
 }

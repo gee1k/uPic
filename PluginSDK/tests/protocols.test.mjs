@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 
-const plugins = ['s3', 'oss', 'cos', 'qiniu', 'see', 'imgur'];
+const plugins = ['s3', 'oss', 'cos', 'qiniu', 'see', 'imgur', 'github', 'lsky', 'webdav', 'custom-http'];
 const root = new URL('../../OfficialPlugins/', import.meta.url);
 const bridge = {
   digest: (algorithm, text, encoding = 'hex') => createHash(algorithm).update(text, 'utf8').digest(encoding),
@@ -37,15 +37,56 @@ const qiniuSigning = await moduleExports(new URL('qiniu/signing.mjs', root));
 const plain = object => JSON.parse(JSON.stringify(object));
 function context(extra = {}) {
   return {
-    config: { endpoint: 'https://bucket.storage.example', publicBaseURL: 'https://cdn.example/images', region: 'us-east-1', bucket: 'examplebucket' },
-    secrets: { accessKey: 'test-access', secretKey: 'test-secret', apiKey: 'test-see', clientID: 'test-client' },
+    config: {
+      endpoint: 'https://bucket.storage.example',
+      publicBaseURL: 'https://cdn.example/images',
+      region: 'us-east-1',
+      bucket: 'examplebucket',
+      owner: 'octocat',
+      repo: 'images',
+      branch: 'main',
+      method: 'POST',
+      bodyMode: 'multipart',
+      fileField: 'file',
+      responseURLTemplate: 'data.url',
+    },
+    secrets: {
+      accessKey: 'test-access',
+      secretKey: 'test-secret',
+      apiKey: 'test-see',
+      clientID: 'test-client',
+      token: 'test-token',
+      username: 'dav-user',
+      password: 'dav-password',
+      authorization: 'Bearer custom-secret',
+    },
     file: { name: '照片 +%.png', mimeType: 'image/png', size: 3,
       sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', md5: '900150983cd24fb0d6963f7d28e17f72' },
     objectKey: 'folder/照片 +%.png', timestamp: '2020-09-13T12:27:40Z', nowSeconds: 1600000060,
     ...extra,
   };
 }
+function deleteContext(extra = {}) {
+  const base = context();
+  return {
+    config: base.config,
+    secrets: base.secrets,
+    record: {
+      remoteKey: base.objectKey,
+      remoteID: 'a'.repeat(40),
+      url: 'https://cdn.example/images/folder/%E7%85%A7%E7%89%87%20%2B%25.png',
+      filename: base.file.name,
+    },
+    timestamp: base.timestamp,
+    nowSeconds: base.nowSeconds,
+    ...extra,
+  };
+}
 function response(body, status = 200) { return { status, headers: {}, body: typeof body === 'string' ? body : JSON.stringify(body) }; }
+function deleteResponse(bodyText, status = 204) {
+  const text = typeof bodyText === 'string' ? bodyText : JSON.stringify(bodyText);
+  return { status, headers: {}, bodyText: text, body: text };
+}
 
 // Public AWS documentation credentials and expected signatures; no real credentials.
 // https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sig-v4-header-based-auth.html
@@ -121,24 +162,54 @@ test('URL encoding preserves slashes, percent literals, Unicode and repeated sep
   assert.throws(() => sdk.target('https://example.com', 'a/../b'), /Dot path/);
 });
 
+const expectedCapabilities = {
+  s3: ['upload.naming', 'metadata.localization', 'object.delete'],
+  oss: ['upload.naming', 'metadata.localization', 'object.delete'],
+  cos: ['upload.naming', 'metadata.localization', 'object.delete'],
+  qiniu: ['upload.naming', 'metadata.localization', 'object.delete'],
+  see: ['metadata.localization'],
+  imgur: ['metadata.localization'],
+  github: ['upload.naming', 'metadata.localization', 'object.delete'],
+  lsky: ['metadata.localization', 'object.delete'],
+  webdav: ['upload.naming', 'metadata.localization', 'object.delete'],
+  'custom-http': ['config.multiline', 'metadata.localization'],
+};
+
 for (const name of plugins) {
-  test(`${name}: manifest matches ABI and standalone script runs without Node or browser globals`, async () => {
+  test(`${name}: manifest matches ABI, bilingual localization is complete, and standalone script runs without Node or browser globals`, async () => {
     const manifest = JSON.parse(await readFile(new URL(`${name}/manifest.json`, root), 'utf8'));
     for (const key of ['id', 'name', 'version', 'sdkVersion', 'publisher', 'description', 'entry', 'allowedHosts', 'endpointFields', 'fields']) assert.ok(Object.hasOwn(manifest, key), key);
-    const controlsKey = ['s3', 'oss', 'cos', 'qiniu'].includes(name);
+    const controlsKey = ['s3', 'oss', 'cos', 'qiniu', 'github', 'webdav'].includes(name);
     assert.equal(manifest.sdkVersion, 2);
     assert.equal(manifest.fileSaveCapability, controlsKey ? 'objectKey' : undefined);
-    assert.deepEqual(manifest.requiredCapabilities, controlsKey ? ['upload.naming', 'metadata.localization'] : ['metadata.localization']);
+    assert.deepEqual(manifest.requiredCapabilities, expectedCapabilities[name]);
     assert.equal(manifest.entry, 'plugin.js');
     assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+    assert.equal(manifest.defaultLocale, 'zh-Hans');
+    assert.deepEqual(manifest.localizations, { en: 'locales/en.json', 'zh-Hans': 'locales/zh-Hans.json' });
     assert.equal(new Set(manifest.fields.map(field => field.id)).size, manifest.fields.length);
     for (const field of manifest.fields) {
       assert.equal(typeof field.required, 'boolean');
       if (field.type === 'secret') {
-        assert.equal(field.credentialRole, ['accessKey', 'clientID'].includes(field.id) ? 'identifier' : 'secret');
+        assert.equal(field.credentialRole, ['accessKey', 'clientID', 'username'].includes(field.id) ? 'identifier' : 'secret');
       }
     }
     for (const field of manifest.endpointFields) assert.equal(manifest.fields.find(item => item.id === field)?.type, 'text');
+    // Verify bilingual catalog completeness for every manifest display slot.
+    for (const localePath of Object.values(manifest.localizations)) {
+      const catalog = JSON.parse(await readFile(new URL(`${name}/${localePath}`, root), 'utf8'));
+      assert.equal(typeof catalog['plugin.name'], 'string');
+      assert.ok(catalog['plugin.name'].trim().length > 0);
+      assert.equal(typeof catalog['plugin.description'], 'string');
+      for (const field of manifest.fields) {
+        assert.ok(typeof catalog[`fields.${field.id}.label`] === 'string' && catalog[`fields.${field.id}.label`].trim().length > 0, `${name}/${localePath}: ${field.id}.label`);
+        if (field.help !== undefined) assert.equal(typeof catalog[`fields.${field.id}.help`], 'string', `${name}/${localePath}: ${field.id}.help`);
+        if (field.placeholder !== undefined) assert.equal(typeof catalog[`fields.${field.id}.placeholder`], 'string', `${name}/${localePath}: ${field.id}.placeholder`);
+        for (const option of field.options ?? []) {
+          assert.ok(typeof catalog[`fields.${field.id}.options.${option.value}.label`] === 'string', `${name}/${localePath}: ${field.id}.options.${option.value}.label`);
+        }
+      }
+    }
     const realm = await load(name);
     for (const global of ['process', 'require', 'Buffer', 'fetch', 'URL', 'setTimeout', 'UPicSDK', 'testModule']) assert.equal(vm.runInContext(`typeof ${global}`, realm), 'undefined');
     const ctx = context();
@@ -150,6 +221,17 @@ for (const name of plugins) {
     const allowed = manifest.allowedHosts.includes(hostname) || manifest.endpointFields.some(field => ctx.config[field] && new URL(ctx.config[field]).hostname === hostname);
     assert.equal(allowed, true, 'request destination is permitted by the manifest');
     assert.throws(() => realm.finishUpload({ ...ctx, prepared, response: response('secret echoed by provider', 403) }), /HTTP 403/);
+    if (manifest.requiredCapabilities.includes('object.delete')) {
+      const delCtx = deleteContext();
+      const delPrepared = plain(realm.prepareDelete(delCtx));
+      assert.ok(['DELETE', 'POST'].includes(delPrepared.method), `${name}: delete method`);
+      assert.equal(typeof delPrepared.headers, 'object');
+      const delHost = new URL(delPrepared.url).hostname;
+      const delAllowed = manifest.allowedHosts.includes(delHost) || manifest.endpointFields.some(field => delCtx.config[field] && new URL(delCtx.config[field]).hostname === delHost);
+      assert.equal(delAllowed, true, `${name}: delete destination is permitted by the manifest`);
+      assert.throws(() => realm.finishDelete({ ...delCtx, response: deleteResponse('SECRET echoed by delete', 403) }),
+        error => /HTTP 403/.test(error.message) && !error.message.includes('SECRET'));
+    }
   });
 }
 test('S3 includes bucket path, session token and exact file hash, without an ACL change', async () => {
@@ -289,4 +371,236 @@ test('S3 prepare and finish preserve encoded space, Unicode, percent and literal
   assert.match(prepared.headers.authorization, /Signature=052209972d49fb6c17c9977d75cc5ae0ad4dd5f6269d42f0db794e0451efdcf2$/);
   assert.deepEqual(plain(plugin.finishUpload({ ...ctx, prepared, response: response('') })),
     { url: `https://cdn.example${path}`, remoteID: ctx.objectKey });
+});
+
+test('S3, OSS, COS and Qiniu remote delete match independent Python signing vectors', async () => {
+  const s3 = await load('s3');
+  const s3Del = plain(s3.prepareDelete(deleteContext()));
+  assert.equal(s3Del.method, 'DELETE');
+  assert.equal(s3Del.url, 'https://bucket.storage.example/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+  assert.equal(s3Del.headers['x-amz-content-sha256'], 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+  assert.match(s3Del.headers.authorization, /Signature=2e19f9a9e4ff63efc9b3254828780ef33bd20b4be5922a24f15874d407f34c5d$/);
+  assert.deepEqual(plain(s3.finishDelete({ ...deleteContext(), response: deleteResponse('', 204) })), { deleted: true });
+  assert.throws(() => s3.finishDelete({ ...deleteContext(), response: deleteResponse('<Error><Code>AccessDenied</Code></Error>', 200) }), /delete error/);
+
+  const oss = await load('oss');
+  const ossCtx = deleteContext();
+  ossCtx.config.region = 'cn-hangzhou';
+  const ossDel = plain(oss.prepareDelete(ossCtx));
+  assert.equal(ossDel.method, 'DELETE');
+  assert.match(ossDel.headers.authorization, /Signature=065100e3818601a8c78f3afafa1a02e90eedc8443a5771ed0bce6a7b7c821ed0$/);
+  assert.deepEqual(plain(oss.finishDelete({ ...ossCtx, response: deleteResponse('', 204) })), { deleted: true });
+  assert.throws(() => oss.finishDelete({ ...ossCtx, response: deleteResponse('<Error><Code>NoSuchKey</Code></Error>', 200) }), /delete error/);
+
+  const cos = await load('cos');
+  const cosDel = plain(cos.prepareDelete(deleteContext()));
+  assert.equal(cosDel.method, 'DELETE');
+  assert.match(cosDel.headers.authorization, /q-signature=876084ed825617a9d8e3494e61c039d2f07b33ef$/);
+  assert.deepEqual(plain(cos.finishDelete({ ...deleteContext(), response: deleteResponse('', 204) })), { deleted: true });
+  assert.throws(() => cos.finishDelete({ ...deleteContext(), response: deleteResponse('<Error><Code>Denied</Code></Error>', 200) }), /delete error/);
+
+  const qiniu = await load('qiniu');
+  const qiniuDel = plain(qiniu.prepareDelete(deleteContext()));
+  assert.equal(qiniuDel.method, 'POST');
+  assert.equal(qiniuDel.url, 'https://rs.qiniuapi.com/delete/ZXhhbXBsZWJ1Y2tldDpmb2xkZXIv54Wn54mHICslLnBuZw==');
+  assert.equal(qiniuDel.headers.Host, 'rs.qiniuapi.com');
+  assert.equal(qiniuDel.headers.Authorization, 'Qiniu test-access:wBJzh_W72YSzKdR59PnPSrXtnyA=');
+  assert.deepEqual(plain(qiniu.finishDelete({ ...deleteContext(), response: deleteResponse('', 200) })), { deleted: true });
+  assert.deepEqual(plain(qiniu.finishDelete({ ...deleteContext(), response: deleteResponse('{}', 200) })), { deleted: true });
+  assert.throws(() => qiniu.finishDelete({ ...deleteContext(), response: deleteResponse('{"error":"no such file"}', 200) }), /delete error/);
+});
+
+test('GitHub Contents API handles json-base64 PUT, raw/jsDelivr URLs, blob SHA remoteID and JSON DELETE', async () => {
+  const plugin = await load('github');
+  const ctx = context();
+  ctx.secrets.token = 'Bearer ghp_synthetic_token';
+  const prepared = plain(plugin.prepareUpload(ctx));
+  assert.equal(prepared.method, 'PUT');
+  assert.equal(prepared.url, 'https://api.github.com/repos/octocat/images/contents/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+  assert.equal(prepared.headers.Authorization, 'Bearer ghp_synthetic_token');
+  assert.equal(prepared.headers['X-GitHub-Api-Version'], '2022-11-28');
+  assert.deepEqual(prepared.body, { kind: 'json-base64', fileField: 'content', fields: { message: 'Upload via uPic', branch: 'main' } });
+  assert.equal(prepared.resultURL, 'https://raw.githubusercontent.com/octocat/images/main/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+  assert.equal(prepared.idempotent, false);
+
+  const cdnCtx = context();
+  cdnCtx.config.customBaseURL = 'https://cdn.jsdelivr.net/gh/octocat/images@main';
+  cdnCtx.config.commitMessage = 'Add screenshot';
+  const cdnPrepared = plain(plugin.prepareUpload(cdnCtx));
+  assert.equal(cdnPrepared.body.fields.message, 'Add screenshot');
+  assert.equal(cdnPrepared.resultURL, 'https://cdn.jsdelivr.net/gh/octocat/images@main/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+
+  const sha = '95b966ae1c166bd92f8ae7d1c313e738c731dfc3';
+  const finished = plain(plugin.finishUpload({ ...cdnCtx, prepared: cdnPrepared, response: response({ content: { sha } }, 201) }));
+  assert.deepEqual(finished, { url: cdnPrepared.resultURL, remoteID: sha });
+  assert.throws(() => plugin.finishUpload({ ...cdnCtx, prepared: cdnPrepared, response: response({ content: { sha: 'not-a-sha' } }, 201) }), /blob SHA/);
+
+  const delCtx = deleteContext();
+  delCtx.record.remoteID = sha;
+  const delPrepared = plain(plugin.prepareDelete(delCtx));
+  assert.equal(delPrepared.method, 'DELETE');
+  assert.equal(delPrepared.url, 'https://api.github.com/repos/octocat/images/contents/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+  assert.deepEqual(JSON.parse(delPrepared.body), { message: 'Delete via uPic', sha, branch: 'main' });
+  assert.deepEqual(plain(plugin.finishDelete({ ...delCtx, response: deleteResponse({ content: null, commit: { sha: '1'.repeat(40) } }, 200) })), { deleted: true });
+  assert.throws(() => plugin.prepareDelete({ ...delCtx, record: { ...delCtx.record, remoteID: '' } }), /sha/i);
+});
+
+test('Lsky Pro v2 handles upload, subpath/suffix normalization, strategy_id, remoteID key and DELETE', async () => {
+  const plugin = await load('lsky');
+  const ctx = context();
+  ctx.config.endpoint = 'https://img.example.com/lsky/api/v1/upload';
+  ctx.config.strategyId = '3';
+  ctx.secrets.token = 'Bearer 1|synthetic-lsky';
+  const prepared = plain(plugin.prepareUpload(ctx));
+  assert.equal(prepared.method, 'POST');
+  assert.equal(prepared.url, 'https://img.example.com/lsky/api/v1/upload');
+  assert.equal(prepared.headers.Authorization, 'Bearer 1|synthetic-lsky');
+  assert.equal(prepared.headers.Accept, 'application/json');
+  assert.deepEqual(prepared.body, { kind: 'multipart', fileField: 'file', fields: { strategy_id: '3' } });
+  assert.equal(prepared.idempotent, false);
+
+  const badStrategy = context();
+  badStrategy.config.strategyId = 'abc';
+  assert.throws(() => plugin.prepareUpload(badStrategy), /positive integer/);
+
+  const finished = plain(plugin.finishUpload({
+    ...ctx,
+    prepared,
+    response: response({ status: true, message: 'success', data: { key: 'U3mMLH', links: { url: 'https://img.example.com/i/U3mMLH.png', delete_url: 'https://img.example.com/secret' } } }),
+  }));
+  assert.deepEqual(finished, { url: 'https://img.example.com/i/U3mMLH.png', remoteID: 'U3mMLH' });
+  assert.throws(() => plugin.finishUpload({ ...ctx, prepared, response: response({ status: false, message: 'SECRET' }) }),
+    error => /did not confirm/.test(error.message) && !error.message.includes('SECRET'));
+
+  const delCtx = deleteContext();
+  delCtx.config.endpoint = 'https://img.example.com/lsky';
+  delCtx.record.remoteID = 'U3mMLH';
+  const delPrepared = plain(plugin.prepareDelete(delCtx));
+  assert.equal(delPrepared.method, 'DELETE');
+  assert.equal(delPrepared.url, 'https://img.example.com/lsky/api/v1/images/U3mMLH');
+  assert.equal(delPrepared.headers.Authorization, 'Bearer test-token');
+  assert.deepEqual(plain(plugin.finishDelete({ ...delCtx, response: deleteResponse({ status: true, message: '删除成功' }, 200) })), { deleted: true });
+  assert.deepEqual(plain(plugin.finishDelete({ ...delCtx, response: deleteResponse('', 204) })), { deleted: true });
+  assert.throws(() => plugin.finishDelete({ ...delCtx, response: deleteResponse({ status: false, message: 'SECRET' }, 200) }),
+    error => /did not confirm/.test(error.message) && !error.message.includes('SECRET'));
+});
+
+test('WebDAV supports Basic Auth PUT, ordered MKCOL preflight, flat paths, nesting limit and DELETE', async () => {
+  const plugin = await load('webdav');
+  const ctx = context({ objectKey: '2026/12/照片 目录/a +%.png' });
+  ctx.config.endpoint = 'https://dav.example.com/dav/uploads';
+  ctx.config.publicBaseURL = 'https://cdn.example.com/uploads';
+  const prepared = plain(plugin.prepareUpload(ctx));
+  const expectedAuth = 'Basic ' + Buffer.from('dav-user:dav-password').toString('base64');
+  assert.equal(prepared.method, 'PUT');
+  assert.equal(prepared.url, 'https://dav.example.com/dav/uploads/2026/12/%E7%85%A7%E7%89%87%20%E7%9B%AE%E5%BD%95/a%20%2B%25.png');
+  assert.equal(prepared.headers.Authorization, expectedAuth);
+  assert.equal(prepared.headers['Content-Type'], 'image/png');
+  assert.deepEqual(prepared.body, { kind: 'file' });
+  assert.equal(prepared.idempotent, true);
+  assert.deepEqual(prepared.preflight, [
+    { method: 'MKCOL', url: 'https://dav.example.com/dav/uploads/2026/', headers: { Authorization: expectedAuth } },
+    { method: 'MKCOL', url: 'https://dav.example.com/dav/uploads/2026/12/', headers: { Authorization: expectedAuth } },
+    { method: 'MKCOL', url: 'https://dav.example.com/dav/uploads/2026/12/%E7%85%A7%E7%89%87%20%E7%9B%AE%E5%BD%95/', headers: { Authorization: expectedAuth } },
+  ]);
+  assert.deepEqual(plain(plugin.finishUpload({ ...ctx, prepared, response: response('', 201) })), {
+    url: 'https://cdn.example.com/uploads/2026/12/%E7%85%A7%E7%89%87%20%E7%9B%AE%E5%BD%95/a%20%2B%25.png',
+    remoteID: ctx.objectKey,
+  });
+
+  // Flat path or disabled MKCOL omits preflight.
+  assert.equal(plugin.prepareUpload(context({ objectKey: 'single.png' })).preflight, undefined);
+  const noMkcol = context({ objectKey: 'a/b/c.png' });
+  noMkcol.config.createDirectories = 'false';
+  assert.equal(plugin.prepareUpload(noMkcol).preflight, undefined);
+
+  // Reject colon in Basic username and >16 nested directories.
+  const badUser = context();
+  badUser.secrets.username = 'bad:user';
+  assert.throws(() => plugin.prepareUpload(badUser), /colon/);
+  const tooDeep = context({ objectKey: Array.from({ length: 17 }, (_, i) => `d${i}`).join('/') + '/a.png' });
+  assert.throws(() => plugin.prepareUpload(tooDeep), /16 levels/);
+
+  const delCtx = deleteContext();
+  delCtx.config.endpoint = 'https://dav.example.com/dav/uploads';
+  const delPrepared = plain(plugin.prepareDelete(delCtx));
+  assert.equal(delPrepared.method, 'DELETE');
+  assert.equal(delPrepared.url, 'https://dav.example.com/dav/uploads/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+  assert.equal(delPrepared.headers.Authorization, expectedAuth);
+  assert.deepEqual(plain(plugin.finishDelete({ ...delCtx, response: deleteResponse('', 204) })), { deleted: true });
+});
+
+test('Custom HTTP supports POST/PUT, multipart/binary/json-base64, custom headers, extra fields and safe JSON path templates', async () => {
+  const plugin = await load('custom-http');
+  // 1. Multipart with {{authorization}} injected into custom header + extra fields + query string endpoint.
+  const mpCtx = context();
+  mpCtx.config.endpoint = 'https://api.example.com/upload?format=json';
+  mpCtx.config.method = 'POST';
+  mpCtx.config.bodyMode = 'multipart';
+  mpCtx.config.fileField = 'upload';
+  mpCtx.config.headersJSON = '{\n  "X-API-Key": "{{authorization}}",\n  "X-File-Name": "{{filename}}"\n}';
+  mpCtx.config.extraFieldsJSON = '{\n  "bucket": "assets",\n  "mime": "{{mimeType}}",\n  "public": true\n}';
+  mpCtx.config.responseURLTemplate = '$.data.files[0]["cdn-url"]';
+  mpCtx.secrets.authorization = 'secret-api-key';
+  const mpPrepared = plain(plugin.prepareUpload(mpCtx));
+  assert.equal(mpPrepared.method, 'POST');
+  assert.equal(mpPrepared.url, 'https://api.example.com/upload?format=json');
+  assert.equal(mpPrepared.headers['X-API-Key'], 'secret-api-key');
+  assert.equal(mpPrepared.headers.Authorization, undefined, 'do not duplicate Authorization when {{authorization}} is used');
+  assert.deepEqual(mpPrepared.body, {
+    kind: 'multipart',
+    fileField: 'upload',
+    fields: { bucket: 'assets', mime: 'image/png', public: 'true' },
+  });
+  assert.equal(mpPrepared.idempotent, false);
+  const mpRes = plain(plugin.finishUpload({
+    ...mpCtx,
+    prepared: mpPrepared,
+    response: response({ data: { files: [{ 'cdn-url': 'https://cdn.example.com/pic.png' }] } }),
+  }));
+  assert.deepEqual(mpRes, { url: 'https://cdn.example.com/pic.png' });
+
+  // 2. Binary PUT with automatic Authorization header and URL template expansion.
+  const binCtx = context();
+  binCtx.config.endpoint = 'https://api.example.com/raw';
+  binCtx.config.method = 'PUT';
+  binCtx.config.bodyMode = 'binary';
+  binCtx.config.responseURLTemplate = 'https://cdn.example.com/{{data.dir}}/{{data.id}}.png';
+  const binPrepared = plain(plugin.prepareUpload(binCtx));
+  assert.equal(binPrepared.method, 'PUT');
+  assert.equal(binPrepared.headers.Authorization, 'Bearer custom-secret');
+  assert.equal(binPrepared.headers['Content-Type'], 'image/png');
+  assert.deepEqual(binPrepared.body, { kind: 'file' });
+  assert.equal(binPrepared.idempotent, true);
+  assert.deepEqual(plain(plugin.finishUpload({
+    ...binCtx,
+    prepared: binPrepared,
+    response: response({ data: { dir: '2026', id: 99 } }),
+  })), { url: 'https://cdn.example.com/2026/99.png' });
+
+  // 3. JSON-Base64 mode.
+  const jsonCtx = context();
+  jsonCtx.config.endpoint = 'https://api.example.com/json';
+  jsonCtx.config.method = 'POST';
+  jsonCtx.config.bodyMode = 'json-base64';
+  jsonCtx.config.fileField = 'content';
+  jsonCtx.config.extraFieldsJSON = '{"name":"{{filename}}"}';
+  const jsonPrepared = plain(plugin.prepareUpload(jsonCtx));
+  assert.equal(jsonPrepared.headers['Content-Type'], 'application/json');
+  assert.deepEqual(jsonPrepared.body, { kind: 'json-base64', fileField: 'content', fields: { name: '照片 +%.png' } });
+
+  // 4. Security guards: blocked headers, duplicate headers, prototype traversal, secret redaction.
+  const blocked = context();
+  blocked.config.headersJSON = '{"Cookie":"session=1"}';
+  assert.throws(() => plugin.prepareUpload(blocked), /Disallowed custom header/);
+  const mpCT = context();
+  mpCT.config.headersJSON = '{"Content-Type":"multipart/form-data"}';
+  assert.throws(() => plugin.prepareUpload(mpCT), /multipart mode/);
+  const dupField = context();
+  dupField.config.extraFieldsJSON = '{"file":"collision"}';
+  assert.throws(() => plugin.prepareUpload(dupField), /duplicate fileField/);
+  const protoCtx = context();
+  protoCtx.config.responseURLTemplate = '__proto__.polluted';
+  const protoPrepared = plain(plugin.prepareUpload(protoCtx));
+  assert.throws(() => plugin.finishUpload({ ...protoCtx, prepared: protoPrepared, response: response({ data: { url: 'https://cdn.example.com/a.png' } }) }), /Unsafe property/);
 });

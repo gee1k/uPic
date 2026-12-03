@@ -1,0 +1,21 @@
+{
+  "plugin.name": "GitHub",
+  "plugin.description": "Upload files to a GitHub repository via the Contents API with remote deletion and optional jsDelivr or custom CDN domain.",
+  "fields.owner.label": "Repository Owner",
+  "fields.owner.placeholder": "octocat",
+  "fields.owner.help": "GitHub username or organization name.",
+  "fields.repo.label": "Repository Name",
+  "fields.repo.placeholder": "images",
+  "fields.repo.help": "Target GitHub repository name (repository name only, without the owner).",
+  "fields.branch.label": "Branch",
+  "fields.branch.placeholder": "main",
+  "fields.branch.help": "Target Git branch for commits, such as main.",
+  "fields.token.label": "Personal Access Token",
+  "fields.token.help": "GitHub Fine-grained or Classic PAT with repository Contents read and write permission.",
+  "fields.customBaseURL.label": "Custom CDN Base URL",
+  "fields.customBaseURL.placeholder": "https://cdn.jsdelivr.net/gh/octocat/images@main",
+  "fields.customBaseURL.help": "Optional HTTPS prefix such as jsDelivr or a custom domain. Leave blank to use GitHub Raw URLs.",
+  "fields.commitMessage.label": "Commit Message",
+  "fields.commitMessage.placeholder": "Upload via uPic",
+  "fields.commitMessage.help": "Optional Git commit message used when uploading files."
+}

@@ -1,0 +1,16 @@
+{
+  "plugin.name": "WebDAV",
+  "plugin.description": "Upload to any WebDAV server (Nextcloud, AList, Synology, etc.) with MKCOL directory creation and remote deletion.",
+  "fields.endpoint.label": "WebDAV Endpoint",
+  "fields.endpoint.placeholder": "https://dav.example.com/dav/uploads",
+  "fields.endpoint.help": "Complete HTTPS URL of the target WebDAV collection where files will be uploaded.",
+  "fields.publicBaseURL.label": "Public Base URL",
+  "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
+  "fields.publicBaseURL.help": "Public HTTPS or CDN URL corresponding to the WebDAV directory. This plugin does not change server permissions.",
+  "fields.username.label": "Username",
+  "fields.username.help": "WebDAV HTTP Basic authentication username.",
+  "fields.password.label": "Password",
+  "fields.password.help": "WebDAV password or app-specific password.",
+  "fields.createDirectories.label": "Create Directories (MKCOL)",
+  "fields.createDirectories.help": "Send MKCOL for nested parent directories before uploading. Disable if your server creates directories automatically."
+}

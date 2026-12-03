@@ -74,14 +74,21 @@ async function writeArchive(destination, bytes, overwrite) {
  * @param {string} directory Directory containing manifest.json and plugin.mjs.
  * @param {string} destination Output directory, created if necessary.
  * @param {{overwrite?: boolean}} [options] Explicit development-only overwrite; false by default.
- * @returns {Promise<{id: string, name: string, version: string, sdkVersion: number, file: string, sha256: string}>} Local catalog entry, not an authenticated update offer.
+ * @returns {Promise<{id: string, name: string, version: string, sdkVersion: number, requiredCapabilities?: string[], file: string, sha256: string}>} Local catalog entry, not an authenticated update offer.
  */
 export async function packagePlugin(directory, destination, { overwrite = false } = {}) {
   await buildPlugin(directory);
   const manifestBytes = await readFile(join(directory, 'manifest.json'));
   const manifest = parseManifestJSON(manifestBytes.toString('utf8'));
   validateManifest(manifest);
-  const files = [['manifest.json', manifestBytes], ['plugin.js', await readFile(join(directory, 'plugin.js'))],
+  const scriptBytes = await readFile(join(directory, 'plugin.js'));
+  if (manifest.requiredCapabilities?.includes('object.delete')) {
+    const scriptText = scriptBytes.toString('utf8');
+    if (!scriptText.includes('globalThis.prepareDelete') || !scriptText.includes('globalThis.finishDelete')) {
+      throw new AuthoringError('object.delete plugins must expose globalThis.prepareDelete and globalThis.finishDelete in plugin.js', { file: 'plugin.js' });
+    }
+  }
+  const files = [['manifest.json', manifestBytes], ['plugin.js', scriptBytes],
     ...await readLocalizationFiles(directory, manifest)];
   files.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const archive = zip(files);
@@ -89,9 +96,16 @@ export async function packagePlugin(directory, destination, { overwrite = false 
   const filename = `${manifest.id}-${manifest.version}.upicplugin`;
   await mkdir(destination, { recursive: true });
   await writeArchive(join(destination, filename), archive, overwrite);
-  return { id: manifest.id, name: manifest.name, version: manifest.version,
-    sdkVersion: manifest.sdkVersion, file: filename,
-    sha256: createHash('sha256').update(archive).digest('hex') };
+  const entry = {
+    id: manifest.id,
+    name: manifest.name,
+    version: manifest.version,
+    sdkVersion: manifest.sdkVersion,
+    ...(manifest.requiredCapabilities?.length ? { requiredCapabilities: manifest.requiredCapabilities } : {}),
+    file: filename,
+    sha256: createHash('sha256').update(archive).digest('hex'),
+  };
+  return entry;
 }
 
 /**

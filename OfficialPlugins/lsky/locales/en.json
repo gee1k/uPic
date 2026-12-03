@@ -1,0 +1,12 @@
+{
+  "plugin.name": "Lsky Pro",
+  "plugin.description": "Upload to a self-hosted Lsky Pro v2 image host with optional storage strategy and remote deletion.",
+  "fields.endpoint.label": "Server URL",
+  "fields.endpoint.placeholder": "https://img.example.com",
+  "fields.endpoint.help": "HTTPS root URL of your Lsky Pro v2 site (for example https://img.example.com), without /api/v1/upload.",
+  "fields.token.label": "API Token",
+  "fields.token.help": "Lsky Pro API Bearer Token (paste the token value without the Bearer prefix).",
+  "fields.strategyId.label": "Strategy ID",
+  "fields.strategyId.placeholder": "1",
+  "fields.strategyId.help": "Optional positive integer storage strategy ID. Leave blank to use the account default strategy."
+}

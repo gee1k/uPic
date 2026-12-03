@@ -35,7 +35,7 @@ jobs:
         run: python3 -B -m unittest discover -s Scripts/Validation/tests -p 'test_*.py'
       - name: Check Chinese and English localization contracts
         run: python3 Scripts/check-localization.py
-      - name: Package all six plugins
+      - name: Package all ten plugins
         run: npm --prefix PluginSDK run package
       - name: Verify ZIP layout, CRC and catalog hashes
         run: |
@@ -43,7 +43,7 @@ jobs:
           import hashlib, json, pathlib, zipfile
           directory = pathlib.Path('OfficialPlugins/dist')
           catalog = json.loads((directory / 'catalog.json').read_text())
-          assert len(catalog['plugins']) == 6
+          assert len(catalog['plugins']) == 10
           for plugin in catalog['plugins']:
               archive = directory / plugin['file']
               assert hashlib.sha256(archive.read_bytes()).hexdigest() == plugin['sha256']
@@ -64,7 +64,7 @@ jobs:
                       assert isinstance(json.loads(content), dict)
                   assert manifest['id'] == plugin['id']
                   assert manifest['version'] == plugin['version']
-          print('Verified six installable ZIPs and SHA-256 catalog')
+          print('Verified ten installable ZIPs and SHA-256 catalog')
           PY
       - uses: actions/upload-artifact@v7
         with:

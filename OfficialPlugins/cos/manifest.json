@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -53,7 +53,8 @@
   "homepage": "https://cloud.tencent.com/document/product/436/7778",
   "requiredCapabilities": [
     "upload.naming",
-    "metadata.localization"
+    "metadata.localization",
+    "object.delete"
   ],
   "fileSaveCapability": "objectKey",
   "defaultLocale": "zh-Hans",

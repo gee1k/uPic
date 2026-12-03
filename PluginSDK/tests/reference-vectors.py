@@ -160,3 +160,36 @@ for vector in rsa_vectors:
     assert recovered == expected
     assert base64.b64encode(bytes.fromhex(vector['signatureHex'])).decode() == vector['signatureBase64']
 print(f"Independent public-integer RSA PKCS1v1.5 SHA-256 verification: {len(rsa_vectors)}")
+
+# Independent remote-delete signing vectors for S3, OSS, COS, and Qiniu Kodo RS V2.
+empty_sha256 = hashlib.sha256(b"").hexdigest()
+assert empty_sha256 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+del_path = quote("/folder/照片 +%.png", safe="/-_.~")
+s3_del_headers = {"host": "bucket.storage.example", "x-amz-content-sha256": empty_sha256, "x-amz-date": "20200913T122740Z"}
+s3_del_canonical = "\n".join(["DELETE", del_path, "", "".join(f"{k}:{s3_del_headers[k]}\n" for k in sorted(s3_del_headers)), ";".join(sorted(s3_del_headers)), empty_sha256])
+s3_del_sts = "\n".join(["AWS4-HMAC-SHA256", "20200913T122740Z", "20200913/us-east-1/s3/aws4_request", hashlib.sha256(s3_del_canonical.encode()).hexdigest()])
+s3_del_key = b"AWS4test-secret"
+for m in [b"20200913", b"us-east-1", b"s3", b"aws4_request"]:
+    s3_del_key = hmac.new(s3_del_key, m, hashlib.sha256).digest()
+assert hmac.new(s3_del_key, s3_del_sts.encode(), hashlib.sha256).hexdigest() == "2e19f9a9e4ff63efc9b3254828780ef33bd20b4be5922a24f15874d407f34c5d"
+
+oss_del_headers = {"x-oss-content-sha256": "UNSIGNED-PAYLOAD", "x-oss-date": "20200913T122740Z"}
+oss_del_canonical = "\n".join(["DELETE", f"/examplebucket{del_path}", "", "".join(f"{k}:{oss_del_headers[k]}\n" for k in sorted(oss_del_headers)), "", "UNSIGNED-PAYLOAD"])
+oss_del_sts = "\n".join(["OSS4-HMAC-SHA256", "20200913T122740Z", "20200913/cn-hangzhou/oss/aliyun_v4_request", hashlib.sha256(oss_del_canonical.encode()).hexdigest()])
+oss_del_key = b"aliyun_v4test-secret"
+for m in [b"20200913", b"cn-hangzhou", b"oss", b"aliyun_v4_request"]:
+    oss_del_key = hmac.new(oss_del_key, m, hashlib.sha256).digest()
+assert hmac.new(oss_del_key, oss_del_sts.encode(), hashlib.sha256).hexdigest() == "065100e3818601a8c78f3afafa1a02e90eedc8443a5771ed0bce6a7b7c821ed0"
+
+cos_del_canonical = "delete\n/folder/照片 +%.png\n\nhost=bucket.storage.example\n"
+cos_del_key_time = "1600000000;1600000960"
+cos_del_sign_key = hmac.new(b"test-secret", cos_del_key_time.encode(), hashlib.sha1).hexdigest()
+cos_del_sts = f"sha1\n{cos_del_key_time}\n{hashlib.sha1(cos_del_canonical.encode()).hexdigest()}\n"
+assert hmac.new(cos_del_sign_key.encode(), cos_del_sts.encode(), hashlib.sha1).hexdigest() == "876084ed825617a9d8e3494e61c039d2f07b33ef"
+
+qiniu_entry = base64.urlsafe_b64encode("examplebucket:folder/照片 +%.png".encode()).decode()
+assert qiniu_entry == "ZXhhbXBsZWJ1Y2tldDpmb2xkZXIv54Wn54mHICslLnBuZw=="
+qiniu_del_signing = f"POST /delete/{qiniu_entry}\nHost: rs.qiniuapi.com\n\n"
+qiniu_del_sig = base64.urlsafe_b64encode(hmac.new(b"test-secret", qiniu_del_signing.encode(), hashlib.sha1).digest()).decode()
+assert f"Qiniu test-access:{qiniu_del_sig}" == "Qiniu test-access:wBJzh_W72YSzKdR59PnPSrXtnyA="
+print("Independent S3, OSS, COS and Qiniu remote-delete fixtures verified")

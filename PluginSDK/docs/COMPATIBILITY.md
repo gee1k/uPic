@@ -30,6 +30,7 @@ SDK 0.14.0，核查日期 2026-10-04。`sdkVersion` 是 manifest 的协议版本
 | `upload.naming` | 入队时固定的上传 basename / 对象键；由 manifest `fileSaveCapability` 声明服务支持范围；[合同](FILE-SAVING.md) |
 | `config.multiline` | text / secret 字段的原生多行编辑与原样保存；必须同时设置字段 `multiline: true` 才启用；[合同](MULTILINE.md) |
 | `metadata.localization` | 插件包自己的可选静态显示文案目录；必须声明有效默认语言与 `localizations`；[合同](LOCALIZATION.md) |
+| `object.delete` | 可选远端对象删除钩子 `prepareDelete(ctx)` / `finishDelete(ctx)`；仍受原 `allowedHosts` 与 `endpointFields` 约束；[合同](OBJECT-DELETE.md) |
 
 协议 1 已有的 SHA-256 / SHA-1 / MD5、UTF-8 Base64、文件与 multipart 请求属于基础合同，不需要额外名称。当前没有其他 ECDSA 曲线/摘要、RSA-PSS、AES-CBC、XChaCha20、其他 PBKDF2 摘要/scrypt/Argon2、JWK 或 OAuth 能力名称，也没有借声明启用这些实现。未知名称明确拒绝，不能当作可忽略提示。
 

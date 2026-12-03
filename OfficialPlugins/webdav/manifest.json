@@ -1,0 +1,67 @@
+{
+  "id": "app.upic.webdav",
+  "name": "WebDAV",
+  "version": "0.1.0",
+  "sdkVersion": 2,
+  "publisher": "uPic",
+  "description": "上传到支持 WebDAV 协议的服务器或网盘（如 Nextcloud、AList、群晖等），支持 MKCOL 自动建目录与远端删除。",
+  "homepage": "https://datatracker.ietf.org/doc/html/rfc4918",
+  "entry": "plugin.js",
+  "allowedHosts": [],
+  "endpointFields": [
+    "endpoint"
+  ],
+  "requiredCapabilities": [
+    "upload.naming",
+    "metadata.localization",
+    "object.delete"
+  ],
+  "fileSaveCapability": "objectKey",
+  "defaultLocale": "zh-Hans",
+  "localizations": {
+    "en": "locales/en.json",
+    "zh-Hans": "locales/zh-Hans.json"
+  },
+  "fields": [
+    {
+      "id": "endpoint",
+      "label": "WebDAV 地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://dav.example.com/dav/uploads",
+      "help": "填写 WebDAV 目标目录的完整 HTTPS 地址，文件将按保存规则上传到此目录下。"
+    },
+    {
+      "id": "publicBaseURL",
+      "label": "公开访问地址",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://cdn.example.com/uploads",
+      "help": "与上述 WebDAV 目录对应的公开访问或 CDN HTTPS 地址；插件不会修改服务端权限。"
+    },
+    {
+      "id": "username",
+      "label": "用户名",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "identifier",
+      "help": "WebDAV Basic 认证用户名。"
+    },
+    {
+      "id": "password",
+      "label": "密码",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "secret",
+      "help": "WebDAV 密码或应用专用密码。"
+    },
+    {
+      "id": "createDirectories",
+      "label": "自动创建目录 (MKCOL)",
+      "type": "toggle",
+      "required": false,
+      "defaultValue": "true",
+      "help": "上传包含子目录的路径前逐级发送 MKCOL 创建目录；若服务端自动建目录可关闭。"
+    }
+  ]
+}

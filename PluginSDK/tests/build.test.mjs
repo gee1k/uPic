@@ -28,11 +28,23 @@ function cli(script, ...args) {
 }
 
 test('every official bundle contains only its own protocol and actually used generic helpers', async () => {
-  const markers = { s3: 'AWS4-HMAC-SHA256', oss: 'OSS4-HMAC-SHA256', cos: 'q-sign-algorithm=sha1',
-    qiniu: 'function uploadToken(', see: 'S.EE did not confirm', imgur: 'Imgur did not confirm' };
-  for (const directory of await officialDirectories()) {
+  const markers = {
+    s3: 'AWS4-HMAC-SHA256',
+    oss: 'OSS4-HMAC-SHA256',
+    cos: 'q-sign-algorithm=sha1',
+    qiniu: 'function uploadToken(',
+    see: 'S.EE did not confirm',
+    imgur: 'Imgur did not confirm',
+    github: 'X-GitHub-Api-Version',
+    lsky: 'Lsky Pro did not confirm',
+    webdav: 'WebDAV username cannot contain a colon',
+    'custom-http': 'Custom HTTP method must be POST or PUT',
+  };
+  const directories = await officialDirectories();
+  assert.equal(directories.length, 10);
+  for (const directory of directories) {
     const name = directory.split('/').at(-1);
-    const { code, metafile } = await bundlePlugin(directory);
+    const { code, metafile, manifest } = await bundlePlugin(directory);
     assert.equal(code, await readFile(join(directory, 'plugin.js'), 'utf8'));
     for (const [provider, marker] of Object.entries(markers)) {
       assert.equal(code.includes(marker), provider === name, `${name}: protocol boundary for ${provider}`);
@@ -49,11 +61,17 @@ test('every official bundle contains only its own protocol and actually used gen
     }
     const realm = vm.createContext({});
     vm.runInContext(code, realm);
-    assert.deepEqual(Object.keys(realm).sort(), ['finishUpload', 'prepareUpload']);
-    if (name === 'see' || name === 'imgur') {
-      for (const unused of ['function hmac(', 'function digest(', 'function hexBase64(', 'function endpoint(']) {
+    const expectedGlobals = manifest.requiredCapabilities?.includes('object.delete')
+      ? ['finishDelete', 'finishUpload', 'prepareDelete', 'prepareUpload']
+      : ['finishUpload', 'prepareUpload'];
+    assert.deepEqual(Object.keys(realm).sort(), expectedGlobals);
+    if (['see', 'imgur', 'github', 'lsky', 'custom-http'].includes(name)) {
+      for (const unused of ['function hmac(', 'function digest(', 'function hexBase64(']) {
         assert.ok(!code.includes(unused), `${name}: unused helper ${unused}`);
       }
+    }
+    if (name === 'see' || name === 'imgur') {
+      assert.ok(!code.includes('function endpoint('), `${name}: unused helper function endpoint(`);
     }
   }
 });
@@ -283,7 +301,7 @@ test('a real npm tarball consumer typechecks every public export and runs both n
     assert.deepEqual(await readFile(join(installedSDK, 'LICENSE')), await readFile(join(sdkRoot, '..', 'LICENSE')));
     assert.ok(pack.files.some(file => file.path === 'LICENSE'));
     assert.ok(pack.files.some(file => file.path === 'declarations/index.d.mts'));
-    for (const path of ['scripts/localization.mjs', 'docs/LOCALIZATION.md', 'template/locales/en.json', 'template/locales/zh-Hans.json']) {
+    for (const path of ['scripts/localization.mjs', 'docs/LOCALIZATION.md', 'docs/OBJECT-DELETE.md', 'template/locales/en.json', 'template/locales/zh-Hans.json']) {
       assert.ok(pack.files.some(file => file.path === path), `Localization authoring resource is shipped: ${path}`);
     }
     assert.ok(!pack.files.some(file => /(?:^|\/)(?:CQuickJS|quickjs\.[ch])(?:\/|$)/.test(file.path)));

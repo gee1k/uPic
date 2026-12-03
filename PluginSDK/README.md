@@ -131,7 +131,7 @@ secret 字段的 `credentialRole` 可以是 `identifier`（访问 ID、Client ID
 
 `text` / `secret` 可声明 `multiline: true`，并要求协议 2 的 `config.multiline`。它选择原生多行编辑器，保存时保留原始空格和换行；不会改变字段属于 `config` 还是 `secrets`。PEM 应使用多行 `secret`，普通多行文本从 `ctx.config` 直接读取；单行 `field` / `secret` helper 仍拒绝控制字符。省略、null 或 false 保留单行行为，choice / toggle 不能声明布尔 `multiline`。完整示例与旧宿主拒绝规则见[多行配置字段](docs/MULTILINE.md)。
 
-`body.kind = file` 上传原文件；`multipart` 由宿主流式构造字段与二进制文件，生成 boundary 和 Content-Type。插件不能手写 multipart Content-Type 或注入任意本地文件。ABI 1 没有多阶段网络调用、分块会话、OAuth 获取/刷新、远端删除、进度回调或 Promise 入口。取消、进度、网络与任务持久化由宿主管理。
+`body.kind = file` 上传原文件；`multipart` 由宿主流式构造字段与二进制文件，生成 boundary 和 Content-Type；`json-base64` 由宿主将文件字节编码为标准 Base64 写入指定 JSON 字段并与其余 `fields` 一起发送（未指定时自动设置 `Content-Type: application/json`）。支持嵌套目录的 WebDAV 插件还可通过可选 `preflight`（最多 16 步 `MKCOL`）在主传输前依次建目录。插件不能手写 multipart Content-Type 或注入任意本地文件。需要远端删除的插件可声明协议 2 能力 `object.delete` 并导出同步 `prepareDelete(ctx)` / `finishDelete(ctx)`（[合同](docs/OBJECT-DELETE.md)）。ABI 1 仍没有分块会话、OAuth 获取/刷新、进度回调或 Promise 入口。取消、进度、网络与任务持久化由宿主管理。
 
 `expiresAt` 是最晚启动新传输的 Unix 秒。明确重试时宿主刷新任务时钟再准备请求；恢复已完成传输时则把原 checkpoint 的 `prepared`、文件信息、时钟交给 `finishUpload`，不会重新签名。`idempotent` 表示相同字节与对象键可重试，不保证版本桶不会产生额外版本。不能确认结果的非幂等请求不应自动重传。
 

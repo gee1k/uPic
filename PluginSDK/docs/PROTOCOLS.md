@@ -4,12 +4,16 @@
 
 | 插件 | 当前协议 | 输入与结果 |
 | --- | --- | --- |
-| S3 兼容 | AWS Signature V4、单次 PutObject、签入实际 SHA-256 与 Content-MD5 | 已含 bucket 的 HTTPS endpoint、region、AK/SK、可选临时令牌；publicBaseURL + 编码对象键 |
-| OSS | OSS4-HMAC-SHA256、PutObject、UNSIGNED-PAYLOAD + Content-MD5 | bucket endpoint、bucket、region、AK/SK、可选 STS；publicBaseURL + 编码对象键 |
-| COS | XML API PutObject、HMAC-SHA1、Content-MD5 | bucket endpoint、SecretId/SecretKey、可选临时令牌；publicBaseURL + 编码对象键 |
-| 七牛 | 限定 bucket:key 的 HMAC-SHA1 上传凭证，multipart | 区域上传 endpoint、bucket、AK/SK；核对返回 key/hash，采用配置公开地址 |
+| S3 兼容 | AWS Signature V4、单次 PutObject + DeleteObject、签入实际 SHA-256 与 Content-MD5 | 已含 bucket 的 HTTPS endpoint、region、AK/SK、可选临时令牌；publicBaseURL + 编码对象键；支持 `object.delete` |
+| OSS | OSS4-HMAC-SHA256、PutObject + DeleteObject、UNSIGNED-PAYLOAD + Content-MD5 | bucket endpoint、bucket、region、AK/SK、可选 STS；publicBaseURL + 编码对象键；支持 `object.delete` |
+| COS | XML API PutObject + DeleteObject、HMAC-SHA1、Content-MD5 | bucket endpoint、SecretId/SecretKey、可选临时令牌；publicBaseURL + 编码对象键；支持 `object.delete` |
+| 七牛 | 限定 bucket:key 的 HMAC-SHA1 上传凭证，multipart；Qiniu V2 管理凭证删除 | 区域上传 endpoint、bucket、AK/SK；核对返回 key/hash，采用配置公开地址；通过 `rs.qiniuapi.com` 支持 `object.delete` |
 | S.EE | POST /api/v1/file/upload，multipart file，原始 API key Authorization | 可选分享 domain；只上传公开文件，返回 data.url 与 file_id |
 | Imgur | POST /3/image，multipart image，Client-ID 或 Bearer | 已有 clientID 或 accessToken；返回 data.link 与 id |
+| GitHub | Contents API PUT (`json-base64`) + DELETE（JSON `message`/`sha`/`branch`），Bearer PAT | owner/repo/branch、PAT、可选自定义 CDN（保留 jsDelivr `@`）；保存 blob SHA 为 `remoteID` 并支持 `object.delete` |
+| Lsky Pro | Lsky Pro v2 `POST /api/v1/upload` + `DELETE /api/v1/images/{key}`，Bearer Token | 图床根地址、Bearer Token、可选 `strategy_id`；返回 `data.links.url` 与 `data.key`，支持 `object.delete` |
+| WebDAV | RFC 4918 Basic Auth `PUT` + 可选 `MKCOL` 预检 + `DELETE` | WebDAV 目录 endpoint、publicBaseURL、用户名/密码；逐级创建父目录（最多 16 级）并支持 `object.delete` |
+| 自定义 HTTP | 通用 `POST`/`PUT`，支持 `multipart`/`binary`/`json-base64`、多行 JSON 请求头与附加字段 | 自定义 HTTPS 接口、可选密文凭据及占位符、JSON 路径或 `{{path}}` 链接模板提取 |
 
 ## S3 兼容
 
@@ -38,6 +42,13 @@ S3 0.1.6 依据 [AWS PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/
 [S.EE Upload File](https://s.ee/docs/api/UploadFile/) 明确使用 Authorization API key、multipart file、code = 0 成功以及 data.url。本版以该 API reference 的原始 key 形式发送认证；不采用早期 SM.MS 的响应格式、旧域名或 Bearer 假设。返回的 share page、删除凭据不会作为文件直链或 remoteID 储存。当前不支持私有文件短期下载 URL、TUS 大文件流程。
 
 Imgur 当前入口为 [官方 API 文档](https://apidocs.imgur.com/)，其页面在本次文本抓取中不可读；路由和表单字段由仍可检索的 [官方 v3 Image 文档](https://api.imgur.com/endpoints/image) 核实，Client-ID/Bearer 依据 [官方 OAuth 文档](https://api.imgur.com/oauth2)。没有依据旧文档的 10 MB 数字硬编码当前配额。无 OAuth 浏览器授权/refresh 流程；输入 Access Token 过期后需要更换。匿名 deletehash 不在当前 UploadResult 中持久化，远端删除不在本版能力内。
+
+## GitHub、Lsky Pro、WebDAV 与自定义 HTTP
+
+- **GitHub**：使用 [Contents API](https://docs.github.com/en/rest/repos/contents) `PUT /repos/{owner}/{repo}/contents/{path}`，由宿主以 `json-base64` 方式将文件编码至 `content` 字段并附带 `message` 与 `branch`。`finishUpload` 校验返回的 40–64 位十六进制 Git Blob SHA 并存入 `remoteID`，以便 `prepareDelete` 构造带 `message`、`sha`、`branch` JSON 正文的 `DELETE` 请求。未配置自定义 CDN 前缀时返回 `raw.githubusercontent.com` 直链；配置 jsDelivr 等前缀时保留基址路径中的字面 `@` 字符。
+- **Lsky Pro**：使用 Lsky Pro v2 `POST /api/v1/upload`（`multipart/form-data`，字段 `file`，可选正整数 `strategy_id`）与 `DELETE /api/v1/images/{key}`，认证使用 `Authorization: Bearer <token>`。`finishUpload` 要求 `status === true`，提取 `data.links.url`（或 `data.url`）并保存 `data.key` 为 `remoteID`。
+- **WebDAV**：遵循 RFC 4918 使用 HTTP Basic 认证执行 `PUT` 与 `DELETE`。开启自动建目录且对象键含子目录时，输出按层级排序的 `MKCOL` `preflight` 请求（最多 16 级），由宿主在主 `PUT` 前顺序执行。用户名不允许包含冒号（RFC 7617）。
+- **自定义 HTTP**：面向自建或第三方自定义上传 API。允许 HTTPS 端点包含查询参数，支持 `POST` / `PUT` 以及 `multipart`、`binary`、`json-base64` 三种请求体模式。可选密文 `authorization` 字段可通过 `{{authorization}}` 注入自定义请求头（例如 `X-API-Key`），未引用时默认作为 `Authorization` 请求头发送。`responseURLTemplate` 支持安全无原型遍历的 JSON 路径（如 `data.url`、`$.files[0].url`、`data["cdn-url"]`）与单次替换 `{{path}}` 链接模板，最终均由 `resultURL` 验证为合法 HTTPS 链接。
 
 ## 仍需真实环境验证
 

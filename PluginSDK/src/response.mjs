@@ -7,7 +7,7 @@ function validStatus(value) { return typeof value === 'number' && Number.isInteg
 /**
  * Require a permitted HTTP status without exposing response bodies or headers.
  * The default 2xx range only confirms HTTP success, not a provider's upload result.
- * @param {import('../types.js').UPicResponse} response Host-delivered HTTP response.
+ * @param {Pick<import('../types.js').UPicResponse, 'status'>} response Host-delivered HTTP response.
  * @param {{statuses?: readonly number[], label?: string}} [options] Exact allowed statuses, or all 2xx when omitted. label is a static public service name, never server data or a credential.
  * @returns {void}
  * @throws {Error} For invalid status configuration or an unexpected HTTP status. Only a numeric status and the supplied public label appear in the error.
@@ -55,12 +55,38 @@ export function jsonResponse(response, options = {}) {
 }
 
 /**
+ * Read the raw text body of either an upload response (`body`) or delete response (`bodyText`).
+ * @param {import('../types.js').UPicResponse | import('../types.js').UPicDeleteResponse} response Host HTTP response.
+ * @returns {string} Unmodified response body text, or an empty string if absent.
+ */
+export function responseBody(response) {
+  if ('bodyText' in response && typeof response.bodyText === 'string') return response.bodyText;
+  if ('body' in response && typeof response.body === 'string') return response.body;
+  return '';
+}
+
+/**
+ * Check HTTP status and parse a JSON object from an `object.delete` response (`bodyText` or `body`).
+ * @param {import('../types.js').UPicDeleteResponse} response Bounded delete response from the native host.
+ * @param {{statuses?: readonly number[], label?: string}} [options] Same status/public-label contract as expectStatus.
+ * @returns {Record<string, unknown>} Parsed object whose fields still require protocol validation.
+ * @throws {Error} For HTTP failure, malformed JSON or a non-object response, without including the body.
+ */
+export function deleteJSONResponse(response, options = {}) {
+  expectStatus(response, options);
+  const label = options.label ?? 'Upload service';
+  let value;
+  try { value = JSON.parse(responseBody(response)); } catch { throw new Error(`${label} returned invalid JSON`); }
+  return jsonObject(value, label);
+}
+
+/**
  * Read one header case-insensitively without splitting, trimming or reinterpreting it.
  * A missing header returns undefined; an explicitly empty header remains an empty string.
  * Ambiguous case-variant duplicates are rejected even when their values agree.
  * HTTP libraries may already combine repeated fields: this helper does not undo that combination,
  * parse Set-Cookie, resolve Location URLs, or change network permissions.
- * @param {import('../types.js').UPicResponse} response Host response and its string header dictionary.
+ * @param {Pick<import('../types.js').UPicResponse, 'headers'>} response Host response and its string header dictionary.
  * @param {string} name ASCII HTTP field name.
  * @returns {string | undefined} Unchanged field value, or undefined if absent.
  * @throws {Error} For an invalid name, duplicate matching names or control characters in the selected value. Header values are never reflected in errors.

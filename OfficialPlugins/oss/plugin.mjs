@@ -1,5 +1,5 @@
 /** @module oss Alibaba Cloud OSS V4 PutObject, with host-computed Content-MD5. */
-import { endpoint, expectStatus, field, hexBase64, optionalSecret, resultURL, secret, target, utcTimestamp, validateFile } from '@upic/plugin-sdk';
+import { endpoint, expectStatus, field, hexBase64, optionalSecret, resultURL, safePath, secret, target, utcTimestamp, validateFile } from '@upic/plugin-sdk';
 import { signRequest } from './signing.mjs';
 
 /**
@@ -35,4 +35,40 @@ export function finishUpload(ctx) {
   expectStatus(ctx.response, { label: 'OSS' });
   if (/<(?:[a-zA-Z0-9_]+:)?Error(?:\s|>)/.test(ctx.response.body)) throw new Error('OSS returned an upload error');
   return { url: resultURL(ctx.prepared.resultURL), remoteID: ctx.objectKey };
+}
+
+/**
+ * Prepare a signed OSS V4 DeleteObject request for a previously uploaded object key.
+ * @param {import('@upic/plugin-sdk').UPicDeleteContext} ctx Immutable delete task snapshot.
+ * @returns {import('@upic/plugin-sdk').UPicPreparedDelete} Signed DELETE request.
+ * @throws {Error} For invalid bucket/endpoint, missing key, or missing credentials.
+ */
+export function prepareDelete(ctx) {
+  const key = safePath(ctx.record?.remoteKey || ctx.record?.remoteID || '');
+  const base = field(ctx, 'endpoint'), bucket = field(ctx, 'bucket');
+  if (endpoint(base).path || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Use an OSS bucket endpoint and a valid bucket name');
+  const nowSeconds = Number.isSafeInteger(ctx.nowSeconds) && /** @type {number} */ (ctx.nowSeconds) >= 0
+    ? /** @type {number} */ (ctx.nowSeconds) : Math.floor(Date.now() / 1000);
+  const destination = target(base, key);
+  /** @type {Record<string, string>} */
+  const headers = { 'x-oss-date': utcTimestamp(nowSeconds), 'x-oss-content-sha256': 'UNSIGNED-PAYLOAD' };
+  const token = optionalSecret(ctx, 'sessionToken');
+  if (token) headers['x-oss-security-token'] = token;
+  headers.authorization = signRequest({ method: 'DELETE', path: `/${bucket}${destination.path}`,
+    headers, timestamp: headers['x-oss-date'], region: field(ctx, 'region'),
+    accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
+  return { method: 'DELETE', url: destination.url, headers };
+}
+
+/**
+ * Validate OSS DeleteObject HTTP/XML success without echoing server bodies.
+ * @param {import('@upic/plugin-sdk').UPicFinishDeleteContext} ctx Delete task and HTTP response.
+ * @returns {import('@upic/plugin-sdk').UPicDeleteResult} Confirmed deletion marker.
+ * @throws {Error} For failed status or embedded XML errors.
+ */
+export function finishDelete(ctx) {
+  expectStatus(ctx.response, { statuses: [200, 202, 204], label: 'OSS' });
+  const body = typeof ctx.response.bodyText === 'string' ? ctx.response.bodyText : (ctx.response.body || '');
+  if (/<(?:[a-zA-Z0-9_]+:)?Error(?:\s|>)/.test(body)) throw new Error('OSS returned a delete error');
+  return { deleted: true };
 }

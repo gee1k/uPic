@@ -1,5 +1,5 @@
 /** Build/package checks for native features. These declarations grant no permissions. */
-export const supportedRuntimeCapabilities = Object.freeze(['crypto.sha384', 'crypto.sha512', 'crypto.randombytes', 'crypto.hkdf.sha256', 'crypto.rsa.pkcs1v15.sha256', 'crypto.aes.gcm', 'crypto.chacha20poly1305', 'crypto.bytes', 'config.multiline', 'crypto.ecdsa.p256.sha256', 'crypto.pbkdf2.sha256', 'upload.naming', 'metadata.localization']);
+export const supportedRuntimeCapabilities = Object.freeze(['crypto.sha384', 'crypto.sha512', 'crypto.randombytes', 'crypto.hkdf.sha256', 'crypto.rsa.pkcs1v15.sha256', 'crypto.aes.gcm', 'crypto.chacha20poly1305', 'crypto.bytes', 'config.multiline', 'crypto.ecdsa.p256.sha256', 'crypto.pbkdf2.sha256', 'upload.naming', 'metadata.localization', 'object.delete']);
 
 /**
  * Check the explicit runtime contract without evaluating the plugin or probing a host.

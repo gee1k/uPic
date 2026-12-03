@@ -14,3 +14,34 @@ export function uploadToken(accessKey, secretKey, policy) {
   const signature = urlBase64(hmac({ algorithm: 'sha1', key: secretKey, message: encoded, encoding: 'base64' }));
   return `${accessKey}:${signature}:${encoded}`;
 }
+
+/**
+ * Encode Qiniu's `bucket:key` entry identifier using URL-safe Base64 preserving padding.
+ * @param {string} bucket Qiniu bucket name.
+ * @param {string} key Decoded object key.
+ * @returns {string} EncodedEntryURI suitable for Qiniu RS management paths.
+ */
+export function encodedEntryURI(bucket, key) {
+  return urlBase64(base64(`${bucket}:${key}`));
+}
+
+/**
+ * Sign a Qiniu Kodo V2 management request (`Authorization: Qiniu <AccessKey>:<EncodedSign>`).
+ * @param {string} accessKey Qiniu access key.
+ * @param {string} secretKey Qiniu secret key.
+ * @param {{method: string, path: string, query?: string, host: string, contentType?: string, body?: string}} input Exact management request material.
+ * @returns {string} Authorization header value for Qiniu RS APIs.
+ */
+export function manageToken(accessKey, secretKey, input) {
+  const query = input.query ? `?${input.query}` : '';
+  let signing = `${input.method.toUpperCase()} ${input.path}${query}\nHost: ${input.host}`;
+  if (input.contentType && input.contentType !== 'application/octet-stream') {
+    signing += `\nContent-Type: ${input.contentType}`;
+  }
+  signing += '\n\n';
+  if (input.body && input.contentType && input.contentType !== 'application/octet-stream') {
+    signing += input.body;
+  }
+  const signature = urlBase64(hmac({ algorithm: 'sha1', key: secretKey, message: signing, encoding: 'base64' }));
+  return `Qiniu ${accessKey}:${signature}`;
+}
