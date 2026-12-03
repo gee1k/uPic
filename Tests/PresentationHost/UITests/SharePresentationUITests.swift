@@ -28,7 +28,7 @@ final class StoreCommerceCaptureUITests: XCTestCase {
             app.launch(); app.activate()
             let purchase = app.buttons["pro.purchase"]
             XCTAssertTrue(purchase.waitForExistence(timeout: 25), app.debugDescription)
-            XCTAssertTrue(purchase.label.contains("3.99"))
+            XCTAssertTrue(purchase.label.contains("7.99"))
             XCTAssertTrue(app.buttons["pro.startTrial"].exists)
             app.typeKey("k", modifierFlags: [.command, .option, .control])
             let output = URL(fileURLWithPath: app.launchEnvironment["UPIC_STORE_CAPTURE_DIR"]!).appendingPathComponent("offer.png")
@@ -1320,7 +1320,7 @@ final class StoreScreenshotUITests: XCTestCase {
             defer { app.terminate() }
             let purchase = app.buttons["pro.purchase"]
             XCTAssertTrue(purchase.waitForExistence(timeout: 25), app.debugDescription)
-            XCTAssertTrue(purchase.label.contains("3.99"), "Capture uses the ASC US reference price in local StoreKit.")
+            XCTAssertTrue(purchase.label.contains("4.99"), "Capture uses the ASC US reference price in local StoreKit.")
             XCTAssertTrue(app.buttons["pro.startTrial"].exists, app.debugDescription)
             capture("07-purchase-offer", app, english)
             // Capture the offer only. Never trigger a paid or free purchase.

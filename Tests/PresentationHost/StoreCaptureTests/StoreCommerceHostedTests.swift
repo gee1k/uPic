@@ -21,25 +21,40 @@ final class StoreCommerceHostedTests: XCTestCase {
         try await session.setSimulatedError(nil, forAPI: .loadProducts)
         let model = try await StoreScreenshotFixtures.makeModel()
         await model.entitlements.loadProducts()
-        XCTAssertEqual(model.entitlements.proProduct?.price, Decimal(string: "3.99"))
+        XCTAssertEqual(model.entitlements.proProduct?.price, Decimal(string: "7.99"))
         XCTAssertEqual(model.entitlements.trialProduct?.price, 0)
         XCTAssertTrue(session.allTransactions().isEmpty)
+        struct ProSheetHost: View {
+            @Bindable var model: AppModel
+            var body: some View {
+                Color.clear
+                    .frame(width: 1080, height: 720)
+                    .sheet(isPresented: $model.showPro) {
+                        ProView(model: model)
+                            .environment(\.controlActiveState, .key)
+                    }
+            }
+        }
+        NSApp.setActivationPolicy(.regular)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        window.contentView = NSHostingView(rootView: RootView(model: model).preferredColorScheme(.light))
+        window.contentView = NSHostingView(rootView: ProSheetHost(model: model).preferredColorScheme(.light))
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
         model.showPro = true
         for _ in 0..<50 where window.attachedSheet == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertNotNil(window.attachedSheet)
         try await Task.sleep(for: .milliseconds(500))
-        window.attachedSheet?.makeKey()
-        XCTAssertEqual(model.entitlements.proProduct?.price, Decimal(string: "3.99"))
+        NSApp.activate(ignoringOtherApps: true)
+        window.attachedSheet?.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.entitlements.proProduct?.price, Decimal(string: "7.99"))
         XCTAssertEqual(model.entitlements.trialProduct?.price, 0)
         let output = URL(fileURLWithPath: directory).appendingPathComponent("offer.png")
         let previous = (try? FileManager.default.attributesOfItem(atPath: output.path)[.modificationDate] as? Date) ?? .distantPast
