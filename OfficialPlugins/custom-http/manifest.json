@@ -84,7 +84,7 @@
       "required": false,
       "credentialRole": "secret",
       "placeholder": "Bearer your-token",
-      "help": "可选；以密文保存。若未在自定义请求头中引用 {{authorization}}，将自动作为 Authorization 请求头发送。"
+      "help": "可选；以密文保存。若未在自定义请求头或附加字段中引用 {{authorization}}，将自动作为 Authorization 请求头发送。"
     },
     {
       "id": "headersJSON",
@@ -102,7 +102,7 @@
       "required": false,
       "multiline": true,
       "placeholder": "{\"folder\": \"uploads\"}",
-      "help": "可选；JSON 对象格式的附加表单或 JSON 字段（用于 Multipart / JSON Base64 模式），支持 {{filename}}、{{objectKey}}、{{mimeType}} 占位符。"
+      "help": "可选；JSON 对象格式的附加表单或 JSON 字段（用于 Multipart / JSON Base64 模式），支持 {{authorization}}、{{filename}}、{{objectKey}}、{{mimeType}} 占位符。"
     },
     {
       "id": "responseURLTemplate",

@@ -578,16 +578,18 @@ test('Custom HTTP supports POST/PUT, multipart/binary/json-base64, custom header
     response: response({ data: { dir: '2026', id: 99 } }),
   })), { url: 'https://cdn.example.com/2026/99.png' });
 
-  // 3. JSON-Base64 mode.
+  // 3. JSON-Base64 mode, plus {{authorization}} in extraFieldsJSON without duplicating Authorization header.
   const jsonCtx = context();
   jsonCtx.config.endpoint = 'https://api.example.com/json';
   jsonCtx.config.method = 'POST';
   jsonCtx.config.bodyMode = 'json-base64';
   jsonCtx.config.fileField = 'content';
-  jsonCtx.config.extraFieldsJSON = '{"name":"{{filename}}"}';
+  jsonCtx.config.extraFieldsJSON = '{"name":"{{filename}}","api_key":"{{authorization}}"}';
+  jsonCtx.secrets.authorization = 'body-only-secret';
   const jsonPrepared = plain(plugin.prepareUpload(jsonCtx));
   assert.equal(jsonPrepared.headers['Content-Type'], 'application/json');
-  assert.deepEqual(jsonPrepared.body, { kind: 'json-base64', fileField: 'content', fields: { name: '照片 +%.png' } });
+  assert.equal(jsonPrepared.headers.Authorization, undefined, 'do not send unsolicited Authorization header when {{authorization}} is placed in extraFieldsJSON');
+  assert.deepEqual(jsonPrepared.body, { kind: 'json-base64', fileField: 'content', fields: { name: '照片 +%.png', api_key: 'body-only-secret' } });
 
   // 4. Security guards: blocked headers, duplicate headers, prototype traversal, secret redaction.
   const blocked = context();

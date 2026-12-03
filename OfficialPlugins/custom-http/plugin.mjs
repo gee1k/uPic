@@ -121,10 +121,6 @@ export function prepareUpload(ctx) {
     headers[name] = text(expanded.value, 'custom header value');
     seenHeaders.add(lower);
   }
-  if (authSecret && !usedAuthorization && !seenHeaders.has('authorization')) {
-    headers.Authorization = authSecret;
-    seenHeaders.add('authorization');
-  }
 
   /** @type {import('@upic/plugin-sdk').UPicPreparedUpload['body']} */
   let body;
@@ -145,6 +141,7 @@ export function prepareUpload(ctx) {
       }
       if (key === fileField) throw new Error('extraFieldsJSON cannot duplicate fileField');
       const expanded = expandPlaceholders(String(rawVal), variables);
+      if (expanded.usedAuthorization) usedAuthorization = true;
       fields[key] = expanded.value;
     }
     if (bodyMode === 'json-base64') {
@@ -153,6 +150,10 @@ export function prepareUpload(ctx) {
     } else {
       body = { kind: 'multipart', fileField, fields };
     }
+  }
+  if (authSecret && !usedAuthorization && !seenHeaders.has('authorization')) {
+    headers.Authorization = authSecret;
+    seenHeaders.add('authorization');
   }
 
   return {
