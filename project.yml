@@ -20,7 +20,7 @@ settings:
     DEVELOPMENT_TEAM: W863J6W8DZ
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: 2.0.0
-    CURRENT_PROJECT_VERSION: 118
+    CURRENT_PROJECT_VERSION: 119
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: NO
 packages:
@@ -422,6 +422,7 @@ targets:
         NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
         NSHumanReadableCopyright: Copyright © 2026 uPic contributors
         NSPhotoLibraryUsageDescription: 选择照片上传到你的存储服务。
+        ITSAppUsesNonExemptEncryption: false
         CFBundleDocumentTypes:
           - CFBundleTypeName: Upload Files
             CFBundleTypeRole: Viewer
