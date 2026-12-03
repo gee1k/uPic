@@ -8,7 +8,7 @@ final class ShareViewController: UIViewController {
         do {
             let model = try AppModel(backgroundIdentifier: "com.svend.uPic.ios.share.transfers", allowsCloudSync: false, executionScope: .newJobsOnly, entitlementSource: .sharedSnapshot)
             guard let context = extensionContext else { throw CocoaError(.coderInvalidValue) }
-            let host = UIHostingController(rootView: ShareUploadView(model: model, context: context))
+            let host = UIHostingController(rootView: IOSShareWidgetSyncWrapper(model: model, context: context))
             addChild(host); host.view.frame = view.bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(host.view); host.didMove(toParent: self)
         } catch {
@@ -18,5 +18,20 @@ final class ShareViewController: UIViewController {
             addChild(host); host.view.frame = view.bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(host.view); host.didMove(toParent: self)
         }
+    }
+}
+
+private struct IOSShareWidgetSyncWrapper: View {
+    let model: AppModel
+    let context: NSExtensionContext
+
+    var body: some View {
+        ShareUploadView(model: model, context: context)
+            .onChange(of: model.records) { _, _ in
+                UPicWidgetSnapshotPublisher.shared.publish(from: model)
+            }
+            .onDisappear {
+                UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
+            }
     }
 }

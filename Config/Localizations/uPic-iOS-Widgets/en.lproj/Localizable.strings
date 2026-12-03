@@ -1,0 +1,25 @@
+/* uPic localized presentation copy. */
+"Copy Recent Upload Link" = "Copy Recent Upload Link";
+"Copies the formatted link of a recent uPic upload to the clipboard." = "Copies the formatted link of a recent uPic upload to the clipboard.";
+"Record ID" = "Record ID";
+"Formatted Link" = "Formatted Link";
+"Upload Clipboard" = "Upload Clipboard";
+"Opens uPic and immediately uploads the current clipboard content." = "Opens uPic and immediately uploads the current clipboard content.";
+"Upload an image, link, or text from your clipboard with uPic." = "Upload an image, link, or text from your clipboard with uPic.";
+"Upload Screenshot" = "Upload Screenshot";
+"Upload Latest Screenshot" = "Upload Latest Screenshot";
+"Opens uPic and immediately uploads your latest screenshot." = "Opens uPic and immediately uploads your latest screenshot.";
+"Upload your most recent screenshot and copy its link with uPic." = "Upload your most recent screenshot and copy its link with uPic.";
+"Recent Uploads" = "Recent Uploads";
+"View recent uPic uploads and tap any item to copy its formatted link." = "View recent uPic uploads and tap any item to copy its formatted link.";
+"Copied" = "Copied";
+"Copy Link" = "Copy Link";
+"No Uploads Yet" = "No Uploads Yet";
+"Upload files in uPic to copy links here." = "Upload files in uPic to copy links here.";
+"Tap to open uPic and upload your first image or file." = "Tap to open uPic and upload your first image or file.";
+"Link Copied" = "Link Copied";
+"Uploading" = "Uploading";
+"Done" = "Done";
+"Partial" = "Partial";
+"Failed" = "Failed";
+"Cancelled" = "Cancelled";
