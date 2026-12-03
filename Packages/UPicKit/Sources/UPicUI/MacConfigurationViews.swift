@@ -423,9 +423,25 @@ struct MacPreferencesView: View {
                 }
                 if state.preferences.outputFormat == .custom {
                     rowDivider
-                    OutputTemplateEditor(model: model, template: state.preferences.outputTemplate, generation: state.accountGeneration)
+                    OutputTemplateEditor(
+                        model: model,
+                        template: state.preferences.outputTemplate,
+                        presets: state.preferences.customOutputTemplates,
+                        encodeURLPath: state.preferences.encodeURLPath,
+                        generation: state.accountGeneration
+                    )
                         .id(state.accountGeneration)
                         .padding(16)
+                }
+                rowDivider
+                settingsRow(L10n.tr("URL 路径编码"), symbol: "percent", color: .indigo) {
+                    ConfigurationHelp(
+                        L10n.tr("对链接路径中的空格和非 ASCII 字符进行百分号编码，兼容 Markdown 与各类编辑器。"),
+                        title: L10n.tr("URL 路径编码")
+                    )
+                    Toggle(L10n.tr("URL 路径编码"), isOn: $state.preferences.encodeURLPath)
+                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        .accessibilityIdentifier("settings.encodeURLPath")
                 }
                 rowDivider
                 settingsRow(L10n.tr("上传完成后自动复制链接"), symbol: "doc.on.clipboard", color: .teal) {

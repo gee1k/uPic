@@ -134,9 +134,15 @@ import UPicLocalization
         } else {
             content.title = L10n.tr("上传完成")
             if completion.jobs.count == 1, let job = completion.jobs.first {
-                content.body = L10n.tr("“\(job.filename)”已上传到“\(job.destination.name)”。")
+                if let savings = CompressionSavingsFormatter.format(for: job) {
+                    content.body = L10n.tr("“\(job.filename)”已上传到“\(job.destination.name)”（\(savings)）。")
+                } else {
+                    content.body = L10n.tr("“\(job.filename)”已上传到“\(job.destination.name)”。")
+                }
             } else if completion.cancelled > 0 {
                 content.body = L10n.tr("\(completion.succeeded) 个已上传，其余已取消")
+            } else if let aggregateSavings = CompressionSavingsFormatter.formatAggregate(for: completion.jobs) {
+                content.body = L10n.tr("已上传 \(completion.succeeded) 个文件（\(aggregateSavings)）")
             } else {
                 content.body = L10n.tr("已上传 \(completion.succeeded) 个文件")
             }

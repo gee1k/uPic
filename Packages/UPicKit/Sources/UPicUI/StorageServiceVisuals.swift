@@ -24,10 +24,27 @@ struct StorageService: Identifiable, Hashable {
         .init(id: "cos", pluginID: "app.upic.cos", name: "Tencent Cloud COS", subtitle: "", brand: "tencent"),
         .init(id: "qiniu", pluginID: "app.upic.qiniu", name: "Qiniu Kodo", subtitle: "", brand: "qiniu"),
         .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
+        .init(id: "github", pluginID: "app.upic.github", name: "GitHub", subtitle: "", brand: "github"),
+        .init(id: "lsky", pluginID: "app.upic.lsky", name: "Lsky Pro", subtitle: "", brand: "lsky"),
+        .init(id: "webdav", pluginID: "app.upic.webdav", name: "WebDAV", subtitle: "", brand: "webdav"),
         .init(id: "see", pluginID: "app.upic.see", name: "S.EE", subtitle: "", brand: "see"),
         .init(id: "imgur", pluginID: "app.upic.imgur", name: "Imgur", subtitle: "", brand: "imgur"),
+        .init(id: "custom-http", pluginID: "app.upic.custom-http", name: L10n.tr("自定义 HTTP"), subtitle: "", brand: "custom-http"),
         .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: nil)
     ] }
+    var badgeVisual: StorageBrandAssets.BadgeVisual? {
+        brand.flatMap { StorageBrandAssets.badges[$0] }
+    }
+    var accentColor: Color {
+        if let badgeVisual {
+            return Color(red: badgeVisual.red, green: badgeVisual.green, blue: badgeVisual.blue)
+        }
+        return pluginID == "app.upic.s3" ? UPicTheme.brandAzure : .secondary
+    }
+    var fallbackSymbol: String {
+        if let badgeVisual { return badgeVisual.symbol }
+        return pluginID == "app.upic.s3" ? "externaldrive.connected.to.line.below" : "puzzlepiece.extension"
+    }
     private func displayed(using plugin: PluginPackage?, fallbackName: String? = nil) -> StorageService {
         // R2, Amazon S3 and MinIO are distinct product aliases for the S3 plugin.
         if pluginID == "app.upic.s3" && id != "s3" { return self }
@@ -76,8 +93,16 @@ struct StorageServiceIcon: View {
                 #else
                 if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit() }
                 #endif
+            } else if let badge = service.badgeVisual {
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                        .fill(Color(red: badge.red, green: badge.green, blue: badge.blue).gradient)
+                    Image(systemName: badge.symbol)
+                        .font(.system(size: size * 0.44, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
             } else {
-                Image(systemName: service.pluginID == "app.upic.s3" ? "externaldrive.connected.to.line.below" : "puzzlepiece.extension")
+                Image(systemName: service.fallbackSymbol)
                     .font(.system(size: size * 0.48, weight: .medium)).foregroundStyle(.secondary)
             }
         }

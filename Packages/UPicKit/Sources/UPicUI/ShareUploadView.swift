@@ -6,6 +6,7 @@ public struct ShareUploadView: View {
     @Bindable private var model: AppModel
     @State private var session: ShareUploadSession
     @State private var modelStarted = false
+    @State private var showingMultiRename = false
 
     public init(model: AppModel, context: NSExtensionContext) {
         self.model = model
@@ -14,7 +15,7 @@ public struct ShareUploadView: View {
 
     private var successfulOutput: String {
         successfulJobs.compactMap { job in
-            job.resultURL.map { model.output(url: $0, filename: job.filename) }
+            job.resultURL.map { model.output(url: $0, for: job) }
         }.joined(separator: "\n")
     }
     private var successfulJobs: [UploadJob] {
@@ -49,6 +50,7 @@ public struct ShareUploadView: View {
             Task { await session.generationChanged(to: generation) }
         }
         .onChange(of: model.jobs) { _, _ in session.observeJobs() }
+        .onChange(of: model.selectedDestinationID) { _, _ in session.resetCompressionOverride() }
         .onDisappear { Task { await session.close(completingRequest: false) } }
     }
 
@@ -140,6 +142,20 @@ public struct ShareUploadView: View {
         #endif
     }
 
+    private func renameBinding(for file: URL) -> Binding<String> {
+        Binding(
+            get: { session.customFilenames[file] ?? "" },
+            set: { session.customFilenames[file] = $0 }
+        )
+    }
+
+    private func compressionBinding() -> Binding<Bool> {
+        Binding(
+            get: { session.isCompressionEnabled },
+            set: { session.isCompressionEnabled = $0 }
+        )
+    }
+
     #if os(iOS)
     private var fields: some View {
         Form {
@@ -162,7 +178,7 @@ public struct ShareUploadView: View {
                                     notice: uploadAccessNotice,
                                     copyAll: { model.copy(successfulOutput) }) { job in
                         guard let result = job.resultURL else { return false }
-                        return model.copy(model.output(url: result, filename: job.filename))
+                        return model.copy(model.output(url: result, for: job))
                     }
                 } else {
                     Section {
@@ -186,6 +202,47 @@ public struct ShareUploadView: View {
                                 }
                             }
                             .padding(.vertical, 2)
+                            if session.files.count == 1, let file = session.files.first {
+                                let ext = file.pathExtension
+                                let stem = file.deletingPathExtension().lastPathComponent
+                                HStack(spacing: 8) {
+                                    IOSSettingsBadge(symbol: "pencil", color: .teal, size: 28)
+                                    TextField(L10n.tr("文件名（可选）"), text: renameBinding(for: file), prompt: Text(stem))
+                                        .autocorrectionDisabled()
+                                        .textInputAutocapitalization(.never)
+                                        .disabled(session.phase != .ready)
+                                        .accessibilityIdentifier("share.rename")
+                                    if !ext.isEmpty {
+                                        Text(".\(ext)")
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } else if session.files.count > 1 {
+                                DisclosureGroup(isExpanded: $showingMultiRename) {
+                                    ForEach(session.files, id: \.self) { file in
+                                        let ext = file.pathExtension
+                                        let stem = file.deletingPathExtension().lastPathComponent
+                                        HStack(spacing: 6) {
+                                            TextField(stem, text: renameBinding(for: file), prompt: Text(stem))
+                                                .autocorrectionDisabled()
+                                                .textInputAutocapitalization(.never)
+                                                .disabled(session.phase != .ready)
+                                            if !ext.isEmpty {
+                                                Text(".\(ext)")
+                                                    .font(.caption.monospaced())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        IOSSettingsBadge(symbol: "pencil", color: .teal, size: 28)
+                                        Text(L10n.tr("重命名文件（可选）"))
+                                    }
+                                }
+                                .accessibilityIdentifier("share.renameMultiple")
+                            }
                         }
                         Picker(selection: $model.selectedDestinationID) {
                             Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
@@ -198,6 +255,15 @@ public struct ShareUploadView: View {
                         }
                         .disabled(session.phase != .ready && session.phase != .preparing)
                         .accessibilityIdentifier("share.destination")
+                        if session.phase == .ready && session.hasImageFiles && session.selectedDestination != nil {
+                            Toggle(isOn: compressionBinding()) {
+                                HStack(spacing: 12) {
+                                    IOSSettingsBadge(symbol: "arrow.down.right.and.arrow.up.left", color: .purple, size: 28)
+                                    Text(L10n.tr("压缩图片"))
+                                }
+                            }
+                            .accessibilityIdentifier("share.compression")
+                        }
                     } footer: {
                         VStack(alignment: .leading, spacing: 6) {
                             if let issue = session.targetIssue {
@@ -243,7 +309,7 @@ public struct ShareUploadView: View {
                 } else if session.phase == .submitted {
                     MacShareResults(jobs: session.ownJobs, destination: session.submissionTarget) { job in
                         guard let result = job.resultURL else { return false }
-                        return model.copy(model.output(url: result, filename: job.filename))
+                        return model.copy(model.output(url: result, for: job))
                     }
                     if session.hasActiveUploads {
                         Label(L10n.tr("请保持窗口打开，直到上传完成。"), systemImage: "info.circle")
@@ -271,6 +337,46 @@ public struct ShareUploadView: View {
                                             .truncationMode(.middle)
                                     }
                                 }
+                            }
+                            if session.files.count == 1, let file = session.files.first {
+                                let ext = file.pathExtension
+                                let stem = file.deletingPathExtension().lastPathComponent
+                                Divider()
+                                HStack(spacing: 8) {
+                                    Text(L10n.tr("文件名")).foregroundStyle(.secondary)
+                                    TextField(L10n.tr("文件名（可选）"), text: renameBinding(for: file), prompt: Text(stem))
+                                        .textFieldStyle(.roundedBorder)
+                                        .disabled(session.phase != .ready)
+                                        .accessibilityIdentifier("share.rename")
+                                    if !ext.isEmpty {
+                                        Text(".\(ext)")
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } else if session.files.count > 1 {
+                                Divider()
+                                DisclosureGroup(L10n.tr("重命名文件（可选）"), isExpanded: $showingMultiRename) {
+                                    VStack(spacing: 6) {
+                                        ForEach(session.files, id: \.self) { file in
+                                            let ext = file.pathExtension
+                                            let stem = file.deletingPathExtension().lastPathComponent
+                                            HStack(spacing: 6) {
+                                                TextField(stem, text: renameBinding(for: file), prompt: Text(stem))
+                                                    .textFieldStyle(.roundedBorder)
+                                                    .controlSize(.small)
+                                                    .disabled(session.phase != .ready)
+                                                if !ext.isEmpty {
+                                                    Text(".\(ext)")
+                                                        .font(.caption.monospaced())
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(.top, 6)
+                                }
+                                .accessibilityIdentifier("share.renameMultiple")
                             }
                         }
                     }
@@ -307,6 +413,18 @@ public struct ShareUploadView: View {
                                     tint: state == .ready ? .green : .orange,
                                     prominent: true
                                 )
+                            }
+                            if session.phase == .ready && session.hasImageFiles {
+                                Divider()
+                                HStack(spacing: 10) {
+                                    Text(L10n.tr("压缩图片")).foregroundStyle(.secondary)
+                                    Spacer(minLength: 8)
+                                    Toggle(L10n.tr("压缩图片"), isOn: compressionBinding())
+                                        .toggleStyle(.switch)
+                                        .controlSize(.small)
+                                        .labelsHidden()
+                                        .accessibilityIdentifier("share.compression")
+                                }
                             }
                         }
                     }
@@ -563,6 +681,12 @@ struct ShareJobStatusView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(job.errorMessage ?? job.state.label)
                     .accessibilityIdentifier("share.job.status.\(job.id.uuidString)")
+            }
+            if job.state == .succeeded, let savings = CompressionSavingsFormatter.format(for: job) {
+                Label(savings, systemImage: "arrow.down.right.and.arrow.up.left")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.green)
+                    .accessibilityIdentifier("share.job.savings.\(job.id.uuidString)")
             }
             if showsCopy && job.state == .succeeded && job.resultURL != nil {
                 ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,

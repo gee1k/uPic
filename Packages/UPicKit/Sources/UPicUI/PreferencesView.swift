@@ -211,10 +211,21 @@ struct PreferencesView: View {
                 }
                 .disabled(!preferencesReady)
                 if state.preferences.outputFormat == .custom {
-                    OutputTemplateEditor(model: model, template: state.preferences.outputTemplate, generation: state.accountGeneration)
+                    OutputTemplateEditor(
+                        model: model,
+                        template: state.preferences.outputTemplate,
+                        presets: state.preferences.customOutputTemplates,
+                        encodeURLPath: state.preferences.encodeURLPath,
+                        generation: state.accountGeneration
+                    )
                         .id(state.accountGeneration)
                         .disabled(!preferencesReady)
                 }
+                Toggle(isOn: $state.preferences.encodeURLPath) {
+                    settingsRowLabel(L10n.tr("URL 路径编码"), symbol: "percent", color: .teal)
+                }
+                .disabled(!preferencesReady)
+                .accessibilityIdentifier("settings.encodeURLPath")
                 NavigationLink {
                     PluginsView(model: model).navigationTitle(L10n.tr("插件")).navigationBarTitleDisplayMode(.inline)
                 } label: {

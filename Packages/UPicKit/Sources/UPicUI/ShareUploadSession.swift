@@ -1,6 +1,7 @@
 import UPicLocalization
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 import UPicData
 import UPicDomain
 
@@ -12,6 +13,8 @@ import UPicDomain
     private let context: NSExtensionContext
     private(set) var phase = Phase.preparing
     private(set) var files: [URL] = []
+    var customFilenames: [URL: String] = [:]
+    var compressionOverride: Bool?
     private(set) var message: String?
     private(set) var jobIDs: Set<UUID> = []
     private(set) var jobGeneration: UUID?
@@ -41,6 +44,72 @@ import UPicDomain
     }
     var hasActiveUploads: Bool { ownJobs.contains { !$0.state.isTerminal } }
     var selectedDestination: Destination? { submissionTarget ?? model.selectedDestination }
+    var hasImageFiles: Bool {
+        files.contains { url in
+            let ext = url.pathExtension.lowercased()
+            guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return false }
+            return type.conforms(to: .image)
+        }
+    }
+    var isCompressionEnabled: Bool {
+        get { compressionOverride ?? (selectedDestination?.imageOptions.jpegQuality != nil) }
+        set { compressionOverride = newValue }
+    }
+    func resetCompressionOverride() {
+        compressionOverride = nil
+    }
+    func effectiveDestination(from base: Destination) -> Destination {
+        guard let override = compressionOverride else { return base }
+        var copy = base
+        if override {
+            if copy.imageOptions.jpegQuality == nil {
+                copy.imageOptions.jpegQuality = 0.80
+            }
+        } else {
+            copy.imageOptions.jpegQuality = nil
+        }
+        return copy
+    }
+    static func sanitizedFilename(_ input: String, originalFilename: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return originalFilename }
+        let cleaned = trimmed
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .filter { !$0.isNewline && $0 != "\0" }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else { return originalFilename }
+        let originalExt = (originalFilename as NSString).pathExtension
+        guard !originalExt.isEmpty else { return cleaned }
+        let cleanedExt = (cleaned as NSString).pathExtension
+        if cleanedExt.isEmpty {
+            return cleaned + "." + originalExt
+        }
+        return cleaned
+    }
+    func applyCustomFilenames() -> [URL] {
+        var resolved: [URL] = []
+        var updatedCustom: [URL: String] = [:]
+        for file in files {
+            let raw = customFilenames[file] ?? ""
+            let desired = Self.sanitizedFilename(raw, originalFilename: file.lastPathComponent)
+            if desired != file.lastPathComponent {
+                let target = file.deletingLastPathComponent().appendingPathComponent(desired)
+                if !FileManager.default.fileExists(atPath: target.path),
+                   (try? FileManager.default.moveItem(at: file, to: target)) != nil {
+                    resolved.append(target)
+                    updatedCustom[target] = raw
+                    continue
+                }
+            }
+            resolved.append(file)
+            if !raw.isEmpty { updatedCustom[file] = raw }
+        }
+        files = resolved
+        customFilenames = updatedCustom
+        return resolved
+    }
     var targetIssue: String? {
         // Once submitted, the target is the captured job configuration. A later
         // catalog/configuration refresh must not describe a different target.
@@ -95,12 +164,13 @@ import UPicDomain
         }
         initialGeneration = selection.generation
         jobGeneration = selection.generation
-        submissionTarget = selection.destination
+        let targetDestination = effectiveDestination(from: selection.destination)
+        submissionTarget = targetDestination
         message = nil; model.error = nil; phase = .submitting
-        let selectedFiles = files
+        let selectedFiles = applyCustomFilenames()
         submissionTask = Task { @MainActor in
             defer { submissionTask = nil }
-            let ids = await model.upload(selectedFiles, to: selection.destination, expectedGeneration: selection.generation)
+            let ids = await model.upload(selectedFiles, to: targetDestination, expectedGeneration: selection.generation)
             jobIDs.formUnion(ids)
             admittedAttempts = await model.uploader.admittedAttemptIDs(in: selection.generation)
                 .filter { jobIDs.contains($0.key) }

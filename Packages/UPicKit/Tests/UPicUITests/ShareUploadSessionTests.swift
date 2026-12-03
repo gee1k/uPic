@@ -173,6 +173,49 @@ struct ShareUploadSessionTests {
         #expect(try await fixture.model.store.snapshot(expectedGeneration: newGeneration).jobs == [newJob])
     }
 
+    @Test func preUploadQuickRenameAndCompressionOverrideStayIsolatedFromStoredDestination() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let target = try await fixture.destination()
+        let source = try fixture.file("IMG_0001.png")
+        let context = ShareSessionContext([shareItem([provider(source)])])
+        let session = ShareUploadSession(model: fixture.model, context: context)
+        await session.prepare()
+        #expect(session.phase == .ready)
+        #expect(session.hasImageFiles)
+        #expect(!session.isCompressionEnabled)
+
+        // Sanitizing filenames strips path separators and preserves original extension.
+        #expect(ShareUploadSession.sanitizedFilename("  hero/banner:2026 ", originalFilename: "IMG_0001.png") == "hero_banner_2026.png")
+        #expect(ShareUploadSession.sanitizedFilename("custom.jpg", originalFilename: "IMG_0001.png") == "custom.jpg")
+        #expect(ShareUploadSession.sanitizedFilename("..", originalFilename: "IMG_0001.png") == "IMG_0001.png")
+        #expect(ShareUploadSession.sanitizedFilename("   ", originalFilename: "IMG_0001.png") == "IMG_0001.png")
+
+        let stagedFile = try #require(session.files.first)
+        session.customFilenames[stagedFile] = "release-hero"
+        let renamed = session.applyCustomFilenames()
+        #expect(renamed.map(\.lastPathComponent) == ["release-hero.png"])
+        #expect(FileManager.default.fileExists(atPath: renamed[0].path))
+
+        // Quick compression override modifies only the upload's destination copy.
+        session.isCompressionEnabled = true
+        let compressedTarget = session.effectiveDestination(from: target)
+        #expect(compressedTarget.id == target.id && compressedTarget.revision == target.revision)
+        #expect(compressedTarget.imageOptions.jpegQuality == 0.80)
+        #expect(target.imageOptions.jpegQuality == nil)
+
+        session.isCompressionEnabled = false
+        var preCompressed = target
+        preCompressed.imageOptions.jpegQuality = 0.75
+        let uncompressedTarget = session.effectiveDestination(from: preCompressed)
+        #expect(uncompressedTarget.imageOptions.jpegQuality == nil)
+
+        session.resetCompressionOverride()
+        #expect(session.compressionOverride == nil)
+
+        await session.close()
+        #expect(!FileManager.default.fileExists(atPath: renamed[0].path))
+    }
+
     private func provider(_ file: URL) -> NSItemProvider {
         NSItemProvider(item: file as NSURL, typeIdentifier: UTType.fileURL.identifier)
     }
