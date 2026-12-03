@@ -449,6 +449,36 @@ struct UploadFilesTests {
         #expect(decoded == payload)
     }
 
+    @Test func extendedRangeRGBAAlphaPNGFlattensCleanlyToJPEG() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let staging = root.appendingPathComponent("staging")
+        let extendedSpace = try #require(CGColorSpace(name: CGColorSpace.extendedSRGB))
+        #expect(CGColorSpaceUsesExtendedRange(extendedSpace))
+        let bitmapInfo = CGBitmapInfo.floatComponents.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let hdrCtx = try #require(CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 32,
+            bytesPerRow: 20 * 16, space: extendedSpace, bitmapInfo: bitmapInfo))
+        hdrCtx.clear(CGRect(x: 0, y: 0, width: 20, height: 20))
+        hdrCtx.setFillColor(CGColor(colorSpace: extendedSpace, components: [0.8, 0.2, 0.4, 0.5])!)
+        hdrCtx.fill(CGRect(x: 10, y: 0, width: 10, height: 20))
+        let hdrImage = try #require(hdrCtx.makeImage())
+        #expect(hdrImage.colorSpace.map(CGColorSpaceUsesExtendedRange) == true)
+
+        let source = root.appendingPathComponent("hdr-alpha.png")
+        try writeImage(hdrImage, type: .png, to: source)
+
+        let converted = try UploadFiles.stageWithMetadata(source, directory: staging, id: UUID(),
+            options: .init(jpegQuality: 0.9, outputFormat: .jpeg))
+        let jpegSrc = try #require(CGImageSourceCreateWithURL(converted.url as CFURL, nil))
+        #expect(CGImageSourceGetType(jpegSrc) as String? == UTType.jpeg.identifier)
+        #expect(converted.url.pathExtension == "jpg")
+        let jpegImg = try #require(CGImageSourceCreateImageAtIndex(jpegSrc, 0, nil))
+        let inspectCtx = try #require(CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 80,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        inspectCtx.draw(jpegImg, in: CGRect(x: 0, y: 0, width: 20, height: 20))
+        let px = try #require(inspectCtx.data).assumingMemoryBound(to: UInt8.self)
+        #expect(px[0] > 240 && px[1] > 240 && px[2] > 240)
+    }
+
     private static let sparseFileSize: Int64 = 256 * 1024 * 1024
     private static let sparseMarker = Data("uPic-cancellation-fixture".utf8)
 

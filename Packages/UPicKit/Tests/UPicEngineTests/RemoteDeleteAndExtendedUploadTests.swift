@@ -306,11 +306,19 @@ struct RemoteDeleteAndExtendedUploadTests {
         #expect(await coordinator.canDeleteRemoteObject(for: legacyRecord) == true)
         try await coordinator.deleteRemoteObject(for: legacyRecord)
 
-        // Record missing both remoteKey and remoteID cannot delete
+        // Record missing or blank remoteKey and remoteID cannot delete
         var unkeyedRecord = record
         unkeyedRecord.remoteKey = nil
         unkeyedRecord.remoteID = nil
         #expect(await coordinator.canDeleteRemoteObject(for: unkeyedRecord) == false)
+
+        var blankKeyRecord = record
+        blankKeyRecord.remoteKey = "   "
+        blankKeyRecord.remoteID = ""
+        #expect(await coordinator.canDeleteRemoteObject(for: blankKeyRecord) == false)
+        await #expect(throws: UPicError.self) {
+            try await coordinator.deleteRemoteObject(for: blankKeyRecord)
+        }
 
         // Remote delete HTTP 403 error surfaces cleanly
         destination.configuration["deletePrefix"] = "/reject/"

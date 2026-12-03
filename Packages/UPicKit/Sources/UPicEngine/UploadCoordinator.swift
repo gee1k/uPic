@@ -620,9 +620,14 @@ public actor UploadCoordinator {
         try checkpoints.remove(id: id)
     }
 
+    private static func nonEmptyIdentifier(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+
     public func canDeleteRemoteObject(for record: UploadRecord, expectedGeneration: UUID? = nil) async -> Bool {
         guard record.deletedAt == nil else { return false }
-        guard record.remoteKey != nil || record.remoteID != nil else { return false }
+        guard Self.nonEmptyIdentifier(record.remoteKey) != nil || Self.nonEmptyIdentifier(record.remoteID) != nil else { return false }
         guard let snapshot = try? await store.snapshot(expectedGeneration: expectedGeneration),
               snapshot.destinations.contains(where: { $0.id == record.destinationID && $0.deletedAt == nil && $0.pluginID == record.pluginID }) else {
             return false
@@ -653,8 +658,9 @@ public actor UploadCoordinator {
         guard package.manifest.supportsRemoteDelete else {
             throw UPicError.message(L10n.tr("此存储服务插件不支持删除远端文件。"))
         }
-        let remoteKey = record.remoteKey ?? record.remoteID
-        guard remoteKey != nil || record.remoteID != nil else {
+        let remoteID = Self.nonEmptyIdentifier(record.remoteID)
+        let remoteKey = Self.nonEmptyIdentifier(record.remoteKey) ?? remoteID
+        guard remoteKey != nil || remoteID != nil else {
             throw UPicError.message(L10n.tr("此历史记录缺少远端文件标识，无法删除远端文件。"))
         }
         let configuration = try PluginConfiguration(destination.configuration, manifest: package.manifest,
@@ -662,7 +668,7 @@ public actor UploadCoordinator {
         let context = DeleteContext(
             config: configuration.values,
             secrets: configuration.secrets,
-            record: DeleteRecordInfo(remoteKey: remoteKey, remoteID: record.remoteID,
+            record: DeleteRecordInfo(remoteKey: remoteKey, remoteID: remoteID,
                                      url: record.url, filename: record.filename)
         )
         let prepared = try await runtime.prepareDelete(plugin: package, context: context)

@@ -325,10 +325,21 @@ public enum UploadFiles {
     }
 
     private static func flattenAlphaOntoWhite(_ image: CGImage) throws -> CGImage {
-        let colorSpace = image.colorSpace?.model == .rgb ? (image.colorSpace ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
-        guard let context = CGContext(data: nil, width: image.width, height: image.height,
-                                      bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+        let fallbackSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let preferredSpace: CGColorSpace
+        if let cs = image.colorSpace, cs.model == .rgb, !CGColorSpaceUsesExtendedRange(cs), cs.supportsOutput {
+            preferredSpace = cs
+        } else {
+            preferredSpace = fallbackSpace
+        }
+        let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue
+        let context = CGContext(data: nil, width: image.width, height: image.height,
+                                bitsPerComponent: 8, bytesPerRow: 0, space: preferredSpace,
+                                bitmapInfo: bitmapInfo)
+            ?? CGContext(data: nil, width: image.width, height: image.height,
+                         bitsPerComponent: 8, bytesPerRow: 0, space: fallbackSpace,
+                         bitmapInfo: bitmapInfo)
+        guard let context else {
             throw UPicError.message(L10n.tr("无法保存处理后的图片。"))
         }
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
