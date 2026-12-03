@@ -333,6 +333,37 @@ struct PreferencesView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.privacy")
 
+                Link(destination: UPicWebsite.home(for: locale)) {
+                    HStack(spacing: 12) {
+                        IOSSettingsBadge(symbol: "globe", color: UPicTheme.brandAzure)
+                        Text(L10n.tr("官方网站"))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text("upic.svend.cc")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Link(destination: UPicWebsite.support(for: locale)) {
+                    HStack(spacing: 12) {
+                        IOSSettingsBadge(symbol: "questionmark.circle.fill", color: .teal)
+                        Text(L10n.tr("使用与支持"))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
                 HStack(spacing: 12) {
                     IOSSettingsBadge(symbol: "info", color: .gray)
                     LabeledContent(L10n.tr("版本"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2")

@@ -127,6 +127,7 @@
 "体验还剩 %@ 天" = "Trial days remaining: %@";
 "你的文件只属于你" = "Your Files Stay Yours";
 "使用 macOS 原生窗口或屏幕选择器截取整窗或整屏，无需提前授予常驻屏幕录制权限。" = "Use macOS’s native window or display picker without granting persistent Screen Recording permission.";
+"使用与支持" = "Help & Support";
 "使用临时凭据时填写；本版不自动刷新临时凭据。" = "Required for temporary credentials. Tokens are not refreshed automatically.";
 "使用临时凭据（可选）" = "Use Temporary Credentials (Optional)";
 "使用原配置" = "Use Original Settings";
@@ -291,6 +292,7 @@
 "安装目录必须是本地目录" = "The installation directory must be local";
 "安装记录损坏" = "The installation record is damaged";
 "完成" = "Done";
+"官方网站" = "Website";
 "审核待确认版本（%@）" = "Review Pending Versions (%@)";
 "审核权限并信任" = "Review Permissions and Trust";
 "审核权限并信任…" = "Review Permissions and Trust…";
@@ -616,6 +618,7 @@
 "松开即可上传" = "Release to upload";
 "查看上传任务" = "View Uploads";
 "查看大图" = "View Full Size";
+"查看完整隐私政策" = "Read Full Privacy Policy";
 "查看当前版本权限" = "View Current Version Permissions";
 "查看插件详情" = "View plugin details";
 "查看权限…" = "View Permissions…";

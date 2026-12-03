@@ -4,7 +4,7 @@
   <img src="Brand/Promo/hero-showcase-zh-Hans.png" alt="uPic 2.0 — 面向 Mac、iPhone 与 iPad 的原生文件上传工具" width="100%">
 </p>
 
-面向 **macOS 26+、iOS 26+ 和 iPadOS 26+** 的全新原生文件与图片上传客户端。单一 Xcode 工程统一构建全端 App、macOS 菜单栏/访达扩展与系统分享扩展；核心引擎、插件运行时与 SwiftUI 界面位于本地 Swift Package `UPicKit`，两端保留各自的 App Store 身份。
+面向 **macOS 26+、iOS 26+ 和 iPadOS 26+** 的全新原生文件与图片上传客户端。官方网站：[upic.svend.cc](https://upic.svend.cc/)（[使用与支持](https://upic.svend.cc/support/) · [隐私政策](https://upic.svend.cc/privacy/)）。单一 Xcode 工程统一构建全端 App、macOS 菜单栏/访达扩展与系统分享扩展；核心引擎、插件运行时与 SwiftUI 界面位于本地 Swift Package `UPicKit`，两端保留各自的 App Store 身份。
 
 - **文件直传自有存储**：内置 6 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur），支持安装第三方 `.upicplugin` 插件；文件直接上传到你自己的存储，无中转服务器。
 - **深度融入原生系统工作流**：macOS 提供统一 Liquid Glass 标题栏导航、顶部菜单栏云朵图标拖拽上传与实时进度、内置自由框选/窗口截图及第三方截图工具接入（CleanShot X / Shottr / Longshot / ScreenFloat 2 / 自定义 URL 与快捷指令）、访达右键菜单（一次性安全回执 + 文件夹只读授权）、系统分享与全局快捷键；iOS / iPadOS 支持照片/文件选择、拖拽导入、剪贴板粘贴、系统分享与快捷指令。

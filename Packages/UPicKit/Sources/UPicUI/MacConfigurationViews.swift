@@ -660,6 +660,30 @@ struct MacPreferencesView: View {
                     }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("settings.privacy")
                 rowDivider
+                Link(destination: UPicWebsite.home(for: locale)) {
+                    HStack(spacing: 12) {
+                        MacSettingsBadge(symbol: "globe", color: UPicTheme.brandAzure, size: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.tr("官方网站")).foregroundStyle(.primary)
+                            Text("upic.svend.cc").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                rowDivider
+                Link(destination: UPicWebsite.support(for: locale)) {
+                    HStack(spacing: 12) {
+                        MacSettingsBadge(symbol: "questionmark.circle.fill", color: .teal, size: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.tr("使用与支持")).foregroundStyle(.primary)
+                            Text("upic.svend.cc/support").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                rowDivider
                 Link(destination: URL(string: "https://github.com/gee1k/uPic")!) {
                     HStack(spacing: 12) {
                         MacSettingsBadge(symbol: "chevron.left.forwardslash.chevron.right", color: .indigo, size: 28)

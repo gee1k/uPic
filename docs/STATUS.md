@@ -35,7 +35,7 @@
 详细核对清单见 [`Store/2.0.0/review/release-checklist.md`](../Store/2.0.0/review/release-checklist.md) 与 [`docs/release/app-store-connect.md`](release/app-store-connect.md)：
 
 - [x] 将 2026-12-02 最新渲染的 48 张商店截图、4 张内购审核截图、双语文案与 2026 年龄分级同步至 App Store Connect（未提交审核，macOS 维持原买断定价）。
-- [ ] 在独立仓库 `uPic-Website` 中完成并部署新版双语官网、支持页与隐私政策页面，并填写已验证的公开 URL。
+- [x] 在独立仓库 `uPic-Website` 完成并上线双语官网、支持页与隐私政策（`https://upic.svend.cc/`、`/support/`、`/privacy/` 及对应 `/en/` 路由），并同步至应用内入口与 App Store Connect。
 - [ ] 核实购买通知服务的数据保留策略并最终确认 App Privacy 声明。
 - [ ] 准备并验证最小权限的审核专用测试存储配置。
 - [ ] 使用正式发行签名归档并上传新的 App Store 候选构建，关联四个内购商品后提交审核。

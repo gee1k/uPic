@@ -1,9 +1,29 @@
 import UPicLocalization
 import SwiftUI
 
-/// An in-app explanation of the current data flow, not an external policy page.
+enum UPicWebsite {
+    private static func usesChinese(_ locale: Locale) -> Bool {
+        locale.language.languageCode?.identifier == "zh"
+    }
+
+    static func home(for locale: Locale) -> URL {
+        URL(string: usesChinese(locale) ? "https://upic.svend.cc/" : "https://upic.svend.cc/en/")!
+    }
+
+    static func support(for locale: Locale) -> URL {
+        URL(string: usesChinese(locale) ? "https://upic.svend.cc/support/" : "https://upic.svend.cc/en/support/")!
+    }
+
+    static func privacyPolicy(for locale: Locale) -> URL {
+        URL(string: usesChinese(locale) ? "https://upic.svend.cc/privacy/" : "https://upic.svend.cc/en/privacy/")!
+    }
+}
+
+/// An in-app explanation of the current data flow, paired with a link to the
+/// full published privacy policy at https://upic.svend.cc.
 struct PrivacyDataView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
 
     var body: some View {
         #if os(macOS)
@@ -99,6 +119,24 @@ struct PrivacyDataView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .iosFlagshipCard(radius: UPicTheme.tileRadius)
+
+                Link(destination: UPicWebsite.privacyPolicy(for: locale)) {
+                    HStack(spacing: 10) {
+                        IOSSettingsBadge(symbol: "doc.text.fill", color: UPicTheme.brandAzure)
+                        Text(L10n.tr("查看完整隐私政策"))
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .iosFlagshipCard(radius: UPicTheme.tileRadius)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("privacy.data.onlinePolicy")
             }
             .padding(.horizontal, UPicTheme.pageHorizontalPadding)
             .padding(.top, 6)
@@ -159,6 +197,28 @@ struct PrivacyDataView: View {
                     Divider()
                     explanationText(L10n.tr("为同步删除状态，链接元数据和删除标记仍会保留。远端文件请前往对应存储服务删除。"), id: "retention")
                 }
+
+                Link(destination: UPicWebsite.privacyPolicy(for: locale)) {
+                    HStack(spacing: 10) {
+                        MacSettingsBadge(symbol: "doc.text.fill", color: UPicTheme.brandAzure, size: 22)
+                        Text(L10n.tr("查看完整隐私政策"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text("upic.svend.cc")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .macRowHover(radius: 10)
+                    .macFlagshipCard(radius: MacTheme.cardRadius)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("privacy.data.onlinePolicy")
             }
             .padding(20)
             .frame(maxWidth: .infinity)
