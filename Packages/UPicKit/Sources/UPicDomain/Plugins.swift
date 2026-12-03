@@ -66,19 +66,18 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     public var entry: String
     public var homepage: String?
     public var updateURL: String?
-    public var updatePublicKey: String?
     public var allowedHosts: [String]
     public var endpointFields: [String]
     public var fields: [PluginField]
     public init(id: String, name: String, version: String = "1.0.0", sdkVersion: Int = 1,
                 publisher: String = "uPic", description: String = "", entry: String = "plugin.js",
-                homepage: String? = nil, updateURL: String? = nil, updatePublicKey: String? = nil, allowedHosts: [String] = [],
+                homepage: String? = nil, updateURL: String? = nil, allowedHosts: [String] = [],
                 endpointFields: [String] = [], fields: [PluginField] = [], requiredCapabilities: [String]? = nil,
                 fileSaveCapability: FileSaveCapability? = nil,
                 defaultLocale: String? = nil, localizations: [String: String]? = nil) {
         self.id = id; self.name = name; self.version = version; self.sdkVersion = sdkVersion
         self.publisher = publisher; self.description = description; self.entry = entry
-        self.homepage = homepage; self.updateURL = updateURL; self.updatePublicKey = updatePublicKey; self.allowedHosts = allowedHosts
+        self.homepage = homepage; self.updateURL = updateURL; self.allowedHosts = allowedHosts
         self.endpointFields = endpointFields; self.fields = fields
         self.requiredCapabilities = requiredCapabilities
         self.fileSaveCapability = fileSaveCapability

@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import Testing
 import UPicDomain
 @testable import UPicPlugins
@@ -81,33 +80,30 @@ func archiveRejectsTraversal(name: String) throws {
     #expect(decoded["hello.js"] == Data("hello".utf8))
 }
 
-private struct SignedUpdateFixture {
+private struct VerifiedUpdateFixture {
     let root: URL
     let catalog: PluginCatalog
-    let key = Curve25519.Signing.PrivateKey()
     var source: PluginUpdateSource {
-        PluginUpdateSource(pluginID: "example.signed", indexURL: "https://updates.example.com/signed.json",
-                           publicKeyBase64: key.publicKey.rawRepresentation.base64EncodedString())
+        PluginUpdateSource(pluginID: "example.updates", indexURL: "https://updates.example.com/plugin.json")
     }
     init() throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-signed-test-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-update-test-\(UUID())")
         catalog = try PluginCatalog(rootDirectory: root)
     }
     func manifest(_ version: String) -> PluginManifest {
-        PluginManifest(id: source.pluginID, name: "Signed", version: version, updateURL: source.indexURL,
-                       updatePublicKey: source.publicKeyBase64, allowedHosts: ["upload.example.com"])
+        PluginManifest(id: source.pluginID, name: "Updates", version: version, updateURL: source.indexURL,
+                       allowedHosts: ["upload.example.com"])
     }
     func archive(_ manifest: PluginManifest) throws -> Data {
         zip([ZipEntry(name: "manifest.json", data: try JSONEncoder().encode(manifest)),
              ZipEntry(name: "plugin.js", data: Data("function prepareUpload(ctx) { return {}; }".utf8))])
     }
-    func signed(_ manifest: PluginManifest, offerID: String? = nil, signatureKey: Curve25519.Signing.PrivateKey? = nil) throws -> (Data, Data) {
+    func offer(_ manifest: PluginManifest, offerID: String? = nil, packageURL: String? = nil) throws -> (PluginUpdateOffer, Data) {
         let archive = try archive(manifest)
         let offer = PluginUpdateOffer(id: offerID ?? manifest.id, version: manifest.version,
-                                      packageURL: "https://downloads.example.com/\(manifest.version).upicplugin?access=private-token",
+                                      packageURL: packageURL ?? "https://downloads.example.com/\(manifest.version).upicplugin?access=private-token",
                                       sha256: PackageValidation.digest(archive))
-        let payload = try JSONEncoder().encode(offer)
-        return (try JSONEncoder().encode(SignedPluginUpdate(payload: payload, signature: try (signatureKey ?? key).signature(for: payload))), archive)
+        return (offer, archive)
     }
     func initialInstall() async throws -> PluginPackage {
         let file = root.appendingPathComponent("initial.upicplugin")
@@ -244,7 +240,6 @@ private struct ExactRepairFixture {
     let installed: URL
     let catalog: PluginCatalog
     let archive: URL
-    let key: String
     var stateURL: URL { installed.appendingPathComponent("catalog.json") }
     let context = PluginContext(config: [:], secrets: [:], file: UploadFileInfo(name: "a.png", size: 1,
         mimeType: "image/png", sha256: "hash", md5: "hash"), objectKey: "a.png")
@@ -252,7 +247,6 @@ private struct ExactRepairFixture {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-exact-repair-\(UUID())")
         installed = root.appendingPathComponent("installed")
         catalog = try PluginCatalog(rootDirectory: installed)
-        key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
         archive = root.appendingPathComponent("original.upicplugin")
         try archiveBytes(version: "1.0.0").write(to: archive)
     }
@@ -264,7 +258,7 @@ private struct ExactRepairFixture {
     }
     func archiveBytes(version: String, scriptSuffix: String = "") throws -> Data {
         let manifest = PluginManifest(id: "example.repair", name: "Repair fixture", version: version,
-            updateURL: "https://updates.example.invalid/update.json", updatePublicKey: key,
+            updateURL: "https://updates.example.invalid/update.json",
             allowedHosts: ["upload.example.invalid"])
         let script = """
         function prepareUpload(ctx) { return {method:'PUT',url:'https://upload.example.invalid/file',headers:{},body:{kind:'file'},idempotent:true}; }
@@ -275,46 +269,42 @@ private struct ExactRepairFixture {
     }
 }
 
-@Test func signedUpdatesAuthenticatePublisherArchiveIdentityAndRejectReplay() async throws {
-    let fixture = try SignedUpdateFixture(); defer { fixture.clean() }
+@Test func verifiedUpdatesAuthenticateSourceDigestIdentityAndRejectReplay() async throws {
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     let initial = try await fixture.initialInstall()
     let next = fixture.manifest("1.1.0")
-    let (envelope, archive) = try fixture.signed(next)
-    let wrongKey = try fixture.signed(next, signatureKey: Curve25519.Signing.PrivateKey()).0
-    #expect(throws: PluginFailure.changedPackage) { try PluginCatalog.verifySignedOffer(wrongKey, source: fixture.source) }
-    let wrongID = try fixture.signed(next, offerID: "example.other").0
-    #expect(throws: (any Error).self) { try PluginCatalog.verifySignedOffer(wrongID, source: fixture.source) }
-    var altered = try JSONDecoder().decode(SignedPluginUpdate.self, from: envelope)
-    altered.payload.append(0x20)
-    let tamperedEnvelope = try JSONEncoder().encode(altered)
-    #expect(throws: PluginFailure.changedPackage) { try PluginCatalog.verifySignedOffer(tamperedEnvelope, source: fixture.source) }
+    let (offer, archive) = try fixture.offer(next)
+    let wrongIDData = try JSONEncoder().encode(try fixture.offer(next, offerID: "example.other").0)
+    #expect(throws: (any Error).self) { try PluginCatalog.decodeUpdateOffer(wrongIDData, expectedPluginID: fixture.source.pluginID) }
+    let httpURLData = try JSONEncoder().encode(try fixture.offer(next, packageURL: "http://downloads.example.com/1.1.0.upicplugin").0)
+    #expect(throws: PluginFailure.networkDenied) { try PluginCatalog.decodeUpdateOffer(httpURLData, expectedPluginID: fixture.source.pluginID) }
     await #expect(throws: PluginFailure.changedPackage) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive + Data([0]), source: fixture.source)
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive + Data([0]), source: fixture.source)
     }
-    let unsignedSource = PluginUpdateSource(pluginID: fixture.source.pluginID, indexURL: "https://other.example.com/index.json", publicKeyBase64: fixture.source.publicKeyBase64)
+    let untrustedSource = PluginUpdateSource(pluginID: fixture.source.pluginID, indexURL: "https://other.example.com/index.json")
     await #expect(throws: PluginFailure.untrusted) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: unsignedSource)
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: untrustedSource)
     }
-    let installed = try #require(await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source))
+    let installed = try #require(await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source))
     #expect(try await fixture.catalog.isTrusted(installed))
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID) == installed)
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID, version: "1.0.0") == initial)
     #expect(try await fixture.catalog.sourceURL(for: fixture.source.pluginID)?.absoluteString == "https://downloads.example.com/1.1.0.upicplugin")
-    #expect(try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source) == nil)
-    let (rollbackEnvelope, rollbackArchive) = try fixture.signed(fixture.manifest("0.9.0"))
-    #expect(try await fixture.catalog.installVerifiedUpdate(envelope: rollbackEnvelope, packageArchive: rollbackArchive, source: fixture.source) == nil)
+    #expect(try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source) == nil)
+    let (rollbackOffer, rollbackArchive) = try fixture.offer(fixture.manifest("0.9.0"))
+    #expect(try await fixture.catalog.installVerifiedUpdate(offer: rollbackOffer, packageArchive: rollbackArchive, source: fixture.source) == nil)
 }
 
-@Test func signedPermissionExpansionStagesWithoutTrustUntilUserApproval() async throws {
-    let fixture = try SignedUpdateFixture(); defer { fixture.clean() }
+@Test func verifiedPermissionExpansionStagesWithoutTrustUntilUserApproval() async throws {
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     let initial = try await fixture.initialInstall()
     var next = fixture.manifest("2.0.0")
     next.allowedHosts.append("new.example.com")
-    let (envelope, archive) = try fixture.signed(next)
+    let (offer, archive) = try fixture.offer(next)
     await #expect(throws: (any Error).self) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source)
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source)
     }
-    let staged = try #require(await fixture.catalog.stageVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source))
+    let staged = try #require(await fixture.catalog.stageVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source))
     #expect(try await !fixture.catalog.isTrusted(staged))
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID) == initial)
     let otherProcess = try PluginCatalog(rootDirectory: fixture.root)
@@ -323,93 +313,91 @@ private struct ExactRepairFixture {
     #expect(try await fixture.catalog.isTrusted(staged))
 }
 
-@Test func signedCapabilityRequirementsNeedReviewAndUnsupportedUpdateKeepsTheTrustedVersion() async throws {
-    let fixture = try SignedUpdateFixture(); defer { fixture.clean() }
+@Test func verifiedCapabilityRequirementsNeedReviewAndUnsupportedUpdateKeepsTheTrustedVersion() async throws {
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     let initial = try await fixture.initialInstall()
     var next = fixture.manifest("1.1.0")
     next.sdkVersion = 2; next.requiredCapabilities = ["crypto.sha512"]
-    let (envelope, archive) = try fixture.signed(next)
+    let (offer, archive) = try fixture.offer(next)
     await #expect(throws: (any Error).self) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source)
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source)
     }
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID) == initial)
-    let staged = try #require(await fixture.catalog.stageVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source))
+    let staged = try #require(await fixture.catalog.stageVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source))
     #expect(try await !fixture.catalog.isTrusted(staged))
     try await fixture.catalog.setTrusted(staged, trusted: true)
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID) == staged)
     var unsupported = next
     unsupported.version = "1.2.0"; unsupported.requiredCapabilities = ["crypto.rsa"]
-    let (unsupportedEnvelope, unsupportedArchive) = try fixture.signed(unsupported)
+    let (unsupportedOffer, unsupportedArchive) = try fixture.offer(unsupported)
     await #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.rsa"])) {
-        try await fixture.catalog.stageVerifiedUpdate(envelope: unsupportedEnvelope, packageArchive: unsupportedArchive, source: fixture.source)
+        try await fixture.catalog.stageVerifiedUpdate(offer: unsupportedOffer, packageArchive: unsupportedArchive, source: fixture.source)
     }
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID) == staged)
     #expect(try await fixture.catalog.list().count == 2)
 }
 
-@Test func revokedPublisherCannotBeReboundByPackageOrAnotherCatalogInstance() async throws {
-    let fixture = try SignedUpdateFixture(); defer { fixture.clean() }
+@Test func revokedUpdateSourceCannotBeReboundByPackageOrAnotherCatalogInstance() async throws {
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     let initial = try await fixture.initialInstall()
     let secondProcess = try PluginCatalog(rootDirectory: fixture.root)
     try await secondProcess.revokeUpdateSource(for: fixture.source.pluginID)
     #expect(try await fixture.catalog.updateSource(for: fixture.source.pluginID) == nil)
-    let (envelope, archive) = try fixture.signed(fixture.manifest("1.1.0"))
+    let (offer, archive) = try fixture.offer(fixture.manifest("1.1.0"))
     await #expect(throws: PluginFailure.untrusted) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source)
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source)
     }
     try await fixture.catalog.setTrusted(initial, trusted: true)
     #expect(try await fixture.catalog.updateSource(for: fixture.source.pluginID) == nil)
     try await secondProcess.trustUpdateSource(fixture.source)
     #expect(try await fixture.catalog.updateSource(for: fixture.source.pluginID) == fixture.source)
-    _ = try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source)
+    _ = try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source)
 }
 
 @Test func automaticUpdateCannotOverridePreferenceChangedDuringDownload() async throws {
-    let fixture = try SignedUpdateFixture(); defer { fixture.clean() }
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     let original = try await fixture.initialInstall()
     try await fixture.catalog.setAutomaticUpdates(for: fixture.source.pluginID, enabled: true)
-    let (envelope, archive) = try fixture.signed(fixture.manifest("1.1.0"))
+    let (offer, archive) = try fixture.offer(fixture.manifest("1.1.0"))
     let otherProcess = try PluginCatalog(rootDirectory: fixture.root)
     try await otherProcess.setAutomaticUpdates(for: fixture.source.pluginID, enabled: false)
     await #expect(throws: PluginFailure.automaticUpdatesDisabled) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source, requiresAutomaticUpdates: true)
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source, requiresAutomaticUpdates: true)
     }
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID) == original)
     #expect(try await fixture.catalog.list().count == 1)
 }
 
-@Test func nodePublisherEnvelopeVerifiesWithHostCryptoKit() throws {
-    struct Fixture: Decodable {
-        let source: PluginUpdateSource
-        let envelope: SignedPluginUpdate
-        let offer: PluginUpdateOffer
-    }
-    var root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
-    for _ in 0..<5 { root.deleteLastPathComponent() }
-    let file = root.appendingPathComponent("PluginSDK/tests/fixtures/signed-update.json")
-    let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file))
-    let actual = try PluginCatalog.verifySignedOffer(JSONEncoder().encode(fixture.envelope), source: fixture.source)
-    #expect(actual == fixture.offer)
-    var tampered = fixture.envelope
-    tampered.payload.append(0x20)
-    #expect(throws: PluginFailure.changedPackage) {
-        try PluginCatalog.verifySignedOffer(JSONEncoder().encode(tampered), source: fixture.source)
-    }
+@Test func legacyCatalogStateWithPublicKeyDecodesGracefully() async throws {
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
+    _ = try await fixture.initialInstall()
+    let stateURL = fixture.root.appendingPathComponent("catalog.json")
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: stateURL)) as? [String: Any])
+    var sources = try #require(json["updateSources"] as? [String: [String: Any]])
+    sources[fixture.source.pluginID]?["publicKeyBase64"] = "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4="
+    json["updateSources"] = sources
+    try JSONSerialization.data(withJSONObject: json).write(to: stateURL)
+
+    let reloaded = try PluginCatalog(rootDirectory: fixture.root)
+    #expect(try await reloaded.updateSource(for: fixture.source.pluginID) == fixture.source)
 }
 
-@Test func approvingChangedPublisherKeyPreventsOldSignerFromAuthorizingFutureCode() async throws {
-    let fixture = try SignedUpdateFixture(); defer { fixture.clean() }
+@Test func approvingChangedUpdateURLPreventsOldSourceFromAuthorizingFutureCode() async throws {
+    let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     _ = try await fixture.initialInstall()
     var changed = fixture.manifest("1.1.0")
-    changed.updatePublicKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
-    let (envelope, archive) = try fixture.signed(changed)
-    let staged = try #require(await fixture.catalog.stageVerifiedUpdate(envelope: envelope, packageArchive: archive, source: fixture.source))
+    changed.updateURL = "https://other-updates.example.com/plugin.json"
+    let (offer, archive) = try fixture.offer(changed)
+    await #expect(throws: (any Error).self) {
+        try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source)
+    }
+    let staged = try #require(await fixture.catalog.stageVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source))
     try await fixture.catalog.setTrusted(staged, trusted: true)
     #expect(try await fixture.catalog.updateSource(for: fixture.source.pluginID) == nil)
     changed.version = "1.2.0"
-    let (laterEnvelope, laterArchive) = try fixture.signed(changed)
+    let (laterOffer, laterArchive) = try fixture.offer(changed)
     await #expect(throws: PluginFailure.untrusted) {
-        try await fixture.catalog.installVerifiedUpdate(envelope: laterEnvelope, packageArchive: laterArchive, source: fixture.source)
+        try await fixture.catalog.installVerifiedUpdate(offer: laterOffer, packageArchive: laterArchive, source: fixture.source)
     }
     #expect(try await fixture.catalog.package(id: fixture.source.pluginID).manifest.version == "1.1.0")
 }

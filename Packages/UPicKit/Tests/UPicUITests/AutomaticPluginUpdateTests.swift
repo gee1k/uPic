@@ -7,14 +7,14 @@ import UPicPlugins
 
 @MainActor @Suite struct AutomaticPluginUpdateTests {
     @Test(arguments: ["1.0.0", "1.1.0"])
-    func recoveredSignedCatalogCheckClearsItsPreviousFailure(version: String) async throws {
+    func recoveredCatalogCheckClearsItsPreviousFailure(version: String) async throws {
         let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
         try await fixture.prepare()
-        await fixture.failSignatureCheck()
+        await fixture.failIntegrityCheck()
         #expect(fixture.model.pluginUpdateMessages[fixture.id] == PluginFailure.changedPackage.localizedDescription)
         #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.0.0")
 
-        let update = try fixture.signed(version: version)
+        let update = try fixture.buildUpdate(version: version)
         await fixture.model.checkAutomaticPluginUpdates { id in
             #expect(id == fixture.id)
             return try await fixture.apply(update)
@@ -31,9 +31,9 @@ import UPicPlugins
     func pendingRecoveryPreservesNewerManualMessageIncludingSameText(returnToOldText: Bool) async throws {
         let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
         try await fixture.prepare()
-        await fixture.failSignatureCheck()
+        await fixture.failIntegrityCheck()
         let oldError = try #require(fixture.model.pluginUpdateMessages[fixture.id])
-        let update = try fixture.signed(version: "1.1.0")
+        let update = try fixture.buildUpdate(version: "1.1.0")
         let gate = UpdateGate()
         let pending = Task {
             await fixture.model.checkAutomaticPluginUpdates { _ in
@@ -60,8 +60,8 @@ import UPicPlugins
     @Test func olderFailedCheckCannotOverwriteNewerSuccessfulCheck() async throws {
         let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
         try await fixture.prepare()
-        let oldResponse = try fixture.signed(version: "1.1.0", wrongSigner: true)
-        let currentResponse = try fixture.signed(version: "1.1.0")
+        let oldResponse = try fixture.buildUpdate(version: "1.1.0", tamperedArchive: true)
+        let currentResponse = try fixture.buildUpdate(version: "1.1.0")
         let gate = UpdateGate()
         let old = Task {
             await fixture.model.checkAutomaticPluginUpdates { _ in
@@ -85,10 +85,10 @@ import UPicPlugins
     @Test func successfulCheckPreservesExistingManualNotice() async throws {
         let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
         try await fixture.prepare()
-        fixture.model.pluginUpdateMessages[fixture.id] = "已信任此签名更新来源"
-        let unchanged = try fixture.signed(version: "1.0.0")
+        fixture.model.pluginUpdateMessages[fixture.id] = "已信任此更新来源"
+        let unchanged = try fixture.buildUpdate(version: "1.0.0")
         await fixture.model.checkAutomaticPluginUpdates { _ in try await fixture.apply(unchanged) }
-        #expect(fixture.model.pluginUpdateMessages[fixture.id] == "已信任此签名更新来源")
+        #expect(fixture.model.pluginUpdateMessages[fixture.id] == "已信任此更新来源")
         #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.0.0")
     }
 }
@@ -97,10 +97,8 @@ import UPicPlugins
     let directory: URL
     let model: AppModel
     let id = "test.upic.automatic-update"
-    let key = Curve25519.Signing.PrivateKey()
     var source: PluginUpdateSource {
-        PluginUpdateSource(pluginID: id, indexURL: "https://updates.example.invalid/update.json",
-                           publicKeyBase64: key.publicKey.rawRepresentation.base64EncodedString())
+        PluginUpdateSource(pluginID: id, indexURL: "https://updates.example.invalid/update.json")
     }
     init() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("uPic-AutomaticUpdate-\(UUID())", isDirectory: true)
@@ -109,7 +107,7 @@ import UPicPlugins
     func clean() { try? FileManager.default.removeItem(at: directory) }
     func manifest(version: String) -> PluginManifest {
         PluginManifest(id: id, name: "Automatic update fixture", version: version,
-                       updateURL: source.indexURL, updatePublicKey: source.publicKeyBase64)
+                       updateURL: source.indexURL)
     }
     func prepare() async throws {
         let initial = directory.appendingPathComponent("initial.upicplugin", isDirectory: true)
@@ -122,34 +120,30 @@ import UPicPlugins
         await model.refresh()
         #expect(model.plugins.count == 1)
     }
-    func signed(version: String, wrongSigner: Bool = false) throws -> SignedArchive {
+    func buildUpdate(version: String, tamperedArchive: Bool = false) throws -> UpdateArchive {
         let archive = storedZIP([
             ("manifest.json", try JSONEncoder().encode(manifest(version: version))),
             ("plugin.js", script)
         ])
         let offer = PluginUpdateOffer(id: id, version: version, packageURL: "https://updates.example.invalid/\(version).upicplugin",
             sha256: SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined())
-        let payload = try JSONEncoder().encode(offer)
-        // Private signing material exists in memory only and is never written
-        // to the fixture or repository. No URL in this test is requested.
-        let signer = wrongSigner ? Curve25519.Signing.PrivateKey() : key
-        let envelope = try JSONEncoder().encode(SignedPluginUpdate(payload: payload, signature: signer.signature(for: payload)))
-        return SignedArchive(envelope: envelope, archive: archive)
+        let payload = tamperedArchive ? archive + Data([0]) : archive
+        return UpdateArchive(offer: offer, archive: payload)
     }
-    func apply(_ value: SignedArchive) async throws -> PluginPackage? {
-        try await model.catalog.installVerifiedUpdate(envelope: value.envelope, packageArchive: value.archive,
+    func apply(_ value: UpdateArchive) async throws -> PluginPackage? {
+        try await model.catalog.installVerifiedUpdate(offer: value.offer, packageArchive: value.archive,
             source: source, requiresAutomaticUpdates: true)
     }
-    func failSignatureCheck() async {
+    func failIntegrityCheck() async {
         await model.checkAutomaticPluginUpdates { _ in
-            try await apply(signed(version: "1.1.0", wrongSigner: true))
+            try await apply(buildUpdate(version: "1.1.0", tamperedArchive: true))
         }
     }
     private var script: Data { Data("function prepareUpload(){throw new Error('TEST_ONLY');} function finishUpload(){return {}; }".utf8) }
 }
 
-private struct SignedArchive: Sendable {
-    let envelope: Data
+private struct UpdateArchive: Sendable {
+    let offer: PluginUpdateOffer
     let archive: Data
 }
 

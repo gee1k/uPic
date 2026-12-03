@@ -704,9 +704,7 @@ struct PluginsView: View {
     func updateAvailabilityMessage(_ plugin: PluginPackage) -> String? {
         if isDisabled(plugin) { return L10n.tr("重新启用插件后可检查更新。") }
         if !hasTrustedUpdateSource(plugin) {
-            return plugin.manifest.updatePublicKey == nil
-                ? L10n.tr("发布者未提供签名公钥，请手动检查更新。")
-                : L10n.tr("自动更新需要先核对并信任更新来源。")
+            return L10n.tr("自动更新需要先核对并信任更新来源。")
         }
         return nil
     }
@@ -735,7 +733,7 @@ struct PluginsView: View {
         case .versionApproval:
             return L10n.tr("发布者名称由插件提供。插件可读取所配置目标的凭据，并向声明的网络地址发送上传内容。请只信任你认可的来源。")
         case .updateSourceApproval:
-            return L10n.tr("此版本已在本机授权。确认后，uPic 将信任下方地址及公钥对应的更新来源；新增权限仍需再次审核。")
+            return L10n.tr("此版本已在本机授权。确认后，uPic 将信任下方地址对应的更新来源；新增权限仍需再次审核。")
         }
     }
 
@@ -919,7 +917,7 @@ struct PluginsView: View {
                     dismissReview()
                 } else if mode == .updateSourceApproval {
                     try await PluginReviewAuthorization.authorizeUpdateSource(plugin, catalog: model.catalog)
-                    model.pluginUpdateMessages[plugin.manifest.id] = L10n.tr("已信任此签名更新来源")
+                    model.pluginUpdateMessages[plugin.manifest.id] = L10n.tr("已信任此更新来源")
                     reviewNotices.removeValue(forKey: versionKey(plugin))
                     dismissReview()
                 } else {

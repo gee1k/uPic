@@ -1,13 +1,12 @@
-import CryptoKit
 import Foundation
 import Testing
 import UPicDomain
 @testable import UPicPlugins
 
-@Suite struct OfficialPluginSignedUpdateTests {
+@Suite(.serialized) struct OfficialPluginUpdateTests {
     private static let officialUpdateBaseURL = "https://plugins.upic.svend.cc/updates/"
-    private static let officialPackageBaseURL = "https://plugins.upic.svend.cc/updates/packages/"
-    private static let officialPublicKey = "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4="
+    private static let githubReleaseBaseURL = "https://github.com/gee1k/uPic/releases/download/plugins-v1.0.1/"
+    private static let githubAssetBaseURL = "https://objects.githubusercontent.com/github-production-release-asset/"
     private static let expectedSlugs: [(slug: String, id: String, version: String)] = [
         ("cos", "app.upic.cos", "1.0.0"),
         ("custom-http", "app.upic.custom-http", "1.0.0"),
@@ -27,12 +26,7 @@ import UPicDomain
         return url
     }
 
-    @Test func allTenBundledOfficialManifestsDeclareValidSignedUpdateSource() async throws {
-        let rawKeyData = try #require(Data(base64Encoded: Self.officialPublicKey))
-        #expect(rawKeyData.count == 32)
-        #expect(rawKeyData.base64EncodedString() == Self.officialPublicKey)
-        _ = try Curve25519.Signing.PublicKey(rawRepresentation: rawKeyData)
-
+    @Test func allTenBundledOfficialManifestsDeclareValidHTTPSUpdateSource() async throws {
         let officialRoot = repository.appendingPathComponent("OfficialPlugins", isDirectory: true)
         let discoveredSlugs = try FileManager.default.contentsOfDirectory(
             at: officialRoot,
@@ -68,9 +62,8 @@ import UPicDomain
 
             let expectedUpdateURL = "\(Self.officialUpdateBaseURL)\(entry.id).json"
             #expect(manifest.updateURL == expectedUpdateURL)
-            #expect(manifest.updatePublicKey == Self.officialPublicKey)
 
-            let validatedURL = try PluginNetworkPolicy.securePackageURL(try #require(manifest.updateURL))
+            let validatedURL = try PluginNetworkPolicy.secureDownloadURL(try #require(manifest.updateURL))
             #expect(validatedURL.scheme == "https")
             #expect(validatedURL.host == "plugins.upic.svend.cc")
             #expect(validatedURL.path == "/updates/\(entry.id).json")
@@ -89,15 +82,14 @@ import UPicDomain
             #expect(try await catalog.automaticUpdatesEnabled(for: entry.id))
             #expect(try await catalog.updateSource(for: entry.id) == PluginUpdateSource(
                 pluginID: entry.id,
-                indexURL: expectedUpdateURL,
-                publicKeyBase64: Self.officialPublicKey
+                indexURL: expectedUpdateURL
             ))
         }
     }
 
-    @Test func officialPluginSignedOfferVerifiesEndToEndAndRejectsTamperingWrongKeyAndDowngrade() async throws {
+    @Test func officialPluginHTTPSAndSHA256UpdateVerifiesEndToEndAndRejectsTamperingDowngradeAndEscalation() async throws {
         let s3Directory = repository.appendingPathComponent("OfficialPlugins/s3", isDirectory: true)
-        let originalManifest = try JSONDecoder().decode(
+        let baselineManifest = try JSONDecoder().decode(
             PluginManifest.self,
             from: Data(contentsOf: s3Directory.appendingPathComponent("manifest.json"))
         )
@@ -105,36 +97,17 @@ import UPicDomain
         let enLocaleBytes = try Data(contentsOf: s3Directory.appendingPathComponent("locales/en.json"))
         let zhLocaleBytes = try Data(contentsOf: s3Directory.appendingPathComponent("locales/zh-Hans.json"))
 
-        let ephemeralPrivateKey = Curve25519.Signing.PrivateKey()
-        let ephemeralPublicKey = ephemeralPrivateKey.publicKey.rawRepresentation.base64EncodedString()
-        let expectedUpdateURL = try #require(originalManifest.updateURL)
-        let source = PluginUpdateSource(
-            pluginID: originalManifest.id,
-            indexURL: expectedUpdateURL,
-            publicKeyBase64: ephemeralPublicKey
-        )
+        let expectedUpdateURL = try #require(baselineManifest.updateURL)
+        let source = PluginUpdateSource(pluginID: baselineManifest.id, indexURL: expectedUpdateURL)
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-official-e2e-update-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
 
-        // Install a bundled copy of the official S3 plugin bound to the ephemeral Ed25519 key.
-        var baselineManifest = originalManifest
-        baselineManifest.updatePublicKey = ephemeralPublicKey
-        let bundledSourceDir = root.appendingPathComponent("bundled-s3", isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: bundledSourceDir.appendingPathComponent("locales", isDirectory: true),
-            withIntermediateDirectories: true
-        )
-        try JSONEncoder().encode(baselineManifest).write(to: bundledSourceDir.appendingPathComponent("manifest.json"))
-        try scriptBytes.write(to: bundledSourceDir.appendingPathComponent("plugin.js"))
-        try enLocaleBytes.write(to: bundledSourceDir.appendingPathComponent("locales/en.json"))
-        try zhLocaleBytes.write(to: bundledSourceDir.appendingPathComponent("locales/zh-Hans.json"))
-
         let catalog = try PluginCatalog(
             rootDirectory: root.appendingPathComponent("catalog", isDirectory: true),
-            bundledDirectories: [bundledSourceDir]
+            bundledDirectories: [s3Directory]
         )
-        #expect(try await catalog.updateSource(for: originalManifest.id) == source)
+        #expect(try await catalog.updateSource(for: baselineManifest.id) == source)
 
         func buildPackage(manifest: PluginManifest) throws -> Data {
             try makeStoreZip([
@@ -145,112 +118,126 @@ import UPicDomain
             ])
         }
 
-        func signOffer(
+        func makeOffer(
             manifest: PluginManifest,
             archive: Data,
             offerID: String? = nil,
             packageURL: String? = nil,
-            signingKey: Curve25519.Signing.PrivateKey = ephemeralPrivateKey
-        ) throws -> (offer: PluginUpdateOffer, envelopeData: Data) {
-            let offer = PluginUpdateOffer(
+            sha256: String? = nil
+        ) -> PluginUpdateOffer {
+            PluginUpdateOffer(
                 id: offerID ?? manifest.id,
                 version: manifest.version,
-                packageURL: packageURL ?? "\(Self.officialPackageBaseURL)\(manifest.id)-\(manifest.version).upicplugin",
-                sha256: PackageValidation.digest(archive)
+                packageURL: packageURL ?? "\(Self.githubReleaseBaseURL)\(manifest.id)-\(manifest.version).upicplugin",
+                sha256: sha256 ?? PackageValidation.digest(archive)
             )
-            let payload = try JSONEncoder().encode(offer)
-            let signature = try signingKey.signature(for: payload)
-            let envelope = SignedPluginUpdate(payload: payload, signature: signature)
-            return (offer, try JSONEncoder().encode(envelope))
         }
 
-        // Next patch version signed by the ephemeral Ed25519 key.
         let baselineParts = try PluginVersion(baselineManifest.version).parts
         let nextVersion = "\(baselineParts[0]).\(baselineParts[1]).\(baselineParts[2] + 1)"
         var upgradedManifest = baselineManifest
         upgradedManifest.version = nextVersion
         let upgradedArchive = try buildPackage(manifest: upgradedManifest)
-        let (expectedOffer, validEnvelopeData) = try signOffer(manifest: upgradedManifest, archive: upgradedArchive)
+        let validOffer = makeOffer(manifest: upgradedManifest, archive: upgradedArchive)
+        let validOfferData = try JSONEncoder().encode(validOffer)
 
-        // 1. Valid signed offer verifies cleanly against the trusted source.
-        let verifiedOffer = try PluginCatalog.verifySignedOffer(validEnvelopeData, source: source)
-        #expect(verifiedOffer == expectedOffer)
+        // 1. Plain PluginUpdateOffer JSON decodes and validates cleanly.
+        let decodedOffer = try PluginCatalog.decodeUpdateOffer(validOfferData, expectedPluginID: source.pluginID)
+        #expect(decodedOffer == validOffer)
 
-        // 2. Wrong signing key (different ephemeral key) and wrong trusted public key (real official key) fail.
-        let wrongKeyEnvelope = try signOffer(
-            manifest: upgradedManifest,
-            archive: upgradedArchive,
-            signingKey: Curve25519.Signing.PrivateKey()
-        ).envelopeData
-        #expect(throws: PluginFailure.changedPackage) {
-            try PluginCatalog.verifySignedOffer(wrongKeyEnvelope, source: source)
-        }
-        let officialKeySource = PluginUpdateSource(
-            pluginID: originalManifest.id,
-            indexURL: expectedUpdateURL,
-            publicKeyBase64: Self.officialPublicKey
-        )
-        #expect(throws: PluginFailure.changedPackage) {
-            try PluginCatalog.verifySignedOffer(validEnvelopeData, source: officialKeySource)
-        }
-
-        // 3. Tampered payload or tampered signature fails verification.
-        var tamperedPayload = try JSONDecoder().decode(SignedPluginUpdate.self, from: validEnvelopeData)
-        tamperedPayload.payload.append(0x20)
-        let tamperedPayloadData = try JSONEncoder().encode(tamperedPayload)
-        #expect(throws: PluginFailure.changedPackage) {
-            try PluginCatalog.verifySignedOffer(tamperedPayloadData, source: source)
-        }
-        var tamperedSignature = try JSONDecoder().decode(SignedPluginUpdate.self, from: validEnvelopeData)
-        tamperedSignature.signature[0] ^= 0xff
-        let tamperedSignatureData = try JSONEncoder().encode(tamperedSignature)
-        #expect(throws: PluginFailure.changedPackage) {
-            try PluginCatalog.verifySignedOffer(tamperedSignatureData, source: source)
-        }
-
-        // 4. Wrong plugin ID or insecure http:// packageURL fails verification.
-        let wrongIDEnvelope = try signOffer(
-            manifest: upgradedManifest,
-            archive: upgradedArchive,
-            offerID: "app.upic.oss"
-        ).envelopeData
+        // 2. Wrong plugin ID, malformed SHA-256, and insecure http:// packageURL fail validation.
+        let wrongIDData = try JSONEncoder().encode(makeOffer(manifest: upgradedManifest, archive: upgradedArchive, offerID: "app.upic.oss"))
         #expect(throws: (any Error).self) {
-            try PluginCatalog.verifySignedOffer(wrongIDEnvelope, source: source)
+            try PluginCatalog.decodeUpdateOffer(wrongIDData, expectedPluginID: source.pluginID)
         }
-        let insecurePackageEnvelope = try signOffer(
+        let badDigestData = try JSONEncoder().encode(makeOffer(manifest: upgradedManifest, archive: upgradedArchive, sha256: "not-a-sha256"))
+        #expect(throws: (any Error).self) {
+            try PluginCatalog.decodeUpdateOffer(badDigestData, expectedPluginID: source.pluginID)
+        }
+        let insecureURLData = try JSONEncoder().encode(makeOffer(
             manifest: upgradedManifest,
             archive: upgradedArchive,
             packageURL: "http://plugins.upic.svend.cc/updates/packages/\(upgradedManifest.id)-\(nextVersion).upicplugin"
-        ).envelopeData
+        ))
         #expect(throws: PluginFailure.networkDenied) {
-            try PluginCatalog.verifySignedOffer(insecurePackageEnvelope, source: source)
+            try PluginCatalog.decodeUpdateOffer(insecureURLData, expectedPluginID: source.pluginID)
         }
 
-        // 5. Tampered archive bytes fail SHA-256 verification before install.
+        // 3. Tampered archive bytes fail SHA-256 verification before install.
         var tamperedArchive = upgradedArchive
         tamperedArchive.append(0x00)
         await #expect(throws: PluginFailure.changedPackage) {
             try await catalog.installVerifiedUpdate(
-                envelope: validEnvelopeData,
+                offer: validOffer,
                 packageArchive: tamperedArchive,
                 source: source,
                 requiresAutomaticUpdates: true
             )
         }
 
-        // 6. Valid signed upgrade installs, becomes active & trusted, and runs in QuickJS.
-        let installedUpgrade = try #require(
-            await catalog.installVerifiedUpdate(
-                envelope: validEnvelopeData,
-                packageArchive: upgradedArchive,
+        // 4. Changed updateURL or permission escalation is rejected for automatic installation.
+        var changedURLManifest = upgradedManifest
+        changedURLManifest.updateURL = "https://mirror.example.invalid/updates/app.upic.s3.json"
+        let changedURLArchive = try buildPackage(manifest: changedURLManifest)
+        let changedURLOffer = makeOffer(manifest: changedURLManifest, archive: changedURLArchive)
+        await #expect(throws: (any Error).self) {
+            try await catalog.installVerifiedUpdate(
+                offer: changedURLOffer,
+                packageArchive: changedURLArchive,
                 source: source,
                 requiresAutomaticUpdates: true
+            )
+        }
+
+        var escalatedManifest = upgradedManifest
+        escalatedManifest.allowedHosts.append("evil.example.invalid")
+        let escalatedArchive = try buildPackage(manifest: escalatedManifest)
+        let escalatedOffer = makeOffer(manifest: escalatedManifest, archive: escalatedArchive)
+        await #expect(throws: (any Error).self) {
+            try await catalog.installVerifiedUpdate(
+                offer: escalatedOffer,
+                packageArchive: escalatedArchive,
+                source: source,
+                requiresAutomaticUpdates: true
+            )
+        }
+
+        // 5. End-to-end automatic update over HTTPS with GitHub Releases 302 redirect succeeds and runs in QuickJS.
+        let indexURL = try #require(URL(string: expectedUpdateURL))
+        let releaseURL = try #require(URL(string: validOffer.packageURL))
+        let assetURL = try #require(URL(string: "\(Self.githubAssetBaseURL)\(upgradedManifest.id)-\(nextVersion).upicplugin"))
+        OfficialUpdateStubProtocol.install { request in
+            if request.url == indexURL {
+                let ok = HTTPURLResponse(url: indexURL, statusCode: 200, httpVersion: "HTTP/1.1",
+                                         headerFields: ["Content-Length": "\(validOfferData.count)"])!
+                return .data(ok, validOfferData)
+            }
+            if request.url == releaseURL {
+                let redirect = HTTPURLResponse(url: releaseURL, statusCode: 302, httpVersion: "HTTP/1.1",
+                                               headerFields: ["Location": assetURL.absoluteString])!
+                return .redirect(redirect, URLRequest(url: assetURL))
+            }
+            if request.url == assetURL {
+                let ok = HTTPURLResponse(url: assetURL, statusCode: 200, httpVersion: "HTTP/1.1",
+                                         headerFields: ["Content-Length": "\(upgradedArchive.count)"])!
+                return .data(ok, upgradedArchive)
+            }
+            let notFound = HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+            return .data(notFound, Data())
+        }
+        defer { OfficialUpdateStubProtocol.reset() }
+
+        let installedUpgrade = try #require(
+            await catalog.installVerifiedUpdate(
+                for: baselineManifest.id,
+                requiresAutomaticUpdates: true,
+                protocolClasses: [OfficialUpdateStubProtocol.self]
             )
         )
         #expect(installedUpgrade.manifest.version == nextVersion)
         #expect(try await catalog.isTrusted(installedUpgrade))
-        #expect(try await catalog.package(id: originalManifest.id).manifest.version == nextVersion)
-        #expect(try await catalog.package(id: originalManifest.id, version: baselineManifest.version).manifest.version == baselineManifest.version)
+        #expect(try await catalog.package(id: baselineManifest.id).manifest.version == nextVersion)
+        #expect(try await catalog.package(id: baselineManifest.id, version: baselineManifest.version).manifest.version == baselineManifest.version)
 
         let runtime = QuickJSPluginRuntime(catalog: catalog)
         let context = PluginContext(
@@ -261,13 +248,13 @@ import UPicDomain
             ],
             secrets: ["accessKey": "synthetic-access", "secretKey": "synthetic-secret"],
             file: UploadFileInfo(
-                name: "signed-update.png",
+                name: "verified-update.png",
                 size: 3,
                 mimeType: "image/png",
                 sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 md5: "900150983cd24fb0d6963f7d28e17f72"
             ),
-            objectKey: "folder/signed-update.png",
+            objectKey: "folder/verified-update.png",
             now: Date(timeIntervalSince1970: 1_600_000_060)
         )
         let prepared = try await runtime.prepare(plugin: installedUpgrade, context: context)
@@ -278,12 +265,12 @@ import UPicDomain
             prepared: prepared,
             response: PluginResponse(status: 200, body: "")
         )
-        #expect(finish.url == "https://cdn.example/images/folder/signed-update.png")
+        #expect(finish.url == "https://cdn.example/images/folder/verified-update.png")
 
-        // 7. Same-version replay and older downgrade version are rejected even with valid signatures.
+        // 6. Same-version replay and older downgrade version are ignored without replacing active version.
         #expect(
             try await catalog.installVerifiedUpdate(
-                envelope: validEnvelopeData,
+                offer: validOffer,
                 packageArchive: upgradedArchive,
                 source: source,
                 requiresAutomaticUpdates: true
@@ -302,19 +289,55 @@ import UPicDomain
         downgradeManifest.version = downgradeVersion
         #expect(try PluginVersion(downgradeManifest.version) < PluginVersion(baselineManifest.version))
         let downgradeArchive = try buildPackage(manifest: downgradeManifest)
-        let downgradeEnvelope = try signOffer(manifest: downgradeManifest, archive: downgradeArchive).envelopeData
-        // Offer signature itself is cryptographically valid, but catalog rejects downgrade install.
-        #expect(try PluginCatalog.verifySignedOffer(downgradeEnvelope, source: source).version == downgradeManifest.version)
+        let downgradeOffer = makeOffer(manifest: downgradeManifest, archive: downgradeArchive)
         #expect(
             try await catalog.installVerifiedUpdate(
-                envelope: downgradeEnvelope,
+                offer: downgradeOffer,
                 packageArchive: downgradeArchive,
                 source: source,
                 requiresAutomaticUpdates: true
             ) == nil
         )
-        #expect(try await catalog.package(id: originalManifest.id).manifest.version == nextVersion)
+        #expect(try await catalog.package(id: baselineManifest.id).manifest.version == nextVersion)
     }
+}
+
+private final class OfficialUpdateStubProtocol: URLProtocol, @unchecked Sendable {
+    enum Response {
+        case data(HTTPURLResponse, Data)
+        case redirect(HTTPURLResponse, URLRequest)
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handler: ((URLRequest) -> Response)?
+
+    static func install(_ block: @escaping (URLRequest) -> Response) {
+        lock.withLock { handler = block }
+    }
+
+    static func reset() {
+        lock.withLock { handler = nil }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.lock.withLock({ Self.handler }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        switch handler(request) {
+        case let .data(response, data):
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
+            client?.urlProtocolDidFinishLoading(self)
+        case let .redirect(response, nextRequest):
+            client?.urlProtocol(self, wasRedirectedTo: nextRequest, redirectResponse: response)
+        }
+    }
+
+    override func stopLoading() {}
 }
 
 func makeStoreZip(_ entries: [(name: String, data: Data)]) -> Data {

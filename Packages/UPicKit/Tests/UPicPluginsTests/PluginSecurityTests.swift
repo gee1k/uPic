@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import Testing
 import UPicDomain
 @testable import UPicPlugins
@@ -236,19 +235,18 @@ func resourceAndHookFailuresStayContained(script: String) async throws {
     #expect(try await fixture.catalog.sourceURL(for: firstPackage.manifest.id) == nil)
 }
 
-@Test func firstTrustBindsPublisherKeyAndCannotSilentlyRotateIt() async throws {
+@Test func firstTrustBindsUpdateSourceAndCannotSilentlyChangeIt() async throws {
     let fixture = try Fixture(); defer { fixture.clean() }
-    let firstKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+    let firstURL = "https://updates.example.com/test.json"
     var manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf: fixture.source.appendingPathComponent("manifest.json")))
-    manifest.updateURL = "https://updates.example.com/test.json"
-    manifest.updatePublicKey = firstKey
+    manifest.updateURL = firstURL
     try JSONEncoder().encode(manifest).write(to: fixture.source.appendingPathComponent("manifest.json"))
     let initial = try await fixture.catalog.install(from: fixture.source)
     #expect(try await fixture.catalog.updateSource(for: manifest.id) == nil)
     try await fixture.catalog.setTrusted(initial, trusted: true)
-    #expect(try await fixture.catalog.updateSource(for: manifest.id)?.publicKeyBase64 == firstKey)
+    #expect(try await fixture.catalog.updateSource(for: manifest.id)?.indexURL == firstURL)
     manifest.version = "1.1.0"
-    manifest.updatePublicKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+    manifest.updateURL = "https://other.example.com/test.json"
     #expect(PluginCatalog.requiresUpgradeApproval(from: initial.manifest, to: manifest))
     try JSONEncoder().encode(manifest).write(to: fixture.source.appendingPathComponent("manifest.json"))
     _ = try await fixture.catalog.install(from: fixture.source, trust: true)
