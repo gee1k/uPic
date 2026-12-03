@@ -1,7 +1,7 @@
 {
   "plugin.name": "S.EE",
-  "plugin.description": "Upload to S.EE and get links to your images and files.",
+  "plugin.description": "Upload images and files to S.EE.",
   "fields.apiKey.label": "API Key",
   "fields.domain.label": "Share Domain",
-  "fields.domain.help": "Optional share domain available in your S.EE account. The API returns the final direct file URL."
+  "fields.domain.help": "Optional share domain configured in your S.EE account."
 }

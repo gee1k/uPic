@@ -30,7 +30,7 @@
       "label": "Client ID",
       "type": "secret",
       "required": false,
-      "help": "认证方式选择 Client ID 时必填。",
+      "help": "使用 Client ID 认证时填写。",
       "credentialRole": "identifier"
     },
     {
@@ -38,13 +38,13 @@
       "label": "Access Token",
       "type": "secret",
       "required": false,
-      "help": "认证方式选择 Access Token 时必填；不支持自动续期。",
+      "help": "使用 Access Token 认证时填写，不支持自动续期。",
       "credentialRole": "secret"
     }
   ],
   "id": "app.upic.imgur",
   "name": "Imgur",
-  "description": "匿名上传，或使用已有访问令牌上传到你的 Imgur 账户。",
+  "description": "匿名上传图片，或使用访问令牌上传到 Imgur 账号。",
   "homepage": "https://apidocs.imgur.com/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.imgur.json",
   "defaultLocale": "zh-Hans",

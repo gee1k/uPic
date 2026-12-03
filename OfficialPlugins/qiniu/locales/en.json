@@ -1,12 +1,12 @@
 {
   "plugin.name": "Qiniu Kodo",
-  "plugin.description": "Connect Qiniu storage and create direct links to your files.",
+  "plugin.description": "Upload to Qiniu Kodo and share direct file links.",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Enter the HTTPS upload endpoint for your bucket’s region. Region discovery is not supported.",
+  "fields.endpoint.help": "Regional HTTPS upload endpoint for your bucket.",
   "fields.endpoint.placeholder": "https://upload.qiniup.com",
   "fields.bucket.label": "Bucket Name",
   "fields.publicBaseURL.label": "Public URL",
-  "fields.publicBaseURL.help": "HTTPS address with public access or a CDN configured. This plugin does not change bucket permissions.",
+  "fields.publicBaseURL.help": "Public HTTPS or CDN URL bound to this bucket.",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key"

@@ -16,7 +16,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://upload.qiniup.com",
-      "help": "填写空间所在区域的 HTTPS 上传域名；不支持自动查询区域。"
+      "help": "存储空间所在区域的 HTTPS 上传域名。"
     },
     {
       "id": "bucket",
@@ -30,7 +30,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储空间权限。"
+      "help": "对应存储空间的公开访问或 CDN HTTPS 地址。"
     },
     {
       "id": "accessKey",
@@ -49,7 +49,7 @@
   ],
   "id": "app.upic.qiniu",
   "name": "七牛云 Kodo",
-  "description": "连接七牛云存储空间，生成可直接访问的分享链接。",
+  "description": "上传到七牛云存储空间，生成直接访问链接。",
   "homepage": "https://developer.qiniu.com/kodo/manual/upload-token",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.qiniu.json",
   "requiredCapabilities": [

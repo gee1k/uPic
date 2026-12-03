@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket.oss-cn-hangzhou.aliyuncs.com",
-      "help": "填写存储桶专属 HTTPS Endpoint，不包含路径。"
+      "help": "存储桶专属 HTTPS Endpoint（不含路径）。"
     },
     {
       "id": "bucket",
@@ -35,7 +35,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+      "help": "对应存储桶的公开访问或 CDN HTTPS 地址。"
     },
     {
       "id": "accessKey",
@@ -56,13 +56,13 @@
       "label": "临时安全令牌",
       "type": "secret",
       "required": false,
-      "help": "使用临时凭据时填写；不支持自动刷新临时凭据。",
+      "help": "仅临时 STS 凭据需要，不支持自动刷新。",
       "credentialRole": "secret"
     }
   ],
   "id": "app.upic.oss",
   "name": "阿里云 OSS",
-  "description": "上传到阿里云 OSS 存储桶，使用自己的域名分享。",
+  "description": "上传到阿里云 OSS 存储桶，使用自定义域名分享。",
   "homepage": "https://help.aliyun.com/en/oss/developer-reference/recommend-to-use-signature-version-4",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.oss.json",
   "requiredCapabilities": [

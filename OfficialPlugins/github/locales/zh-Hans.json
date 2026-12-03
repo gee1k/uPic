@@ -1,21 +1,21 @@
 {
   "plugin.name": "GitHub",
-  "plugin.description": "通过 GitHub Contents API 上传到仓库并支持远端删除，可搭配 jsDelivr 或自定义 CDN 域名访问。",
+  "plugin.description": "通过 GitHub Contents API 上传到仓库，支持 jsDelivr 或自定义 CDN 域名。",
   "fields.owner.label": "仓库所有者",
   "fields.owner.placeholder": "octocat",
-  "fields.owner.help": "GitHub 用户名或组织名称。",
+  "fields.owner.help": "GitHub 用户名或组织名。",
   "fields.repo.label": "仓库名称",
   "fields.repo.placeholder": "images",
-  "fields.repo.help": "目标 GitHub 仓库名称（仅仓库名，不含用户名）。",
+  "fields.repo.help": "仅填写仓库名（不含用户名）。",
   "fields.branch.label": "分支名称",
   "fields.branch.placeholder": "main",
-  "fields.branch.help": "提交文件的目标分支，例如 main。",
+  "fields.branch.help": "目标分支（如 main）。",
   "fields.token.label": "Personal Access Token",
-  "fields.token.help": "具有仓库 Contents 读写权限的 GitHub 令牌（Fine-grained 或 Classic PAT）。",
+  "fields.token.help": "具备仓库 Contents 读写权限的 GitHub 令牌。",
   "fields.customBaseURL.label": "自定义 CDN 地址",
   "fields.customBaseURL.placeholder": "https://cdn.jsdelivr.net/gh/octocat/images@main",
-  "fields.customBaseURL.help": "可选；填写 jsDelivr 或自定义域名 HTTPS 前缀。留空时默认使用 GitHub Raw 链接。",
+  "fields.customBaseURL.help": "可选，填 jsDelivr 或自定义 HTTPS 前缀，留空默认 GitHub Raw。",
   "fields.commitMessage.label": "提交信息",
   "fields.commitMessage.placeholder": "Upload via uPic",
-  "fields.commitMessage.help": "可选；上传文件时的 Git Commit 提交说明。"
+  "fields.commitMessage.help": "可选，上传文件时的 Git 提交说明。"
 }

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "通过 GitHub Contents API 上传到仓库并支持远端删除，可搭配 jsDelivr 或自定义 CDN 域名访问。",
+  "description": "通过 GitHub Contents API 上传到仓库，支持 jsDelivr 或自定义 CDN 域名。",
   "homepage": "https://docs.github.com/en/rest/repos/contents",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.github.json",
   "entry": "plugin.js",
@@ -30,7 +30,7 @@
       "type": "text",
       "required": true,
       "placeholder": "octocat",
-      "help": "GitHub 用户名或组织名称。"
+      "help": "GitHub 用户名或组织名。"
     },
     {
       "id": "repo",
@@ -38,7 +38,7 @@
       "type": "text",
       "required": true,
       "placeholder": "images",
-      "help": "目标 GitHub 仓库名称（仅仓库名，不含用户名）。"
+      "help": "仅填写仓库名（不含用户名）。"
     },
     {
       "id": "branch",
@@ -47,7 +47,7 @@
       "required": true,
       "defaultValue": "main",
       "placeholder": "main",
-      "help": "提交文件的目标分支，例如 main。"
+      "help": "目标分支（如 main）。"
     },
     {
       "id": "token",
@@ -55,7 +55,7 @@
       "type": "secret",
       "required": true,
       "credentialRole": "secret",
-      "help": "具有仓库 Contents 读写权限的 GitHub 令牌（Fine-grained 或 Classic PAT）。"
+      "help": "具备仓库 Contents 读写权限的 GitHub 令牌。"
     },
     {
       "id": "customBaseURL",
@@ -63,7 +63,7 @@
       "type": "text",
       "required": false,
       "placeholder": "https://cdn.jsdelivr.net/gh/octocat/images@main",
-      "help": "可选；填写 jsDelivr 或自定义域名 HTTPS 前缀。留空时默认使用 GitHub Raw 链接。"
+      "help": "可选，填 jsDelivr 或自定义 HTTPS 前缀，留空默认 GitHub Raw。"
     },
     {
       "id": "commitMessage",
@@ -72,7 +72,7 @@
       "required": false,
       "defaultValue": "Upload via uPic",
       "placeholder": "Upload via uPic",
-      "help": "可选；上传文件时的 Git Commit 提交说明。"
+      "help": "可选，上传文件时的 Git 提交说明。"
     }
   ]
 }

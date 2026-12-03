@@ -1,12 +1,12 @@
 {
   "plugin.name": "兰空图床 (Lsky Pro)",
-  "plugin.description": "连接自建兰空图床 (Lsky Pro v2)，支持存储策略选择与远端删除。",
+  "plugin.description": "连接自建兰空图床（Lsky Pro v2）。",
   "fields.endpoint.label": "图床地址",
   "fields.endpoint.placeholder": "https://img.example.com",
-  "fields.endpoint.help": "填写兰空图床站点 HTTPS 根地址（如 https://img.example.com），无需包含 /api/v1/upload。",
+  "fields.endpoint.help": "图床站点 HTTPS 根地址（不含 /api/v1/upload）。",
   "fields.token.label": "API Token",
-  "fields.token.help": "在兰空图床获取的 API Bearer Token，仅填写令牌本身（不含 Bearer 前缀）。",
+  "fields.token.help": "兰空图床 API 令牌（不含 Bearer 前缀）。",
   "fields.strategyId.label": "存储策略 ID",
   "fields.strategyId.placeholder": "1",
-  "fields.strategyId.help": "可选；填写正整数策略 ID 以指定存储策略，留空则使用账号默认策略。"
+  "fields.strategyId.help": "可选，填存储策略 ID，留空使用默认策略。"
 }

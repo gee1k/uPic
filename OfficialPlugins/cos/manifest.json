@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket-1250000000.cos.ap-guangzhou.myqcloud.com",
-      "help": "填写包含 APPID 的存储桶专属 HTTPS Endpoint，不包含路径。"
+      "help": "含 APPID 的存储桶 HTTPS Endpoint（不含路径）。"
     },
     {
       "id": "publicBaseURL",
@@ -22,7 +22,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+      "help": "对应存储桶的公开访问或 CDN HTTPS 地址。"
     },
     {
       "id": "accessKey",
@@ -43,13 +43,13 @@
       "label": "临时安全令牌",
       "type": "secret",
       "required": false,
-      "help": "使用临时凭据时填写；不支持自动刷新临时凭据。",
+      "help": "仅临时凭据需要，不支持自动刷新。",
       "credentialRole": "secret"
     }
   ],
   "id": "app.upic.cos",
   "name": "腾讯云 COS",
-  "description": "上传到腾讯云 COS 存储桶，使用自己的域名分享。",
+  "description": "上传到腾讯云 COS 存储桶，使用自定义域名分享。",
   "homepage": "https://cloud.tencent.com/document/product/436/7778",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.cos.json",
   "requiredCapabilities": [

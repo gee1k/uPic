@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket.s3.us-east-1.amazonaws.com",
-      "help": "包含存储桶的完整 HTTPS 地址。R2 示例：https://ACCOUNT.r2.cloudflarestorage.com/BUCKET；MinIO 示例：https://minio.example.com/BUCKET。"
+      "help": "包含存储桶的 HTTPS 地址（如 R2: https://ACCOUNT.r2.cloudflarestorage.com/BUCKET）。"
     },
     {
       "id": "region",
@@ -22,7 +22,7 @@
       "type": "text",
       "required": true,
       "defaultValue": "us-east-1",
-      "help": "R2 填 auto；Amazon S3 填实际区域；MinIO 使用服务端配置的区域。"
+      "help": "R2 填 auto，S3 填存储桶区域，MinIO 填服务端配置区域。"
     },
     {
       "id": "publicBaseURL",
@@ -30,7 +30,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+      "help": "对应存储桶的公开访问或 CDN HTTPS 地址。"
     },
     {
       "id": "accessKey",
@@ -51,13 +51,13 @@
       "label": "临时安全令牌",
       "type": "secret",
       "required": false,
-      "help": "使用临时凭据时填写；不支持自动刷新临时凭据。",
+      "help": "仅临时凭据需要，不支持自动刷新。",
       "credentialRole": "secret"
     }
   ],
   "id": "app.upic.s3",
   "name": "S3 兼容存储",
-  "description": "支持 Cloudflare R2、Amazon S3、MinIO 与其他 S3 兼容服务。",
+  "description": "上传到 Cloudflare R2、Amazon S3、MinIO 等 S3 兼容存储。",
   "homepage": "https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sig-v4-header-based-auth.html",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.s3.json",
   "requiredCapabilities": [

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "连接任意自定义 HTTP 上传接口，支持 POST/PUT、自定义请求头、Multipart/二进制/JSON Base64 请求体及 JSON 路径结果提取。",
+  "description": "连接任意自定义 HTTPS 上传接口，支持自定义请求头与 JSON 结果提取。",
   "homepage": "https://github.com/gee1k/uPic/tree/main/OfficialPlugins/custom-http",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.custom-http.json",
   "entry": "plugin.js",
@@ -28,7 +28,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://api.example.com/upload",
-      "help": "填写自定义上传接口的完整 HTTPS 地址（可包含查询参数）。"
+      "help": "上传接口的完整 HTTPS 地址（支持查询参数）。"
     },
     {
       "id": "method",
@@ -36,7 +36,7 @@
       "type": "choice",
       "required": true,
       "defaultValue": "POST",
-      "help": "上传请求使用的 HTTP 方法。",
+      "help": "上传请求的 HTTP 方法。",
       "options": [
         {
           "value": "POST",
@@ -54,7 +54,7 @@
       "type": "choice",
       "required": true,
       "defaultValue": "multipart",
-      "help": "选择文件发送方式：Multipart 表单、原始二进制流，或将文件 Base64 编码后写入 JSON 字段。",
+      "help": "以 Multipart 表单、原始二进制或 Base64 JSON 字段发送文件。",
       "options": [
         {
           "value": "multipart",
@@ -77,7 +77,7 @@
       "required": false,
       "defaultValue": "file",
       "placeholder": "file",
-      "help": "Multipart 表单或 JSON Base64 模式中承载文件的字段名称（原始二进制模式下忽略）。"
+      "help": "Multipart 或 JSON Base64 模式的字段名（二进制模式忽略）。"
     },
     {
       "id": "authorization",
@@ -86,7 +86,7 @@
       "required": false,
       "credentialRole": "secret",
       "placeholder": "Bearer your-token",
-      "help": "可选；以密文保存。若未在自定义请求头或附加字段中引用 {{authorization}}，将自动作为 Authorization 请求头发送。"
+      "help": "可选密文；未在下方引用 {{authorization}} 时自动作为 Authorization 头发送。"
     },
     {
       "id": "headersJSON",
@@ -95,7 +95,7 @@
       "required": false,
       "multiline": true,
       "placeholder": "{\"X-API-Key\": \"{{authorization}}\"}",
-      "help": "可选；JSON 对象格式的自定义请求头，值支持 {{authorization}}、{{filename}}、{{mimeType}} 占位符。"
+      "help": "可选 JSON 对象，支持 {{authorization}}、{{filename}}、{{mimeType}}。"
     },
     {
       "id": "extraFieldsJSON",
@@ -104,7 +104,7 @@
       "required": false,
       "multiline": true,
       "placeholder": "{\"folder\": \"uploads\"}",
-      "help": "可选；JSON 对象格式的附加表单或 JSON 字段（用于 Multipart / JSON Base64 模式），支持 {{authorization}}、{{filename}}、{{objectKey}}、{{mimeType}} 占位符。"
+      "help": "可选 JSON 附加字段，支持 {{authorization}}、{{filename}}、{{objectKey}}、{{mimeType}}。"
     },
     {
       "id": "responseURLTemplate",
@@ -113,7 +113,7 @@
       "required": true,
       "defaultValue": "data.url",
       "placeholder": "data.url 或 https://cdn.example.com/{{data.path}}",
-      "help": "填写 JSON 路径（如 data.url、files[0].url），或含 {{路径}} 的链接模板（如 https://cdn.example.com/{{data.key}}）。"
+      "help": "JSON 路径（如 data.url）或链接模板（如 https://cdn.example.com/{{data.key}}）。"
     }
   ]
 }

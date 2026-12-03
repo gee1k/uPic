@@ -20,12 +20,12 @@
       "label": "分享域名",
       "type": "text",
       "required": false,
-      "help": "可选；填写 S.EE 账号中可用的分享域名。最终使用接口返回的文件直链。"
+      "help": "可选，填写 S.EE 账号中可用的分享域名。"
     }
   ],
   "id": "app.upic.see",
   "name": "S.EE",
-  "description": "上传到 S.EE，获取图片与文件的分享链接。",
+  "description": "上传图片与文件到 S.EE。",
   "homepage": "https://s.ee/docs/api/UploadFile/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.see.json",
   "defaultLocale": "zh-Hans",

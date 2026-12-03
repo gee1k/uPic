@@ -1,17 +1,17 @@
 {
   "plugin.name": "Alibaba Cloud OSS",
-  "plugin.description": "Upload to Alibaba Cloud OSS and share using your own domain.",
+  "plugin.description": "Upload to Alibaba Cloud OSS using your own domain.",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Enter the bucket’s HTTPS endpoint without a path.",
+  "fields.endpoint.help": "Bucket HTTPS endpoint without a path.",
   "fields.endpoint.placeholder": "https://my-bucket.oss-cn-hangzhou.aliyuncs.com",
   "fields.bucket.label": "Bucket Name",
   "fields.region.label": "Region",
   "fields.region.placeholder": "cn-hangzhou",
   "fields.publicBaseURL.label": "Public URL",
-  "fields.publicBaseURL.help": "HTTPS address with public access or a CDN configured. This plugin does not change bucket permissions.",
+  "fields.publicBaseURL.help": "Public HTTPS or CDN URL for this bucket.",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key",
   "fields.sessionToken.label": "Session Token",
-  "fields.sessionToken.help": "Enter this when using temporary credentials. Automatic renewal is not supported."
+  "fields.sessionToken.help": "For temporary STS credentials only; not renewed automatically."
 }

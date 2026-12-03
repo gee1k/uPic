@@ -1,14 +1,14 @@
 {
   "plugin.name": "Tencent Cloud COS",
-  "plugin.description": "Upload to Tencent Cloud COS and share using your own domain.",
+  "plugin.description": "Upload to Tencent Cloud COS using your own domain.",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Enter the bucket’s HTTPS endpoint including the APPID, without a path.",
+  "fields.endpoint.help": "Bucket HTTPS endpoint with APPID, without a path.",
   "fields.endpoint.placeholder": "https://my-bucket-1250000000.cos.ap-guangzhou.myqcloud.com",
   "fields.publicBaseURL.label": "Public URL",
-  "fields.publicBaseURL.help": "HTTPS address with public access or a CDN configured. This plugin does not change bucket permissions.",
+  "fields.publicBaseURL.help": "Public HTTPS or CDN URL for this bucket.",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "SecretId",
   "fields.secretKey.label": "SecretKey",
   "fields.sessionToken.label": "Session Token",
-  "fields.sessionToken.help": "Enter this when using temporary credentials. Automatic renewal is not supported."
+  "fields.sessionToken.help": "For temporary credentials only; not renewed automatically."
 }
