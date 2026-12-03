@@ -58,6 +58,6 @@ const keyHex = pbkdf2SHA256({
 
 固定向量包含 [RFC 7914 §11](https://www.rfc-editor.org/rfc/rfc7914#section-11) 的两条 PBKDF2-HMAC-SHA256 答案。其余公共合成向量由 Node crypto 生成并由 [OpenSSL PBKDF2 KDF](https://docs.openssl.org/3.6/man7/EVP_KDF-PBKDF2/) 独立复核，覆盖空字节、全部 256 字节、Unicode/NUL、NFC/NFD 不自动归一化、单/双块输出、32 KiB 输入、100 万轮成本边界及两者组合。
 
-Swift 测试调用实际 CommonCrypto 并核对同一答案；内部失败注入验证拒绝输入不进入系统派生，以及非成功状态不返回部分密钥。真实包→Catalog→QuickJS 测试覆盖 60 万轮密码派生、HKDF 用途分离、HMAC、AEAD 与错误密码拒绝；独立桥测试覆盖默认运行时的最大输入与最大工作量。测试只使用公开合成值，不访问用户凭据。SDK 未发布 npm，官方 0.1.4/0.1.5 工件保持原字节。
+Swift 测试调用实际 CommonCrypto 并核对同一答案；内部失败注入验证拒绝输入不进入系统派生，以及非成功状态不返回部分密钥。真实包→Catalog→QuickJS 测试覆盖 60 万轮密码派生、HKDF 用途分离、HMAC、AEAD 与错误密码拒绝；独立桥测试覆盖默认运行时的最大输入与最大工作量。测试只使用公开合成值，不访问用户凭据。SDK 已通过 npm 公开分发（`@upic/plugin-sdk`），官方 `0.1.4` 归档包保持原字节。
 
 可单独运行 OpenSSL 3 复核：`node tests/oracles/verify-pbkdf2.mjs`。默认使用 PATH 中的 `openssl`，也可通过 `UPIC_TEST_OPENSSL` 指定 OpenSSL 3 路径；普通 `npm run check` 不要求安装 OpenSSL CLI。

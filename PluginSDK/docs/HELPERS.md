@@ -1,6 +1,6 @@
 # 通用工具合同
 
-SDK 0.14.0。函数实现与 JSDoc 在 `src/*.mjs`，由严格 TypeScript `checkJs` 检查。以下工具只处理已有内存数据、编码和宿主加密原语，不添加网络、文件、定时器或多阶段上传能力。服务商字段、签名排序、业务成功条件和凭证生命周期仍由插件决定。
+SDK 0.15.x。函数实现与 JSDoc 在 `src/*.mjs`，由严格 TypeScript `checkJs` 检查。以下工具只处理已有内存数据、编码和宿主加密原语，不添加网络、文件、定时器或多阶段上传能力。服务商字段、签名排序、业务成功条件和凭证生命周期仍由插件决定。
 
 ## HTTP 与 JSON 响应
 
@@ -19,6 +19,8 @@ return { url: resultURL(file.url), remoteID: file.id };
 ```
 
 `label` 必须是作者提供的固定公开文案，不能使用响应中的错误内容或密钥。SDK 不检查某个服务的 `code` / `success`，不解释 XML，也不自动校验返回 key 是否与上传对象一致。对于非 JSON 协议，先调用 `expectStatus`，再在插件内按协议解析。
+
+`responseBody(response)` 统一读取上传响应（`body`）或 `object.delete` 删除响应（`bodyText`）的原始正文文本，缺失时返回空字符串 `''`。`deleteJSONResponse(response, { statuses?, label? })` 针对 `object.delete` 响应执行与 `jsonResponse` 相同的 HTTP 状态检查与顶层 JSON 对象解析（读取 `bodyText` 或 `body`），同样不回显服务端正文或解析器摘录；删除是否成功仍由插件按服务协议确认（见[远端对象删除合同](OBJECT-DELETE.md)）。
 
 `responseHeader(response, name)` 忽略字段名大小写，返回未裁剪、未拆分的字符串。缺失返回 `undefined`，明确空值仍是 `''`；相同名称的大小写变体同时出现则拒绝，即使值相同。该工具遵循 [HTTP 字段名大小写不敏感的规则](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.1)，不擅自合并字段。宿主 HTTP 库可能已合并重复字段，SDK 不能恢复原始多行结构；它不解析 Set-Cookie、不解析 ETag 语法、不把 Location 自动改成可访问地址。
 
@@ -63,7 +65,7 @@ queryString([['tag', 'one'], ['tag', 'two'], ['name', '照片 +%.png']]);
 // tag=one&tag=two&name=%E7%85%A7%E7%89%87%20%2B%25.png
 ```
 
-插件负责选择参数、排序和与 URL 组合。不同服务签名顺序不同，SDK 不把此函数命名为 canonical query，也不把现有签名 query 重新编码。它不增加 `application/x-www-form-urlencoded` 请求体：ABI 1 的 body 仍只有文件或包含一个文件的 multipart。
+插件负责选择参数、排序和与 URL 组合。不同服务签名顺序不同，SDK 不把此函数命名为 canonical query，也不把现有签名 query 重新编码。它不增加 `application/x-www-form-urlencoded` 请求体：宿主上传请求体支持原文件（`file`）、包含单个文件的 `multipart`，以及将文件字节编码为标准 Base64 写入指定 JSON 字段并与其余 `fields` 合并发送的 `json-base64`（未显式指定请求头时自动设置 `Content-Type: application/json`）。
 
 `resultURL(value)` 要求 HTTPS、无凭据/空白/反斜杠，端口为 1–65535，长度最多 8192 UTF-8 字节；保留原始路径和签名 query 字节。该范围与宿主共享向量核对，含显式端口溢出和 Unicode 字节边界。宿主允许的部分旧 HTTP 结果仍不属于此 HTTPS helper 的合同，原生最终校验不会被替代。
 
@@ -95,7 +97,7 @@ SDK 0.7.0 新增 `aesGCMSeal/Open` 与 `chachaPolySeal/Open`，均使用原生 C
 
 HMAC 的 `hex` key 必须由完整的 ASCII 十六进制字节组成，允许大小写和空串；符号、空白、`0x` 前缀和不完整字节均拒绝。`+1` / `-0` 不是十六进制字节，不会按带符号整数解析成另一把密钥。原生边界拒绝时只返回固定错误，不包含输入 key。
 
-SHA-384/512 与 SDK 0.3.0 同轮加入；SDK 0.4.0 增加[协议 2 的能力门禁](COMPATIBILITY.md)。需要这些算法的插件应使用 `sdkVersion: 2` 和对应 `requiredCapabilities`，以便旧宿主拒绝新版协议、新宿主核验实际能力。两种协议的 hook 调用形状相同。六家官方插件已因命名/本地化能力升级至协议 2，但加密方面仍只用原有基础算法。
+SHA-384/512 与 SDK 0.3.0 同轮加入；SDK 0.4.0 增加[协议 2 的能力门禁](COMPATIBILITY.md)。需要这些算法的插件应使用 `sdkVersion: 2` 和对应 `requiredCapabilities`，以便旧宿主拒绝新版协议、新宿主核验实际能力。两种协议的 hook 调用形状相同。十个官方插件（`1.0.0`）均已使用协议 2（按需启用命名、本地化、多行配置或远端删除能力），但加密方面仍只用原有基础算法。
 
 | 官方签名规则举例 | 所需能力与当前边界 |
 | --- | --- |

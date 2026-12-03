@@ -27,7 +27,7 @@ test('build and archive validation reject unknown, duplicate, malformed and exce
   const root = await mkdtemp(join(tmpdir(), 'upic-requirements-'));
   try {
     await cp(template, root, { recursive: true });
-    const original = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
+    const { defaultLocale: _d1, localizations: _l1, ...original } = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
     for (const requiredCapabilities of [
       ['crypto.rsa'], ['crypto.sha512', 'crypto.sha512'], 'crypto.sha512', [42], ['Crypto.sha512'],
       ['crypto.sha512\n'], ['crypto.' + 'a'.repeat(60)], Array.from({ length: 33 }, (_, index) => `crypto.test${index}`),
@@ -45,7 +45,7 @@ test('protocol 2 builds and packages standalone synchronous hooks without changi
   const root = await mkdtemp(join(tmpdir(), 'upic-protocol2-'));
   try {
     await cp(template, root, { recursive: true });
-    const metadata = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
+    const { defaultLocale: _d2, localizations: _l2, ...metadata } = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
     metadata.sdkVersion = 2;
     metadata.requiredCapabilities = ['crypto.sha512'];
     await writeFile(join(root, 'manifest.json'), JSON.stringify(metadata));

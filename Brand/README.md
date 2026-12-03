@@ -33,4 +33,4 @@
 | `Brand/Promo/editorial-feature-en-US.png` | 1920 × 1080 | Dark Editorial Feature Collage Poster（英文） |
 | `Brand/Promo/social-preview.png` | 1280 × 640 | GitHub Repository Social Preview / OpenGraph 分享封面图 |
 
-> 第三方云存储服务标识（Cloudflare、AWS、MinIO、阿里云、腾讯云、七牛云、S.EE、Imgur）归各自权利人所有，溯源与声明见 [`Packages/UPicKit/BrandAssets/NOTICE.md`](../Packages/UPicKit/BrandAssets/NOTICE.md)。
+> 第三方云存储服务标识（Cloudflare、AWS、MinIO、阿里云、腾讯云、七牛云、S.EE、Imgur）归各自权利人所有，溯源与声明见 [`Packages/UPicKit/BrandAssets/NOTICE.md`](../Packages/UPicKit/BrandAssets/NOTICE.md)；新增的 GitHub、Lsky Pro、WebDAV 与自定义 HTTP 内置插件标识及对应 SF Symbol 回退徽章均离线内嵌于 `StorageBrandAssets.swift`，未知第三方插件统一回退至 SF Symbol。

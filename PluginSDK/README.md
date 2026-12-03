@@ -1,8 +1,8 @@
-# uPic Plugin SDK 0.15.0
+# uPic Plugin SDK 0.15.1
 
 SDK 提供服务商无关的 ESM 工具、完整 JSDoc/ABI 类型、构建和发布工具。每个插件自己实现请求、签名、规范化和响应处理；SDK 不包含 S3、OSS、COS、七牛或其他服务商协议。
 
-源代码使用 `.mjs`。开发时由锁定版本的 esbuild 静态打包与 tree shaking，输出 QuickJS 可执行的独立 `plugin.js`。用户设备不需要 Node、npm、模块加载器或单独安装 SDK。SDK `0.15.0` 是开发工具版本，manifest 的 `sdkVersion` 是插件协议版本；两者独立。宿主接受协议 1 和 2，二者共享原有同步 hook / JSON 接口。
+源代码使用 `.mjs`。开发时由锁定版本的 esbuild 静态打包与 tree shaking，输出 QuickJS 可执行的独立 `plugin.js`。用户设备不需要 Node、npm、模块加载器或单独安装 SDK。SDK `0.15.1` 是开发工具版本，manifest 的 `sdkVersion` 是插件协议版本；两者独立。宿主接受协议 1 和 2，二者共享原有同步 hook / JSON 接口。
 
 此前 `UPicSDK` 已经随每个插件内嵌，因此服务商修改原本就可以通过独立插件更新交付。本次重构修正的是代码归属与多余依赖：删除全局 `UPicSDK`，服务协议只存在于对应插件，产物只内嵌实际使用的通用函数。已有 ABI 1 安装包仍能由宿主执行；宿主接口不变。
 
@@ -92,6 +92,7 @@ export function finishUpload(ctx) {
 | `queryString(entries)` | RFC 3986 参数编码，保留顺序、重复名称与空值；空格为 `%20`，不自动排序 |
 | `expectStatus(response, options?)` | 检查 2xx 或明确成功状态集合；不回显服务端正文 |
 | `jsonResponse(response, options?)` / `jsonObject(value, label?)` | HTTP + JSON 对象解析，以及嵌套对象检查；字段保留 `unknown`，由插件确认业务协议 |
+| `responseBody(response)` / `deleteJSONResponse(response, options?)` | 兼容读取上传响应（`body`）与删除响应（`bodyText`）原始正文，以及 `object.delete` JSON 对象解析 |
 | `responseHeader(response, name)` | 大小写不敏感读取原始字段值，拒绝歧义重复键；不处理重定向或拆分多值字段 |
 | `digest(algorithm, text, encoding?)` / `base64(text)` | 调用原生加密/UTF-8 编码能力 |
 | `hmac({ algorithm, key, message, encoding?, keyEncoding? })` | 显式声明输入密钥和输出编码，避免多个位置参数混淆 |
@@ -143,7 +144,7 @@ uPic.crypto.hmac('sha256', key, message, 'hex', 'utf8');
 uPic.crypto.base64(text);
 ```
 
-当前宿主支持算法 `sha512`、`sha384`、`sha256`、`sha1`、`md5`；输出 `hex` 或 `base64`。SHA-384/512 是与 SDK 0.3.0 同轮加入的宿主能力，旧协议 1 宿主不保证支持；作者现在应使用协议 2 + 对应 `requiredCapabilities` 门禁。六个官方插件仍只使用原有算法。文本/消息采用 UTF-8。HMAC 的 `keyEncoding` 为 `utf8`、`hex` 或 `base64`，后两者先解码为原始字节。SDK 包装可明确区分：
+当前宿主支持算法 `sha512`、`sha384`、`sha256`、`sha1`、`md5`；输出 `hex` 或 `base64`。SHA-384/512 是与 SDK 0.3.0 同轮加入的宿主能力，旧协议 1 宿主不保证支持；作者现在应使用协议 2 + 对应 `requiredCapabilities` 门禁。十个官方插件仍只使用原有算法。文本/消息采用 UTF-8。HMAC 的 `keyEncoding` 为 `utf8`、`hex` 或 `base64`，后两者先解码为原始字节。SDK 包装可明确区分：
 
 ```js
 hmac({ algorithm: 'sha256', key: derivedHex, keyEncoding: 'hex', message });
@@ -226,6 +227,8 @@ SDK 0.13.0 增加文件保存能力声明与 `upload.naming` 兼容性门槛。�
 SDK 0.14.0 增加插件自己的静态语言目录、`metadata.localization` 门槛与构建/ZIP 校验（[合同](docs/LOCALIZATION.md)），并开始通过 npm 公开分发 `@upic/plugin-sdk`。语言文件属于插件版本内容，内联默认文案与旧包继续保留。
 
 SDK 0.15.0 简化插件更新发布流程：移除 `updatePublicKey`、`UPicSignedPluginUpdate` 与 Ed25519 更新签名层，全面改用轻量的明文 HTTPS + SHA-256 更新元数据（`{ id, version, packageURL, sha256 }`，直接兼容 GitHub Releases 与 R2/CDN），并以 `upic-plugin-update`（`generate` / `verify`）替代旧的 `upic-plugin-sign` CLI。
+
+SDK 0.15.1 将内置 `template/` 升级至协议 `2` 与双语 `metadata.localization` 目录（附带现成的 `package.json` 及字段帮助文案），并补全 `responseBody` / `deleteJSONResponse` 与 `json-base64` 文档说明；运行时 API 与协议合同不变。
 
 ## 许可
 

@@ -1,7 +1,9 @@
 {
   "plugin.name": "自定义上传服务示例",
-  "plugin.description": "开发模板，请替换为真实服务的请求、签名与响应协议。",
+  "plugin.description": "社区插件开发模板，请替换为真实服务的请求、鉴权与响应解析协议。",
   "fields.endpoint.label": "上传地址",
   "fields.endpoint.placeholder": "https://upload.example.invalid/upload",
-  "fields.token.label": "访问令牌"
+  "fields.endpoint.help": "填写上传接口的完整 HTTPS 地址。",
+  "fields.token.label": "访问令牌",
+  "fields.token.help": "通过 Authorization 请求头发送的 Bearer 令牌。"
 }

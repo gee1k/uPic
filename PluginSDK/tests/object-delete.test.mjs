@@ -24,7 +24,7 @@ test('object.delete plugins bundle and validate synchronous prepareDelete and fi
   const root = await mkdtemp(join(tmpdir(), 'upic-object-delete-'));
   try {
     await cp(template, root, { recursive: true });
-    const baseManifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
+    const { defaultLocale: _d1, localizations: _l1, ...baseManifest } = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
     const pluginSource = `
       import { deleteJSONResponse, expectStatus, field, jsonResponse, safePath, secret, target } from '@upic/plugin-sdk';
       export function prepareUpload(ctx) {
@@ -92,7 +92,7 @@ test('object.delete rejects missing, async, generator, or reassigned delete hook
   const root = await mkdtemp(join(tmpdir(), 'upic-object-delete-invalid-'));
   try {
     await cp(template, root, { recursive: true });
-    const baseManifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
+    const { defaultLocale: _d2, localizations: _l2, ...baseManifest } = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
     await writeFile(join(root, 'manifest.json'), JSON.stringify({ ...baseManifest, sdkVersion: 2, requiredCapabilities: ['object.delete'] }));
     const uploadHooks = 'export function prepareUpload() { return {}; }\nexport function finishUpload() { return {}; }\n';
     const invalidVariants = [

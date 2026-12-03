@@ -1,15 +1,35 @@
 {
   "id": "example.custom-upload",
-  "name": "自定义上传服务示例",
+  "name": "Example Upload Service",
   "version": "0.1.0",
-  "sdkVersion": 1,
+  "sdkVersion": 2,
   "publisher": "Your Name",
-  "description": "开发模板，请替换为真实服务的请求、签名与响应协议。",
+  "description": "Starter template for a community uPic plugin. Replace the request, authentication, and response handling with your provider's API.",
   "entry": "plugin.js",
   "allowedHosts": [],
   "endpointFields": ["endpoint"],
+  "requiredCapabilities": ["metadata.localization"],
+  "defaultLocale": "en",
+  "localizations": {
+    "en": "locales/en.json",
+    "zh-Hans": "locales/zh-Hans.json"
+  },
   "fields": [
-    { "id": "endpoint", "label": "上传地址", "type": "text", "required": true, "placeholder": "https://upload.example.invalid/upload" },
-    { "id": "token", "label": "访问令牌", "type": "secret", "required": true, "credentialRole": "secret" }
+    {
+      "id": "endpoint",
+      "label": "Upload Endpoint",
+      "type": "text",
+      "required": true,
+      "placeholder": "https://upload.example.invalid/upload",
+      "help": "Full HTTPS URL of your upload API endpoint."
+    },
+    {
+      "id": "token",
+      "label": "Access Token",
+      "type": "secret",
+      "required": true,
+      "credentialRole": "secret",
+      "help": "Bearer token sent in the Authorization header."
+    }
   ]
 }

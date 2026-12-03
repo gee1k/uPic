@@ -15,7 +15,7 @@
 | UPicCore 标签 0.0.40 | `c776e22c245e4d09eb919fa85e4b4b3bb5834181` | 与上述 master HEAD 不同；iOS 未见可确认解析版本的锁文件 |
 | mist | `42dd7f38c0cdbcc7206b574e7b62bcd9fc3e1fd1` | 从用户提供的公开仓库浅克隆，只读审阅，无执行 |
 
-下文的 `iOS HEAD:path:line` 和 `Core master:path:line` 表示 Git 对象中的行号，不是当前工作区文件。可以在相应仓库通过 `git show HEAD:path` 或 `git show origin/master:path` 复查。未给不存在的工作区文件制造链接。
+下文的 `macOS v1:path:line`、`iOS HEAD:path:line`、`Core next:path:line` 和 `Core master:path:line` 表示 Git 对象中的行号（其中 `macOS v1` 对应本仓库 `v1` 分支提交 `5d6b01949823223255acbec4bde94ec53a2669ed`），不是当前工作区文件。可以在相应仓库通过 `git show v1:path`、`git show HEAD:path` 或 `git show origin/master:path` 复查。未给不存在的工作区文件制造链接。
 
 ## 发布身份与工程
 
@@ -31,11 +31,11 @@
 | 云配置 | 未见 iCloud entitlement 或实现 | 独立 iCloud 容器与 KVS entitlement |
 | 上传核心 | App 内自有 uploader，未引用 UPicCore | 通过 SPM 引用 UPicCore master 分支 |
 
-证据：[macOS 工程](/Users/svend/Develop/Workspace/Mine/uPic/uPic.xcodeproj/project.pbxproj:1370)、[macOS entitlements](</Users/svend/Develop/Workspace/Mine/uPic/uPic/Supporting Files/uPic.entitlements:5>)；`iOS HEAD:uPic.xcodeproj/project.pbxproj:1237`、`:1247`、`:1307`、`:1390`，`iOS HEAD:uPic/uPic.entitlements:7`。
+证据：macOS 工程 `macOS v1:uPic.xcodeproj/project.pbxproj:1370`、macOS entitlements `macOS v1:uPic/Supporting Files/uPic.entitlements:5`；`iOS HEAD:uPic.xcodeproj/project.pbxproj:1237`、`:1247`、`:1307`、`:1390`，`iOS HEAD:uPic/uPic.entitlements:7`。
 
 macOS README 以 App Store 为最新发布渠道，其他渠道停留在 v0.21.1。旧 ReleaseTutorial 的 Sparkle 说明与当前依赖不一致，不能当作现行发布流程。iOS 有 Pro 购买与恢复逻辑，重写需保留旧购买权益的识别路径。这里没有验证商店实际版本、付费状态、签名证书或开发者后台容器权限。
 
-证据：[macOS README](/Users/svend/Develop/Workspace/Mine/uPic/README-cn.md:36)；购买与恢复见 `iOS HEAD:uPic/Controller/Purchase/PurchaseViewController.swift:241`；Pro 限制见 `iOS HEAD:uPic/Extension/UPicCoreExtension.swift:18`。
+证据：macOS README `macOS v1:README-cn.md:36`；购买与恢复见 `iOS HEAD:uPic/Controller/Purchase/PurchaseViewController.swift:241`；Pro 限制见 `iOS HEAD:uPic/Extension/UPicCoreExtension.swift:18`。
 
 ## 用户功能清单
 
@@ -52,7 +52,7 @@ macOS README 以 App Store 为最新发布渠道，其他渠道停留在 v0.21.1
 
 没有找到 iOS Siri、Intents 或 App Intents 实现；图标长按入口不等于快捷指令。也没有找到完整远端文件浏览、移动或删除功能。旧版“删除历史”是本地操作。
 
-证据：[Mac 菜单](/Users/svend/Develop/Workspace/Mine/uPic/uPic/StatusMenuController.swift:62)、[Mac 上传入口](/Users/svend/Develop/Workspace/Mine/uPic/uPic/AppDelegate.swift:438)、[CLI](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Cli/Cli.swift:32)、[Scheme](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Extensions/URLSchemeExt.swift:14)；`iOS HEAD:uPic/Controller/History/HistoryRecordViewController.swift:149` 的文件入口及 `:417` 的拖放、`iOS HEAD:uPic/Controller/PictureViewer/PictureViewerController.swift:379` 的照片数量限制。
+证据：Mac 菜单 `macOS v1:uPic/StatusMenuController.swift:62`、Mac 上传入口 `macOS v1:uPic/AppDelegate.swift:438`、CLI `macOS v1:uPic/Cli/Cli.swift:32`、Scheme `macOS v1:uPic/Extensions/URLSchemeExt.swift:14`；`iOS HEAD:uPic/Controller/History/HistoryRecordViewController.swift:149` 的文件入口及 `:417` 的拖放、`iOS HEAD:uPic/Controller/PictureViewer/PictureViewerController.swift:379` 的照片数量限制。
 
 外部兼容契约需要专门测试：Mac 的 `uPic://files?...`、`uPic://url?...`，CLI 的 `-u/--upload`、`-o/--output`、`-s/--slient`（旧拼写）、`-h/--help`，以及 AppleScript 转发。不能在重写时静默改变行为或误上传本地路径。
 
@@ -78,7 +78,7 @@ macOS README 以 App Store 为最新发布渠道，其他渠道停留在 v0.21.1
 
 Mac 的 enum 有 12 类，SM.MS/S.EE 占用同一个历史类型。Core master 有 12 类，next 去掉微博后为 11 类。不能将上表行数当作某个版本的图床计数。
 
-集中证据：[Mac 类型](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Models/HostType.swift:11)、[Mac S.EE 上传](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Models/Smms/SmmsUploader.swift:19)、[Core 类型](/Users/svend/Develop/Workspace/Mine/UPicCore/Sources/UPicCore/Model/HostType.swift:12)、[Core 上传分派](/Users/svend/Develop/Workspace/Mine/UPicCore/Sources/UPicCore/UPicCore.swift:70)、[Custom 上传](/Users/svend/Develop/Workspace/Mine/UPicCore/Sources/UPicCore/Uploader/Custom/CustomUploader.swift:15)。各供应商目录的实现已读取；本轮未对真实服务发请求。
+集中证据：Mac 类型 `macOS v1:uPic/Models/HostType.swift:11`、Mac S.EE 上传 `macOS v1:uPic/Models/Smms/SmmsUploader.swift:19`、Core 类型 `Core next:Sources/UPicCore/Model/HostType.swift:12`、Core 上传分派 `Core next:Sources/UPicCore/UPicCore.swift:70`、Custom 上传 `Core next:Sources/UPicCore/Uploader/Custom/CustomUploader.swift:15`。各供应商目录的实现已读取；本轮未对真实服务发请求。
 
 ## 数据与迁移
 
@@ -95,7 +95,7 @@ Core master 为 `id/name/type/data`；next 改成 SwiftData `@Model` 的 `id/nam
 
 旧 Host ID 使用秒级时间戳，不能作为跨设备全局唯一 ID。迁移需要新 UUID、来源映射和可重复执行的导入记录；两台设备历史上各自创建的相同数字 ID 不能直接覆盖。疑似同一上传目标可提示合并，不能只按显示名称自动合并。
 
-证据：[Mac 配置 keys](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Utils/PreferenceKey.swift:11)、[Mac Host 编解码](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Models/Host.swift:40)、[导入](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Managers/ConfigManager.swift:175)、[导出](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Managers/ConfigManager.swift:248)、[Mac 数据库路径](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Utils/Constants.swift:18)、[Core next 模型](/Users/svend/Develop/Workspace/Mine/UPicCore/Sources/UPicCore/Model/HostModel.swift:13)；`iOS HEAD:uPic/Manager/DBManager.swift:14`、`iOS HEAD:uPic/Model/HostDbModel.swift:14`、`iOS HEAD:uPic/Model/HistoryModel.swift:12`。
+证据：Mac 配置 keys `macOS v1:uPic/Utils/PreferenceKey.swift:11`、Mac Host 编解码 `macOS v1:uPic/Models/Host.swift:40`、导入 `macOS v1:uPic/Managers/ConfigManager.swift:175`、导出 `macOS v1:uPic/Managers/ConfigManager.swift:248`、Mac 数据库路径 `macOS v1:uPic/Utils/Constants.swift:18`、Core next 模型 `Core next:Sources/UPicCore/Model/HostModel.swift:13`；`iOS HEAD:uPic/Manager/DBManager.swift:14`、`iOS HEAD:uPic/Model/HostDbModel.swift:14`、`iOS HEAD:uPic/Model/HistoryModel.swift:12`。
 
 ## 旧同步为何无法满足目标
 
@@ -107,11 +107,11 @@ iOS 所谓上传成功通过读取本机 KVS 中刚写入的时间戳判断，�
 
 ## 已确认的工程问题
 
-1. **秘密进入日志。** Mac 上传入口记录完整配置序列化，iOS 上传入口记录完整 hostModel，日志都可落盘。这是源码可确定的泄漏路径，未检查任何用户日志。[Mac 记录点](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Models/BaseUploader.swift:147)、[日志落盘](/Users/svend/Develop/Workspace/Mine/uPic/uPic/Logger/Logger.swift:60)；`iOS HEAD:uPic/UPicUploader.swift:148`。
-2. **任务生命周期与 UI 耦合。** Mac 的队列和结果放在 AppDelegate 全局可变状态；Core 的回调、Requester.currentRequest 和取消槽共享。S3 又绕过同一个请求槽，难以形成统一取消与恢复契约。[Core Requester](/Users/svend/Develop/Workspace/Mine/UPicCore/Sources/UPicCore/Utils/Requester.swift:22)
-3. **文件整体进入内存。** Core 用 Data(contentsOf:)；部分协议还要 base64，带来额外复制。新队列需要文件暂存、大小限制和明确的并发预算。[文件入口](/Users/svend/Develop/Workspace/Mine/UPicCore/Sources/UPicCore/UPicCore.swift:102)
+1. **秘密进入日志。** Mac 上传入口记录完整配置序列化，iOS 上传入口记录完整 hostModel，日志都可落盘。这是源码可确定的泄漏路径，未检查任何用户日志。Mac 记录点 `macOS v1:uPic/Models/BaseUploader.swift:147`、日志落盘 `macOS v1:uPic/Logger/Logger.swift:60`；`iOS HEAD:uPic/UPicUploader.swift:148`。
+2. **任务生命周期与 UI 耦合。** Mac 的队列和结果放在 AppDelegate 全局可变状态；Core 的回调、Requester.currentRequest 和取消槽共享。S3 又绕过同一个请求槽，难以形成统一取消与恢复契约。Core Requester `Core next:Sources/UPicCore/Utils/Requester.swift:22`。
+3. **文件整体进入内存。** Core 用 Data(contentsOf:)；部分协议还要 base64，带来额外复制。新队列需要文件暂存、大小限制和明确的并发预算。文件入口 `Core next:Sources/UPicCore/UPicCore.swift:102`。
 4. **正式数据放在可清理缓存。** Mac 历史和输出模板共用缓存目录数据库，重写应迁到持久目录，旧缓存存在时尽力导入。
-5. **分享扩展交接脆弱。** Mac 传原始路径；iOS 复制到 App Group 后通过 responder 的 openURL selector 尝试启动主 App。需要重新实现受支持的文件接收与后台交接。[Mac 扩展](/Users/svend/Develop/Workspace/Mine/uPic/uPicShareExtension/ShareViewController.swift:28)；`iOS HEAD:ShareExtension/UPicShareViewController.swift:61`。
+5. **分享扩展交接脆弱。** Mac 传原始路径；iOS 复制到 App Group 后通过 responder 的 openURL selector 尝试启动主 App。需要重新实现受支持的文件接收与后台交接。Mac 扩展 `macOS v1:uPicShareExtension/ShareViewController.swift:28`；`iOS HEAD:ShareExtension/UPicShareViewController.swift:61`。
 6. **失败信息不足。** Core 成功只返回 URL、失败是字符串，没有稳定远端对象标识或结构化重试分类；读文件失败可能静默返回。
 7. **验证基础薄弱。** Mac 与 iOS 没有现存测试 target；Core 测试为 print 型且引用过时属性。未实际构建，因此不宣称编译失败；Mac Travis 配置与当前 SPM 工程明显不一致。
 

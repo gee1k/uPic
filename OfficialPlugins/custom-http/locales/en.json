@@ -16,7 +16,7 @@
   "fields.fileField.label": "File Field Name",
   "fields.fileField.placeholder": "file",
   "fields.fileField.help": "Field name carrying the file in multipart or JSON-Base64 mode (ignored in raw binary mode).",
-  "fields.authorization.label": "Authorization Secret (Optional)",
+  "fields.authorization.label": "Authorization Secret",
   "fields.authorization.placeholder": "Bearer your-token",
   "fields.authorization.help": "Optional secret value. Sent automatically as the Authorization header unless referenced via {{authorization}} in Custom Headers or Extra Fields.",
   "fields.headersJSON.label": "Custom Headers (JSON)",

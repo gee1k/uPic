@@ -1,0 +1,19 @@
+{
+  "name": "upic-plugin-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Starter template for a community uPic upload plugin",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "build": "upic-plugin-build --plugin .",
+    "check": "upic-plugin-build --plugin . --check",
+    "package": "upic-plugin-package --plugin . --out ./dist"
+  },
+  "devDependencies": {
+    "@upic/plugin-sdk": "^0.15.1"
+  }
+}

@@ -4,9 +4,9 @@
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-本指南介绍如何将 App Store 沙盒版 **uPic 2.0+** 无缝接入 **Typora**、**Obsidian**、**Raycast**、**Alfred** 与 **Apple 快捷指令**（macOS / iPhone / iPad），全程保持 App Sandbox 安全边界，绝不通过公开 URL 暴露本机文件路径。
+本指南介绍如何将 App Store 沙盒版 **uPic** 无缝接入 **Typora**、**Obsidian**、**Raycast**、**Alfred** 与 **Apple 快捷指令**（macOS / iPhone / iPad），全程保持 App Sandbox 安全边界，绝不通过公开 URL 暴露本机文件路径。
 
-## uPic 2.0 自动化机制说明
+## uPic 自动化机制说明
 
 为了符合 Mac App Store 沙盒安全要求，公开的 `upic://` URL Scheme **绝不接受任意本机文件路径**（访达右键上传通过私有 App Group 一次性回执完成）。第三方工具集成基于以下两种原生安全通道：
 
@@ -115,7 +115,26 @@ uPic 会在后台下载并上传到目标存储，同时自动将格式化后的
 
 ### Raycast Script Command 示例
 
-将以下脚本保存至你的 Raycast Script Commands 目录，即可静默触发剪贴板上传而不打断当前窗口焦点：
+将以下脚本按需保存至你的 Raycast Script Commands 目录：
+
+- **按文件路径参数上传**（通过 `upic-upload` 上传传入文件、复制链接并输出结果）：
+
+```bash
+#!/bin/bash
+# @raycast.schemaVersion 1
+# @raycast.title Upload File with uPic
+# @raycast.mode compact
+# @raycast.packageName uPic
+# @raycast.argument1 { "type": "text", "placeholder": "File path" }
+
+set -euo pipefail
+TARGET="${1/#\~/$HOME}"
+URLS="$(/usr/local/bin/upic-upload "$TARGET")"
+printf '%s' "$URLS" | pbcopy
+printf '%s\n' "$URLS"
+```
+
+- **静默上传剪贴板**（后台触发剪贴板上传而不打断当前窗口焦点）：
 
 ```bash
 #!/bin/bash

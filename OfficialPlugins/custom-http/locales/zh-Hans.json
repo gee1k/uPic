@@ -16,7 +16,7 @@
   "fields.fileField.label": "文件字段名",
   "fields.fileField.placeholder": "file",
   "fields.fileField.help": "Multipart 表单或 JSON Base64 模式中承载文件的字段名称（原始二进制模式下忽略）。",
-  "fields.authorization.label": "认证凭据（可选）",
+  "fields.authorization.label": "认证凭据",
   "fields.authorization.placeholder": "Bearer your-token",
   "fields.authorization.help": "可选；以密文保存。若未在自定义请求头或附加字段中引用 {{authorization}}，将自动作为 Authorization 请求头发送。",
   "fields.headersJSON.label": "自定义请求头 (JSON)",

@@ -4,7 +4,7 @@
   "fields.endpoint.label": "WebDAV Endpoint",
   "fields.endpoint.placeholder": "https://dav.example.com/dav/uploads",
   "fields.endpoint.help": "Complete HTTPS URL of the target WebDAV collection where files will be uploaded.",
-  "fields.publicBaseURL.label": "Public Base URL",
+  "fields.publicBaseURL.label": "Public URL",
   "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
   "fields.publicBaseURL.help": "Public HTTPS or CDN URL corresponding to the WebDAV directory. This plugin does not change server permissions.",
   "fields.username.label": "Username",

@@ -312,7 +312,7 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     assert.deepEqual(installedPkg.publishConfig, { access: 'public' });
     assert.equal(installedPkg.repository?.url, 'https://github.com/gee1k/uPic.git');
     assert.equal(installedPkg.repository?.directory, 'PluginSDK');
-    assert.equal(installedPkg.version, '0.15.0');
+    assert.equal(installedPkg.version, '0.15.1');
     assert.equal(installedPkg.bin?.['upic-plugin-update'], './scripts/update-metadata.mjs');
     assert.equal(installedPkg.bin?.['upic-plugin-sign'], undefined);
     for (const binScript of ['scripts/build.mjs', 'scripts/package.mjs', 'scripts/update-metadata.mjs']) {
@@ -321,7 +321,7 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     assert.deepEqual(await readFile(join(installedSDK, 'LICENSE')), await readFile(join(sdkRoot, '..', 'LICENSE')));
     assert.ok(pack.files.some(file => file.path === 'LICENSE'));
     assert.ok(pack.files.some(file => file.path === 'declarations/index.d.mts'));
-    for (const path of ['scripts/localization.mjs', 'docs/LOCALIZATION.md', 'docs/OBJECT-DELETE.md', 'template/locales/en.json', 'template/locales/zh-Hans.json']) {
+    for (const path of ['scripts/localization.mjs', 'docs/LOCALIZATION.md', 'docs/OBJECT-DELETE.md', 'template/package.json', 'template/locales/en.json', 'template/locales/zh-Hans.json']) {
       assert.ok(pack.files.some(file => file.path === path), `Localization authoring resource is shipped: ${path}`);
     }
     assert.ok(!pack.files.some(file => /(?:^|\/)(?:CQuickJS|quickjs\.[ch]|tests|OfficialPlugins)(?:\/|$)|^(?:package-lock\.json|tsconfig(?:\.types)?\.json)$/.test(file.path)));
@@ -369,11 +369,14 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     const result = realm.finishUpload({ ...ctx, prepared,
       response: { status: 201, headers: {}, body: '{"url":"https://cdn.example.invalid/file.png"}' } });
     assert.equal(result.url, 'https://cdn.example.invalid/file.png');
-    // Enable the template's catalogs only in the installed tarball consumer.
+    // Verify the template's protocol-2 localization catalogs in the installed tarball consumer.
     // These bins resolve their own installed scripts; no repository module link is available.
     const metadata = JSON.parse(await readFile(join(f.directory, 'manifest.json'), 'utf8'));
-    Object.assign(metadata, { version: '0.1.1', sdkVersion: 2, requiredCapabilities: ['metadata.localization'],
-      defaultLocale: 'zh-Hans', localizations: { en: 'locales/en.json', 'zh-Hans': 'locales/zh-Hans.json' } });
+    assert.equal(metadata.sdkVersion, 2);
+    assert.deepEqual(metadata.requiredCapabilities, ['metadata.localization']);
+    assert.equal(metadata.defaultLocale, 'en');
+    assert.deepEqual(readPackage(archive).manifest.localizations, metadata.localizations);
+    Object.assign(metadata, { version: '0.1.1', defaultLocale: 'zh-Hans', localizations: { en: 'locales/en.json', 'zh-Hans': 'locales/zh-Hans.json' } });
     await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(metadata));
     await writeFile(join(f.directory, 'public-api.mjs'), publicTypes + '\n/** @type {import("@upic/plugin-sdk").UPicPluginManifest} */\nconst localizedMetadata = '
       + JSON.stringify(metadata) + ';\nvoid localizedMetadata;\n');
@@ -384,7 +387,7 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     const localizedArchive = await readFile(join(f.directory, 'dist', 'example.custom-upload-0.1.1.upicplugin'));
     assert.deepEqual(readPackage(localizedArchive).manifest.localizations, metadata.localizations);
     // A declaration alone is insufficient: actual catalog text is present in this STORE ZIP.
-    for (const [path, text] of [['locales/en.json', 'Custom upload service example'], ['locales/zh-Hans.json', '自定义上传服务示例']]) {
+    for (const [path, text] of [['locales/en.json', 'Example Upload Service'], ['locales/zh-Hans.json', '自定义上传服务示例']]) {
       assert.ok(localizedArchive.includes(Buffer.from(path)));
       assert.ok(localizedArchive.includes(Buffer.from(text)));
     }

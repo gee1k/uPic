@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# upic-upload.sh — macOS CLI helper for App Store sandboxed uPic (2.0+)
+# upic-upload.sh — macOS CLI helper for App Store sandboxed uPic
 #
 # Wraps macOS `shortcuts run` (Apple App Intents) for local file uploads so
 # editors such as Typora (Custom Command) and Obsidian (Image Auto Upload)
@@ -329,8 +329,20 @@ case "$ACTION" in
       if [[ "$OUTPUT_MODE" == "keep" ]]; then
         printf '%s\n' "$raw_out" | sed '/^[[:space:]]*$/d'
       else
-        printf '%s\n' "$raw_out" | while IFS= read -r line; do
-          extract_url_from_line "$line" || true
+        EXTRACTED_URLS=()
+        while IFS= read -r line; do
+          if extracted="$(extract_url_from_line "$line")"; then
+            EXTRACTED_URLS+=("$extracted")
+          fi
+        done <<< "$raw_out"
+        if [[ "${#EXTRACTED_URLS[@]}" -eq 0 ]]; then
+          die "shortcut \"$SHORTCUT_NAME\" did not return any http(s) URL."
+        fi
+        if [[ "$OUTPUT_MODE" == "upic" ]]; then
+          printf 'Output URL:\n'
+        fi
+        for url in "${EXTRACTED_URLS[@]}"; do
+          printf '%s\n' "$url"
         done
       fi
       exit 0

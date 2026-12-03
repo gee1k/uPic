@@ -4,9 +4,9 @@
   <strong>English</strong> · <a href="README-cn.md">简体中文</a>
 </p>
 
-Connect App Store sandboxed **uPic 2.0+** to **Typora**, **Obsidian**, **Raycast**, **Alfred**, and **Apple Shortcuts** on macOS, iPhone, and iPad without disabling App Sandbox or exposing local filesystem paths over public URLs.
+Connect App Store sandboxed **uPic** to **Typora**, **Obsidian**, **Raycast**, **Alfred**, and **Apple Shortcuts** on macOS, iPhone, and iPad without disabling App Sandbox or exposing local filesystem paths over public URLs.
 
-## How Automation Works in uPic 2.0
+## How Automation Works in uPic
 
 Because uPic is sandboxed for the Mac App Store, public `upic://` URLs **never accept arbitrary local file paths** (Finder contextual uploads use single-use private App Group receipts instead). Automation builds on two native, sandbox-compliant channels:
 
@@ -113,9 +113,28 @@ Open **Raycast → Create Quicklink** and add any of these:
 
 Assign a Raycast hotkey or alias (e.g. `uc`, `us`, `uu`) to any Quicklink for instant access.
 
-### Raycast Script Command (Upload Selected Files)
+### Raycast Script Commands
 
-Save the snippet below in your Raycast Script Commands folder to upload files passed as arguments and print/copy the links:
+Save either snippet below in your Raycast Script Commands folder:
+
+- **Upload File by Path Argument** (uploads the passed file via `upic-upload`, copies the URL to clipboard, and prints it):
+
+```bash
+#!/bin/bash
+# @raycast.schemaVersion 1
+# @raycast.title Upload File with uPic
+# @raycast.mode compact
+# @raycast.packageName uPic
+# @raycast.argument1 { "type": "text", "placeholder": "File path" }
+
+set -euo pipefail
+TARGET="${1/#\~/$HOME}"
+URLS="$(/usr/local/bin/upic-upload "$TARGET")"
+printf '%s' "$URLS" | pbcopy
+printf '%s\n' "$URLS"
+```
+
+- **Upload Clipboard Silently** (triggers clipboard upload in the background without stealing window focus):
 
 ```bash
 #!/bin/bash

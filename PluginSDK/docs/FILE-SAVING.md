@@ -32,4 +32,4 @@ SDK 0.13.0 增加 manifest 的 `fileSaveCapability`。它描述服务协议能�
 
 名称与对象键随入队任务固定，重试、恢复和 `finishUpload` 使用相同值；刷新签名时间不会重新选择目录或改名。插件升级不重新解释旧任务保存的名称，也不修改旧包字节。原协议包没有新能力声明，继续兼容原有调用。
 
-官方插件在引入文件保存能力（S3 `0.1.7`、OSS / COS / 七牛 `0.1.6`）与静态本地化目录（当前 S3 `0.1.8`、OSS / COS / 七牛 `0.1.7`，均声明 `objectKey` 与 `upload.naming`；S.EE / Imgur 当前 `0.1.6`，仅声明 `metadata.localization`）后，现有服务签名算法和对 `ctx.objectKey` 的使用不变。能力语义变化进入已有升级审核流程，不增加网络白名单、文件字节访问或自动信任。
+当前十个官方插件已统一升级至 **`1.0.0`**（全部使用协议 `2` 与 `metadata.localization`）：S3、OSS、COS、七牛、GitHub 与 WebDAV 六个插件声明 `fileSaveCapability: "objectKey"` 与 `upload.naming`；S.EE、Imgur、Lsky Pro 与自定义 HTTP 默认采用 `serverAssigned`。既有服务的签名算法和对 `ctx.objectKey` 的使用保持不变。能力语义变化进入已有升级审核流程，不增加网络白名单、文件字节访问或自动信任。

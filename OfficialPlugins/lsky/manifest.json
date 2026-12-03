@@ -5,7 +5,7 @@
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "连接自建兰空图床 (Lsky Pro v2)，支持存储策略选择与远端删除。",
-  "homepage": "https://docs.lsky.pro/",
+  "homepage": "https://lsky.pro/docs/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.lsky.json",
   "entry": "plugin.js",
   "allowedHosts": [],

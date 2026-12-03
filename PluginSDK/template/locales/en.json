@@ -1,7 +1,9 @@
 {
-  "plugin.name": "Custom upload service example",
-  "plugin.description": "Development template; replace the request, signing and response logic with your service protocol.",
-  "fields.endpoint.label": "Upload endpoint",
+  "plugin.name": "Example Upload Service",
+  "plugin.description": "Starter template for a community uPic plugin. Replace the request, authentication, and response handling with your provider's API.",
+  "fields.endpoint.label": "Upload Endpoint",
   "fields.endpoint.placeholder": "https://upload.example.invalid/upload",
-  "fields.token.label": "Access token"
+  "fields.endpoint.help": "Full HTTPS URL of your upload API endpoint.",
+  "fields.token.label": "Access Token",
+  "fields.token.help": "Bearer token sent in the Authorization header."
 }

@@ -6,7 +6,7 @@ This standalone app presents the real internal `ShareJobStatusView` with two syn
 
 The macOS host also supports `--share-panel-preview` for the actual compact result panel (460 × 300 points by default) and `--history-panel-preview` for the actual history detail panel. Share preview accepts `--long-name` and `--mixed-results`; both previews accept `--light-appearance` and otherwise use dark appearance. These previews remain synthetic and create no `AppModel`. The host declares English and Simplified Chinese bundle localizations so native language selection also applies to package strings.
 
-The additional macOS UI tests check that a single result exposes exactly one copy action, footer actions stay hittable, complete history text visibly wraps, and its copy/share/browser/close controls are visible. The browser action is a native accessibility link. Current acceptance results and their boundary are recorded in [panels and file-selection recovery](../../docs/validation/panels-and-file-picker.md).
+The additional macOS UI tests check that a single result exposes exactly one copy action, footer actions stay hittable, complete history text visibly wraps, and its copy/share/browser/close controls are visible. The browser action is a native accessibility link. Overall project verification and release status is tracked in [project status](../../docs/STATUS.md).
 
 ## Target wiring
 

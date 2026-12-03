@@ -56,4 +56,4 @@ const fingerprint = digestBytes({
 
 26 个共享固定向量覆盖五种算法、空值、Unicode/NUL、全部 256 种字节以及 [RFC 4231 第 3、4 例](https://www.rfc-editor.org/rfc/rfc4231.html#section-4.4) 的二进制 HMAC；独立 Node 和 Python 标准库核查答案。额外验证 32768/32769 字节边界、严格编码拒绝、原生 QuickJS 入口与错误脱敏。真实 CLI 生成 ZIP 后由 Catalog 安装、再由 QuickJS 执行示例；AES-GCM 密文来自独立 Node 实现，修改 AAD 必须拒绝。
 
-这些是本机协议和运行时测试，不代表真实云服务上传验收。官方 0.1.4、0.1.5 的现有包不变，SDK 未发布到 npm。
+这些是本机协议和运行时测试，不代表真实云服务上传验收。官方 `0.1.4` 归档包保持原字节，SDK 已通过 npm 公开分发（`@upic/plugin-sdk`）。

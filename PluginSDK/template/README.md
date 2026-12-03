@@ -2,12 +2,12 @@
 
 此目录仅演示 multipart 请求和 `{url,id}` 响应。它没有真实上传服务，也不是可直接使用的图床插件。
 
-复制本目录到你自己的工程（可直接从已安装的 `node_modules/@upic/plugin-sdk/template` 或仓库 `PluginSDK/template` 复制），使用 Node 22（至少 22.13）或 24 及以上，直接从 npm 安装 `@upic/plugin-sdk` 和类型检查工具：
+复制本目录到你自己的工程（可直接从已安装的 `node_modules/@upic/plugin-sdk/template` 或仓库 `PluginSDK/template` 复制）。模板已自带 `package.json`（声明 `@upic/plugin-sdk`）、协议 `2` 清单及中英双语 `locales/*.json`。使用 Node 22（至少 22.13）或 24 及以上即可安装并构建：
 
 ```sh
 cd /path/to/my-plugin
-npm init -y
-npm install --save-dev @upic/plugin-sdk typescript@7.0.2
+npm install
+npm install --save-dev typescript@7.0.2   # 可选：启用严格 JSDoc 类型检查
 npx --no-install tsc --project tsconfig.json
 npx --no-install upic-plugin-build --plugin .
 npx --no-install upic-plugin-build --plugin . --check
@@ -28,13 +28,13 @@ npx --no-install upic-plugin-package --plugin . --out ./dist
 
 CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`（包括变量路径）、未绑定 `require`、`fetch`/Node/浏览器全局都会报构建错误。入口必须是本地同步函数或 `const` 函数表达式，可调用静态导入的私有模块；不允许 async/generator/非函数入口或入口重新赋值。构建不执行插件，不是安全沙箱；必须同时运行 `tsc`，运行时由原生宿主继续验证。最终目录/ZIP 包含 `manifest.json`、生成的 `plugin.js` 和可选声明的语言文件，不需要在用户设备上安装 Node/npm/SDK。
 
-模板附带两份可选 `locales/*.json`。启用它们时设置 `sdkVersion: 2`、`requiredCapabilities: ["metadata.localization"]`、`defaultLocale: "zh-Hans"`、`localizations: {"en": "locales/en.json", "zh-Hans": "locales/zh-Hans.json"}`；有其他功能则合并所需能力。目录中的 key 只能覆盖现有字段的显示文案，未声明文件不进入 ZIP，修改翻译也要增加插件版本。文案中的 `%` 与 `{}` 保持字面值；详见安装包内 `docs/LOCALIZATION.md`。不启用时基础模板继续使用协议 1 的默认内联文字。
+模板默认采用协议 `2`（`sdkVersion: 2`）并启用 `requiredCapabilities: ["metadata.localization"]`，内联英文默认文案（`defaultLocale: "en"`）并附带 `locales/en.json` 与 `locales/zh-Hans.json` 两份语言目录。目录中的 key 只能覆盖现有字段的显示文案，未声明文件不进入 ZIP，修改翻译也要增加插件版本。文案中的 `%` 与 `{}` 保持字面值；详见安装包内 `docs/LOCALIZATION.md`。如暂不需要多语言目录，可移除 `defaultLocale`、`localizations` 与 `metadata.localization` 声明。
 
 每次改动已发布的产物都增加自己的 `manifest.version`。发布时只需把 `.upicplugin` 上传到 **GitHub Releases**（或 Cloudflare R2 / CDN）；如需启用 uPic 的更新检查与自动更新，在 `manifest.json` 中填写自己的 HTTPS `updateURL`，再运行 `npx --no-install upic-plugin-update generate` 生成明文 `{ id, version, packageURL, sha256 }` JSON 并托管到该地址（详见 SDK 的 `docs/UPDATES.md`）。无需生成或保管任何签名密钥；构建和打包命令不会自动上传发布。
 
 打包到已有路径时，相同 ZIP 字节可重复写入，不同字节默认拒绝并要求版本递增。尚未发布的开发产物可以显式加 `--overwrite`；已安装的宿主仍会拒绝同版本不同内容，所以它不是发行版本更新方法。ZIP 固定时间和顺序，不会仅因文件修改时间改变而触发冲突。
 
-此模板只依赖协议 1 基础能力。若使用 SHA-384/512，将 `sdkVersion` 改为 `2`，并添加 `requiredCapabilities: ["crypto.sha384"]` 或 `["crypto.sha512"]`（两者都用则都声明）。协议 2 保持原来的 hook/JSON 接口；旧宿主会拒绝安装，当前宿主会检查能力，不会等上传完成后才发现缺少算法。构建器核验明确声明，不会猜测源码依赖后自动补字段；详见 SDK 的 COMPATIBILITY.md。
+此模板已采用协议 `2`；若使用 SHA-384/512，在 `requiredCapabilities` 中合并 `"crypto.sha384"` 或 `"crypto.sha512"`（两者都用则都声明）。协议 2 保持原来的 hook/JSON 接口；旧宿主会拒绝安装，当前宿主会检查能力，不会等上传完成后才发现缺少算法。构建器核验明确声明，不会猜测源码依赖后自动补字段；详见 SDK 的 COMPATIBILITY.md。
 
 同样，使用 `randomBytes`、`hkdfSHA256` 或 `rsaSign` 时分别声明 `crypto.randombytes`、`crypto.hkdf.sha256`、`crypto.rsa.pkcs1v15.sha256`。它们只处理有上限的内存元数据；RSA 固定 SHA-256/PKCS#1 v1.5，不生成 token、不读取文件或存储密钥。函数合同和限制见 SDK 的 KEY-MATERIAL.md / RSA.md。
 
@@ -42,7 +42,7 @@ CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`
 
 解密结果保持编码字节。需要 UTF-8 JSON 时使用 `decodeUTF8(encoded, { encoding: 'base64' })` 后再解析；它严格拒绝非法序列、保留 BOM，不需要新的宿主能力。完整合成响应流程见 SDK 的 examples/aead-metadata。
 
-显式字节摘要/HMAC、P-256 签名、密码派生分别需要 `crypto.bytes`、`crypto.ecdsa.p256.sha256`、`crypto.pbkdf2.sha256`。完整能力表与限制见安装包内 `node_modules/@upic/plugin-sdk/docs/COMPATIBILITY.md`；不要把 SDK 的 `0.15.0` 填入 manifest 的 `sdkVersion`。
+显式字节摘要/HMAC、P-256 签名、密码派生分别需要 `crypto.bytes`、`crypto.ecdsa.p256.sha256`、`crypto.pbkdf2.sha256`。完整能力表与限制见安装包内 `node_modules/@upic/plugin-sdk/docs/COMPATIBILITY.md`；不要把 SDK 的 `0.15.1` 填入 manifest 的 `sdkVersion`。
 
 ## 构建和安装遇到错误时
 

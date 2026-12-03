@@ -10,5 +10,5 @@
   "fields.accessKey.label": "SecretId",
   "fields.secretKey.label": "SecretKey",
   "fields.sessionToken.label": "临时安全令牌",
-  "fields.sessionToken.help": "使用临时凭据时填写；本版不自动刷新临时凭据。"
+  "fields.sessionToken.help": "使用临时凭据时填写；不支持自动刷新临时凭据。"
 }

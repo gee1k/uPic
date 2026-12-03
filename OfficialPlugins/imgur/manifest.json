@@ -38,7 +38,7 @@
       "label": "Access Token",
       "type": "secret",
       "required": false,
-      "help": "认证方式选择 Access Token 时必填；本版不自动续期。",
+      "help": "认证方式选择 Access Token 时必填；不支持自动续期。",
       "credentialRole": "secret"
     }
   ],

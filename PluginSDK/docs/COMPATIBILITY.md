@@ -1,6 +1,6 @@
 # 插件协议与运行时能力
 
-SDK 0.15.0，核查日期 2026-12-03。`sdkVersion` 是 manifest 的协议版本，不是 npm 版本、App 营销版本或功能数量。原生宿主支持协议 1、2；协议 2 增加可靠的运行时能力门禁，继续使用相同的同步 `prepareUpload(ctx)` / `finishUpload(ctx)`、JSON 字段，原有 crypto 位置参数保持兼容；新原语使用命名选项对象。
+SDK 0.15.1，核查日期 2026-12-03。`sdkVersion` 是 manifest 的协议版本，不是 npm 版本、App 营销版本或功能数量。原生宿主支持协议 1、2；协议 2 增加可靠的运行时能力门禁，继续使用相同的同步 `prepareUpload(ctx)` / `finishUpload(ctx)`、JSON 字段，原有 crypto 位置参数保持兼容；新原语使用命名选项对象。
 
 ## 声明和拒绝规则
 
@@ -52,7 +52,7 @@ SDK 0.15.0，核查日期 2026-12-03。`sdkVersion` 是 manifest 的协议版本
 
 已冻结的官方 0.1.4 ZIP 仍为协议 1，使用基础算法，原字节归档保留。官方 0.1.5 引入 SDK 0.9.0 的 URL 校验；随后仅 S3 升至 0.1.6 增加已签名的 Content-MD5，当时其他五家仍为 0.1.5。SDK 0.13.0 的文件保存声明使 S3 升至 0.1.7、OSS / COS / 七牛升至 0.1.6，并要求协议 2 的 upload.naming；S.EE / Imgur 仍为协议 1 的 0.1.5，旧包全部保留。版本更新不靠跳过 freshness 或特例 SDK 源码保持旧包。第三方迁移时同样增加自身插件版本，避免替换已安装同版本的内容；App、SDK、插件继续独立管理版本。
 
-SDK 0.14.0 的插件语言目录使当前六个官方包都要求协议 2 的 `metadata.localization`：S3 0.1.8、OSS / COS / 七牛 0.1.7、S.EE / Imgur 0.1.6。内联默认文字和旧版本归档继续保留；第三方仅在启用语言目录时增加同样的能力声明并升级自己的插件版本。
+SDK 0.14.0 的插件语言目录曾使首批六个官方包演进至 `0.1.6–0.1.8`；当前十个官方插件（S3、OSS、COS、七牛、S.EE、Imgur、GitHub、Lsky Pro、WebDAV、自定义 HTTP）统一为 **`1.0.0`**，均使用协议 `2` 并启用 `metadata.localization`（其中部分按需启用 `upload.naming`、`object.delete` 与 `config.multiline`）。内联默认文字和旧版本归档继续保留；第三方仅在启用对应特性时增加能力声明并升级自己的插件版本。
 
 ## 安装库故障隔离与修复
 

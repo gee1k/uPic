@@ -16,7 +16,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://upload.qiniup.com",
-      "help": "填写空间所在区域的 HTTPS 上传域名；本版不自动查询区域。"
+      "help": "填写空间所在区域的 HTTPS 上传域名；不支持自动查询区域。"
     },
     {
       "id": "bucket",
@@ -30,7 +30,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+      "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储空间权限。"
     },
     {
       "id": "accessKey",

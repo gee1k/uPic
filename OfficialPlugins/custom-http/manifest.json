@@ -5,6 +5,7 @@
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "连接任意自定义 HTTP 上传接口，支持 POST/PUT、自定义请求头、Multipart/二进制/JSON Base64 请求体及 JSON 路径结果提取。",
+  "homepage": "https://github.com/gee1k/uPic/tree/main/OfficialPlugins/custom-http",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.custom-http.json",
   "entry": "plugin.js",
   "allowedHosts": [],
@@ -80,7 +81,7 @@
     },
     {
       "id": "authorization",
-      "label": "认证凭据（可选）",
+      "label": "认证凭据",
       "type": "secret",
       "required": false,
       "credentialRole": "secret",

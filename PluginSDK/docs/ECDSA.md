@@ -62,7 +62,7 @@ if (!authentic) throw new Error('Signature verification failed');
 
 ECDSA 原语要求 `crypto.ecdsa.p256.sha256`；`config.multiline` 仅用于示例中的原生多行字段。旧宿主按协议或未知能力拒绝安装/执行，新增能力会进入现有升级审查。能力不增加网络、文件或密钥读取权限。
 
-[ecdsa-metadata 示例](../examples/ecdsa-metadata/plugin.mjs) 演示 P1363/Base64URL 签署请求中的对象键，以及 DER/Base64 验证响应 URL。示例通过真实 CLI 打包、原生 Catalog 安装及 QuickJS 执行测试；它使用合成上传协议，没有云服务上传验收，也不表示 CloudFront/JWS 已有官方插件。官方插件 0.1.4/0.1.5 字节保持不变，SDK 未发布 npm。
+[ecdsa-metadata 示例](../examples/ecdsa-metadata/plugin.mjs) 演示 P1363/Base64URL 签署请求中的对象键，以及 DER/Base64 验证响应 URL。示例通过真实 CLI 打包、原生 Catalog 安装及 QuickJS 执行测试；它使用合成上传协议，没有云服务上传验收，也不表示 CloudFront/JWS 已有官方插件。官方 `0.1.4` 归档包字节保持不变，SDK 已通过 npm 公开分发（`@upic/plugin-sdk`）。
 
 ## 独立验证与依据
 

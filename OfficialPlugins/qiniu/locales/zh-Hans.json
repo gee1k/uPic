@@ -2,11 +2,11 @@
   "plugin.name": "七牛云 Kodo",
   "plugin.description": "连接七牛云存储空间，生成可直接访问的分享链接。",
   "fields.endpoint.label": "上传地址",
-  "fields.endpoint.help": "填写空间所在区域的 HTTPS 上传域名；本版不自动查询区域。",
+  "fields.endpoint.help": "填写空间所在区域的 HTTPS 上传域名；不支持自动查询区域。",
   "fields.endpoint.placeholder": "https://upload.qiniup.com",
   "fields.bucket.label": "存储空间",
   "fields.publicBaseURL.label": "公开访问地址",
-  "fields.publicBaseURL.help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。",
+  "fields.publicBaseURL.help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储空间权限。",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key"
