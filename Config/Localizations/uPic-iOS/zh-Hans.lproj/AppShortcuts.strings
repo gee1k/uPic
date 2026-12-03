@@ -1,2 +1,5 @@
 /* uPic localized presentation copy. */
 "使用 ${applicationName} 上传文件" = "使用 ${applicationName} 上传文件";
+"使用 ${applicationName} 上传剪贴板" = "使用 ${applicationName} 上传剪贴板";
+"使用 ${applicationName} 上传最新截图" = "使用 ${applicationName} 上传最新截图";
+"使用 ${applicationName} 转存网络链接" = "使用 ${applicationName} 转存网络链接";

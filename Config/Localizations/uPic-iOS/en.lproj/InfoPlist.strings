@@ -1,2 +1,3 @@
 /* uPic localized presentation copy. */
 "NSLocalNetworkUsageDescription" = "Connect to your local storage service, such as MinIO, and upload files.";
+"NSPhotoLibraryUsageDescription" = "Choose photos or read your latest screenshot to upload to your storage service.";

@@ -445,6 +445,7 @@ targets:
     sources: [Apps/iOS, Apps/Shared, Config/Localizations/uPic-iOS]
     dependencies:
       - target: uPic-iOS-Share
+      - target: uPic-iOS-Widgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios
@@ -461,6 +462,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSPhotoLibraryUsageDescription: 选择照片或读取最新截图上传到你的存储服务。
+        NSSupportsLiveActivities: true
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
@@ -575,7 +578,11 @@ targets:
     templates: [Shared]
     type: app-extension
     platform: iOS
-    sources: [Extensions/iOSShare, Config/Localizations/uPic-iOS-Share]
+    sources:
+      - Extensions/iOSShare
+      - Apps/iOS/UPicWidgetSnapshot.swift
+      - Apps/iOS/UPicWidgetSnapshotPublisher.swift
+      - Config/Localizations/uPic-iOS-Share
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.share
@@ -599,6 +606,37 @@ targets:
               NSExtensionActivationSupportsFileWithMaxCount: 100
               NSExtensionActivationSupportsImageWithMaxCount: 100
               NSExtensionActivationSupportsMovieWithMaxCount: 100
+  uPic-iOS-Widgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Extensions/iOSWidgets
+      - Apps/iOS/UPicUploadActivityAttributes.swift
+      - Apps/iOS/UPicWidgetSnapshot.swift
+      - Config/Localizations/uPic-iOS-Widgets
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.svend.uPic.ios.widgets
+        CODE_SIGN_ENTITLEMENTS: Config/iOS-Widgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: '1,2'
+    info:
+      path: Config/iOS-Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: uPic 小组件
+        CFBundleLocalizations: [en, zh-Hans]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
   uPic-macOS-StoreCommerceCapture:
     build:

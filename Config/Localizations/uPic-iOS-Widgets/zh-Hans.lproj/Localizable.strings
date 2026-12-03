@@ -1,0 +1,25 @@
+/* uPic localized presentation copy. */
+"Copy Recent Upload Link" = "复制最近上传链接";
+"Copies the formatted link of a recent uPic upload to the clipboard." = "将最近一条 uPic 上传记录的格式化链接复制到剪贴板。";
+"Record ID" = "记录标识";
+"Formatted Link" = "格式化链接";
+"Upload Clipboard" = "上传剪贴板";
+"Opens uPic and immediately uploads the current clipboard content." = "打开 uPic 并立即上传当前剪贴板内容。";
+"Upload an image, link, or text from your clipboard with uPic." = "使用 uPic 快速上传剪贴板中的图片、链接或文本。";
+"Upload Screenshot" = "上传截图";
+"Upload Latest Screenshot" = "上传最新截图";
+"Opens uPic and immediately uploads your latest screenshot." = "打开 uPic 并立即上传相册中最近一张截图。";
+"Upload your most recent screenshot and copy its link with uPic." = "使用 uPic 上传最新截图并自动复制结果链接。";
+"Recent Uploads" = "最近上传";
+"View recent uPic uploads and tap any item to copy its formatted link." = "查看 uPic 最近上传记录，轻点任意项目即可复制格式化链接。";
+"Copied" = "已复制";
+"Copy Link" = "复制链接";
+"No Uploads Yet" = "暂无上传记录";
+"Upload files in uPic to copy links here." = "在 uPic 上传文件后，可在此一键复制链接。";
+"Tap to open uPic and upload your first image or file." = "轻点打开 uPic 上传你的第一张图片或文件。";
+"Link Copied" = "已复制链接";
+"Uploading" = "上传中";
+"Done" = "已完成";
+"Partial" = "部分成功";
+"Failed" = "失败";
+"Cancelled" = "已取消";

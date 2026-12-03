@@ -1,2 +1,5 @@
 /* uPic localized presentation copy. */
 "使用 ${applicationName} 上传文件" = "Upload files with ${applicationName}";
+"使用 ${applicationName} 上传剪贴板" = "Upload clipboard with ${applicationName}";
+"使用 ${applicationName} 上传最新截图" = "Upload latest screenshot with ${applicationName}";
+"使用 ${applicationName} 转存网络链接" = "Re-host URL with ${applicationName}";

@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		001C070A9057BD243B8BC6B2 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = CC6BACC11FEF726F10458070 /* plugin.js */; };
 		01BCDE402769A13B3E828152 /* commerce-macos.storekit in Resources */ = {isa = PBXBuildFile; fileRef = FFEC5D5DC8AF814174C38280 /* commerce-macos.storekit */; };
+		0205FA7A5C6EF642C60DCFB4 /* uPic-iOS-Widgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B19649A408FE2CC304ECC7E0 /* uPic-iOS-Widgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		053386095E0B5EAE32E21C69 /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = 022D20C170EBB4F272C22F0D /* manifest.json */; };
 		06FF19FEAC180D2474B090A3 /* MacAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D5DA1455E774C43E028E639 /* MacAppDelegate.swift */; };
 		0707152F7C4518086B23450F /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = 26821FC345B9ECA4C50150F6 /* manifest.json */; };
@@ -16,10 +17,12 @@
 		07CCB958013D944108264305 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 973ECC2F99115673E95A1F09 /* locales */; };
 		0826F6CC869662CC6B06D175 /* StoreKitTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */; };
 		084C614A9E8DC3709D736C79 /* MacStatusProgressUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 742D8DB010D543E911EB9925 /* MacStatusProgressUITests.swift */; };
+		08A2D49EBD2086FD01A7597F /* UPicWidgetSnapshotPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3ACD88988125F4363BBC74B /* UPicWidgetSnapshotPublisher.swift */; };
 		0BBDCBD7DCECA8C13F1B4669 /* MacUploadGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49845DC461FD1F2057EDB23E /* MacUploadGlyph.swift */; };
 		0BE754F359411C6E6317E86A /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C176764ADC357DF24ED80F79 /* Localizable.strings */; };
 		0CFE5BEF71D8ED8F38C72927 /* commerce-macos.storekit in Resources */ = {isa = PBXBuildFile; fileRef = FFEC5D5DC8AF814174C38280 /* commerce-macos.storekit */; };
 		0D97A382429E3B825BE3AC56 /* MacGlobalShortcutHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2822C0D808D6F7098C63E9F /* MacGlobalShortcutHostedTests.swift */; };
+		0E3350540705158EBF09F080 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E6C81005835828157138C539 /* WidgetKit.framework */; };
 		0E9571EBA05E2687CD6F7326 /* NativeOutputClipboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7349A5CC37F6C2959E7B8F0C /* NativeOutputClipboardTests.swift */; };
 		0FC2CEEA4D03821BC9384BCD /* StoreKitTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */; };
 		131836702809C1FDC5E3A861 /* FinderUploadSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FED569D1AA47FF2BD738AE91 /* FinderUploadSelectionTests.swift */; };
@@ -52,7 +55,9 @@
 		243D9A12101C95AD1130F362 /* UPicIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D308C7A2A65522B3A63FDB /* UPicIOSApp.swift */; };
 		25B1C792A47C66AB82467BF6 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = FD536557531F2494D0628D2D /* ThirdPartyNotices.txt */; };
 		26AC1E84B3AEF1AEFB35727A /* InterfaceReviewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1901C2E431D0B1547927E318 /* InterfaceReviewUITests.swift */; };
+		26E82D519BB356A02B3FA0F6 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE5330FED141F0C1045FD24D /* SwiftUI.framework */; };
 		2944ABE068C17EAF7C3FCD62 /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = 26821FC345B9ECA4C50150F6 /* manifest.json */; };
+		299EF0881AFB56906F9A13B5 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 500B3B2D182EA6ECD93C481C /* ActivityKit.framework */; };
 		2A6BE2B194C6DADEEA5FE882 /* MacServicesHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B2D94B454E02A0F49419FF /* MacServicesHostedTests.swift */; };
 		2CF95728903ECC50D695AAB2 /* FinderSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069379B13EE4FE1902594BCC /* FinderSync.swift */; };
 		2E0FDDC037C71E7F712677B8 /* SharePresentationHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714A41F6263633686B275650 /* SharePresentationHostedTests.swift */; };
@@ -74,11 +79,14 @@
 		3E11C991DA0199609034A345 /* UPicUI in Frameworks */ = {isa = PBXBuildFile; productRef = BA99B550D58FF241C4653F17 /* UPicUI */; };
 		3E5595EB045AAAAC941C4B32 /* UPicDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 03138C3D20B174C33E0F0603 /* UPicDomain */; };
 		40C13A9FFBA6846CEE665302 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 42C17F4B1296F4C470DFBA29 /* locales */; };
+		41813AA3680C69F4F6307DDD /* UPicWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9F85481E83E8BF5653A42F /* UPicWidgetSnapshot.swift */; };
 		424B28290321C5160ED3A164 /* UPicLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = 63D8A9B9B39E688D74430475 /* UPicLocalization */; };
+		430CD3AF02EA07AC014374D0 /* UPicUploadActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D354ACCD279582DD44D6C914 /* UPicUploadActivityAttributes.swift */; };
 		433BC4C3206B6A98D9F30A21 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4849D6AB41F44B42D4F7481B /* Network.framework */; };
 		43898D67EB3B290F06B10D7D /* FinderUploadInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 500FA2099AEAD6EB3BE90B85 /* FinderUploadInbox.swift */; };
 		43A6875733BF08E2D70CF336 /* MacHistoryPreviewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53457B815B5AA744FEFA3623 /* MacHistoryPreviewUITests.swift */; };
 		4432887E4DF3E6BA3AABE511 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = DD97C5F4BB2E8000B28939D2 /* locales */; };
+		45124E7D85FF9C2BF739035D /* UPicWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9F85481E83E8BF5653A42F /* UPicWidgetSnapshot.swift */; };
 		4563C0543BE4F91EC77BA9D1 /* FinderAuthorizationPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F16E2FE1CB4EF31F6467EE2A /* FinderAuthorizationPresenter.swift */; };
 		45F896E5575B42647FADC5DC /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = 1BF1385D649C05BB69603AF8 /* plugin.js */; };
 		4646BADEB433429D7FDC5407 /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = A23508CCCE515C8C043D9E9A /* manifest.json */; };
@@ -89,8 +97,10 @@
 		493992EE8D35A9CF49628CE7 /* UPicEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 286ECF79E828D5F93CC916A3 /* UPicEngine */; };
 		49DF8834BF6AF5BBF1D39290 /* ConfigurationKeyboardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98CDBE51CBFC374D7A89AE0 /* ConfigurationKeyboardUITests.swift */; };
 		4B1E8FB753CDC5B7A565F7B2 /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = 022D20C170EBB4F272C22F0D /* manifest.json */; };
+		4D887C10E71316B5D1DD0800 /* UPicWidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04E5D9FF3B30172632EC7F5 /* UPicWidgetIntents.swift */; };
 		4E961266E1488D39EF4C85DB /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = 022D20C170EBB4F272C22F0D /* manifest.json */; };
 		509EBEFAC4B3061CAEF5D72C /* ComponentReviewApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0C7E7D6C4094532CC12606 /* ComponentReviewApp.swift */; };
+		50C3236F029E5AD0CD960F46 /* UPicWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81788E36292A6BE5064442C0 /* UPicWidgetBundle.swift */; };
 		5125F3AABA3795D7C83EE7BD /* FinderAuthorizationPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F16E2FE1CB4EF31F6467EE2A /* FinderAuthorizationPresenter.swift */; };
 		52505F43FCA3F6DCB1BBF277 /* UploadAccessibilityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5DDE9FA4544D217195948C /* UploadAccessibilityUITests.swift */; };
 		53FAC3FB29FC55AD76F515F9 /* ShareSessionHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F40CD89C49603DAC0CDE6D2 /* ShareSessionHostedTests.swift */; };
@@ -109,6 +119,7 @@
 		632EEEDC4D574CF2C1E6624A /* StoreKitFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02CFE87AA6B9DA8CE2CAEC8 /* StoreKitFixture.swift */; };
 		6426D2A00EB1A54E40B29C1C /* FinderUploadInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3709366F97610DDA6DB3C8BA /* FinderUploadInboxTests.swift */; };
 		644E030E8A060FD4E5FAEF64 /* UPicLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = D9C2943ED84D74A1A5CE3449 /* UPicLocalization */; };
+		6489CA9D1FE714856C0855F6 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = ECC28D9E310DDD54D07E6995 /* InfoPlist.strings */; };
 		64C27DC2257F0586BB2481F9 /* StoreKitTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */; };
 		65450942855435896F472215 /* MacEditingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01E27688B303407178446C0B /* MacEditingUITests.swift */; };
 		671C8F202C2B9F23DA4AC97D /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = 0C633A1E4DD4B23352EA84FE /* manifest.json */; };
@@ -127,6 +138,7 @@
 		7338CBC8676B9F60DC655518 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD6FB50A5787D142D881985B /* PrivacyInfo.xcprivacy */; };
 		73E461A6EF5A03AD104219A7 /* StoreKitTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */; };
 		75B37DA256EAB4361CD46077 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9BB87EF549B015655F36DD /* ShareViewController.swift */; };
+		767D0E8B86C4E911E86FCA2B /* UPicUploadActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D354ACCD279582DD44D6C914 /* UPicUploadActivityAttributes.swift */; };
 		76E76EE0F4B82924AD9DB0C5 /* UPicMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A568DC4DBC2CBB39123BD8 /* UPicMacApp.swift */; };
 		7C380F6D78EAD83DAC440310 /* uPic-macOS-Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7C8B9BDBCBF0815447B25899 /* uPic-macOS-Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7CC10153A5F43CCAB3435D78 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 42C17F4B1296F4C470DFBA29 /* locales */; };
@@ -167,7 +179,10 @@
 		8D9B816843F996158BAC2AA9 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 973ECC2F99115673E95A1F09 /* locales */; };
 		8DE4C1DD26754A566F1D87A1 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = FB33735B6B35B5A9E35C9B82 /* InfoPlist.strings */; };
 		906956FF6CB01F7332129A71 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = B3E08475BA126FE991A24339 /* plugin.js */; };
+		90A0BC9B15E615D831B16D32 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5A5D8768FF9AC3C1C129B0F2 /* Localizable.strings */; };
 		911D41543A636E46919E1475 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = 1BF1385D649C05BB69603AF8 /* plugin.js */; };
+		91479B3668F51C0ABF2FF5C9 /* UPicControlWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2ED59EE8E61A656CDD34058 /* UPicControlWidgets.swift */; };
+		914CA4E6C5B31022D6CBAF9C /* UPicUploadActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B0C626524E6C74746D780BD /* UPicUploadActivityManager.swift */; };
 		91501F5EC8225DD12CE8E0B6 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 056CD927F32096D9F05DFCE4 /* locales */; };
 		915B49326565328CB1402C2C /* ConfigurationKeyboardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98CDBE51CBFC374D7A89AE0 /* ConfigurationKeyboardUITests.swift */; };
 		93BBC0F4F700690429F28410 /* SharePresentationHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714A41F6263633686B275650 /* SharePresentationHostedTests.swift */; };
@@ -186,6 +201,7 @@
 		A1A126C4284403AEA106A49A /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = A11F52169BFF7B7A50E52708 /* locales */; };
 		A273CBA90F92AD380EEB1EBF /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = 059996975661A478751A870B /* plugin.js */; };
 		A27BD061895F8DB52E398C3A /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = FD536557531F2494D0628D2D /* ThirdPartyNotices.txt */; };
+		A2970356B27221DD2BCF44C0 /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D8E0533A0A02536A52823D71 /* AppIntents.framework */; };
 		A2DDA33B2B426AF658D751C6 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = 059996975661A478751A870B /* plugin.js */; };
 		A323F70363FFDE3F9702757E /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = ADC470814CDC20ADA2029203 /* manifest.json */; };
 		A41FCFA309FFE67B4E7D7E50 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD6FB50A5787D142D881985B /* PrivacyInfo.xcprivacy */; };
@@ -204,6 +220,7 @@
 		B10FCB1D61D8FE71D83D8993 /* PhotosPickerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56A204B6422CE19650CF1A74 /* PhotosPickerUITests.swift */; };
 		B25E15C75EC990A5AA88E2DA /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 92BD164A9610C9A28426F1D1 /* InfoPlist.strings */; };
 		B2D50464A7366E761A417183 /* MacServicesHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B2D94B454E02A0F49419FF /* MacServicesHostedTests.swift */; };
+		B3C240F5E6BA2C5581E2B3DF /* UPicIOSQuickActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3DF4E325E91B8AD3EFEDC52 /* UPicIOSQuickActions.swift */; };
 		B47E652FA06C95AD5120A932 /* UPicLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = 9431E0F40916B82497B5A1A7 /* UPicLocalization */; };
 		B490F958AF98B252480A0564 /* commerce-ios.storekit in Resources */ = {isa = PBXBuildFile; fileRef = A8D3A71727F1DEA54D7B702B /* commerce-ios.storekit */; };
 		B4CA52647D6E917561A8A4CF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD6FB50A5787D142D881985B /* PrivacyInfo.xcprivacy */; };
@@ -215,6 +232,7 @@
 		BB6BF16901D496BAF2805232 /* FinderUploadRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7F196759F2952C0B53A4D03 /* FinderUploadRequestTests.swift */; };
 		BC33A7E870A907FC56DFAF32 /* PhotosPickerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56A204B6422CE19650CF1A74 /* PhotosPickerUITests.swift */; };
 		BCB17776356681F29EDDECCA /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 15E936BB5C71785FCA2C889C /* InfoPlist.strings */; };
+		BD48D98E2172D9F1BA484124 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD6FB50A5787D142D881985B /* PrivacyInfo.xcprivacy */; };
 		BF3432AC1D439DE1A7588733 /* MacGlobalShortcutHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2822C0D808D6F7098C63E9F /* MacGlobalShortcutHostedTests.swift */; };
 		BF55E34DAE49909B264136F1 /* MacDestinationEditingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FD63D8A0071F0C117C869A5 /* MacDestinationEditingUITests.swift */; };
 		C0F12312C6F00FDE3826CA7C /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = CC6BACC11FEF726F10458070 /* plugin.js */; };
@@ -230,6 +248,7 @@
 		C8454D62182FA1746F208A16 /* MacHistoryPreviewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53457B815B5AA744FEFA3623 /* MacHistoryPreviewUITests.swift */; };
 		CB65873BD713003545401AB8 /* UPicUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A7AB0ECB4B31217F40763F /* UPicUITests.swift */; };
 		CC48102CF53C95F13F237528 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = 1BF1385D649C05BB69603AF8 /* plugin.js */; };
+		CEFF1DE0D8465CBC0E693F24 /* UPicRecentUploadsWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30C04FCE337417CB4D59FD9 /* UPicRecentUploadsWidget.swift */; };
 		CF412A01235C248F67875DD5 /* OutputTemplateUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6FF51794397C8218C66B01 /* OutputTemplateUITests.swift */; };
 		CF8D79A21B2578F73E4EE814 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = 407E0B09D1B3FA394678209E /* plugin.js */; };
 		D03562CF342696E4ADEF8020 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = ACA700D205AA71E28EF90E96 /* locales */; };
@@ -239,9 +258,11 @@
 		D40B706BF9546F2A52698815 /* FileRuntimeActivityHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4934E3C47831127DEA4E85C4 /* FileRuntimeActivityHostedTests.swift */; };
 		D45EDBB53282B0A0DED816D1 /* UPicLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = C36276CD50C2FA66CDF04263 /* UPicLocalization */; };
 		D4E9AEADEAC7FD8FDFFBDFA3 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = DD97C5F4BB2E8000B28939D2 /* locales */; };
+		D6526E00FDD520C42EF25353 /* UPicWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9F85481E83E8BF5653A42F /* UPicWidgetSnapshot.swift */; };
 		D6B041F9D943DB3F9E8464C7 /* plugin.js in CopyFiles */ = {isa = PBXBuildFile; fileRef = CC6BACC11FEF726F10458070 /* plugin.js */; };
 		D7138E60AF0243E3F322B342 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 973ECC2F99115673E95A1F09 /* locales */; };
 		D7AC0FEEF9B20A4E583052F5 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = E531E874CF5521DB2A1A18FB /* InfoPlist.strings */; };
+		D918559423EB1C0064148683 /* UPicWidgetSnapshotPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3ACD88988125F4363BBC74B /* UPicWidgetSnapshotPublisher.swift */; };
 		DAAF74A404DA256B2398EB93 /* FinderFolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19C63CAE2853000F6B72D3F5 /* FinderFolderAccess.swift */; };
 		DB62C7E0E4EAFBC688EDD104 /* HistoryAccessibilityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F80272137D538BAD999F45 /* HistoryAccessibilityUITests.swift */; };
 		DB9755E40E5BE7E3789DA053 /* CredentialInputSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BB5CA4010C5FE3F9D27980F /* CredentialInputSessionTests.swift */; };
@@ -264,6 +285,7 @@
 		F2389172346815D548C81B99 /* StoreKitTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */; };
 		F2644F50DAB131F697F690C0 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = DD97C5F4BB2E8000B28939D2 /* locales */; };
 		F26812CE0DCB0DED871907DA /* uPic-iOS-Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A9E4A865342288A6222B6A1E /* uPic-iOS-Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F4455E70C0799AE7A52AC43E /* UPicUploadLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C6068D7A3E4648FC6B6A0A4 /* UPicUploadLiveActivity.swift */; };
 		F50F34BDA674EB6CFB0E0F5A /* manifest.json in CopyFiles */ = {isa = PBXBuildFile; fileRef = A23508CCCE515C8C043D9E9A /* manifest.json */; };
 		F6348CA567F288AB4CD0D150 /* UPicDomain in Frameworks */ = {isa = PBXBuildFile; productRef = EE312EDB37657AF0CFADD80B /* UPicDomain */; };
 		F696E364FCBE990DF6000CB4 /* locales in CopyFiles */ = {isa = PBXBuildFile; fileRef = 42C17F4B1296F4C470DFBA29 /* locales */; };
@@ -305,6 +327,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = D944850C007C627CE473EC17;
 			remoteInfo = "uPic-macOS";
+		};
+		5E610614DA9F5DB1425222DB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 69FDCBFE8F39C4B87BDC7B25 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9E3C2851073D015358193BAD;
+			remoteInfo = "uPic-iOS-Widgets";
 		};
 		74300A6DDD34B2D67D74A576 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -389,28 +418,16 @@
 		06657F67CB113AA846D1A098 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/see;
+			dstPath = OfficialPlugins/cos;
 			dstSubfolderSpec = 7;
 			files = (
-				62349FA275FDD3263768A27C /* locales in CopyFiles */,
-				2329CE934D0DA14EB8CC20D2 /* manifest.json in CopyFiles */,
-				911D41543A636E46919E1475 /* plugin.js in CopyFiles */,
+				8C13A8EDAA9A11F712AF604E /* locales in CopyFiles */,
+				32C859BB93FA2BF1CC6DDD87 /* manifest.json in CopyFiles */,
+				82FCD0092AEAF16459625586 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		1BAB611AF302145B31138C13 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/see;
-			dstSubfolderSpec = 7;
-			files = (
-				7CC10153A5F43CCAB3435D78 /* locales in CopyFiles */,
-				C4E127D28D39D514C2EA85B9 /* manifest.json in CopyFiles */,
-				45F896E5575B42647FADC5DC /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		2B60D2538496970FBA016A6A /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/cos;
@@ -422,39 +439,51 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2B60D2538496970FBA016A6A /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/s3;
+			dstSubfolderSpec = 7;
+			files = (
+				D7138E60AF0243E3F322B342 /* locales in CopyFiles */,
+				4646BADEB433429D7FDC5407 /* manifest.json in CopyFiles */,
+				CF8D79A21B2578F73E4EE814 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3C7ABFBDF603F0795A472C25 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
+			dstPath = OfficialPlugins/qiniu;
 			dstSubfolderSpec = 7;
 			files = (
-				22FFC0B22B96B0ECF362E707 /* locales in CopyFiles */,
-				572FBE9EEF6F0B977CCBB586 /* manifest.json in CopyFiles */,
-				906956FF6CB01F7332129A71 /* plugin.js in CopyFiles */,
+				A1A126C4284403AEA106A49A /* locales in CopyFiles */,
+				7160BD54534F7AFE6C80424B /* manifest.json in CopyFiles */,
+				D6B041F9D943DB3F9E8464C7 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		3E972627A7A5A1A85A9D76AC /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/cos;
+			dstPath = OfficialPlugins/s3;
 			dstSubfolderSpec = 7;
 			files = (
-				D03562CF342696E4ADEF8020 /* locales in CopyFiles */,
-				4B1E8FB753CDC5B7A565F7B2 /* manifest.json in CopyFiles */,
-				E0B6BD8D6B208D5268DB4542 /* plugin.js in CopyFiles */,
+				8D9B816843F996158BAC2AA9 /* locales in CopyFiles */,
+				8921D189E24C72816AD35A84 /* manifest.json in CopyFiles */,
+				154A1DEB9F9D1B0486377DFC /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		43597CBC7468E9615F25D7B9 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
+			dstPath = OfficialPlugins/qiniu;
 			dstSubfolderSpec = 7;
 			files = (
-				91501F5EC8225DD12CE8E0B6 /* locales in CopyFiles */,
-				E1FA9887A6C04359D030E0C5 /* manifest.json in CopyFiles */,
-				FD3BC89580C3A16AE06AEB89 /* plugin.js in CopyFiles */,
+				3C79C0201B4AD8DA294E99F1 /* locales in CopyFiles */,
+				592594A29F6ED2799EF028C5 /* manifest.json in CopyFiles */,
+				001C070A9057BD243B8BC6B2 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -473,78 +502,6 @@
 		47FD57DC5D9B9EF2ADE47B37 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/see;
-			dstSubfolderSpec = 7;
-			files = (
-				F696E364FCBE990DF6000CB4 /* locales in CopyFiles */,
-				240028468C1A3F1541354D6C /* manifest.json in CopyFiles */,
-				62C712A6DDE60FBBABF01EA6 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		4AF6224C3FFCA57E126DE76C /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/qiniu;
-			dstSubfolderSpec = 7;
-			files = (
-				A1A126C4284403AEA106A49A /* locales in CopyFiles */,
-				7160BD54534F7AFE6C80424B /* manifest.json in CopyFiles */,
-				D6B041F9D943DB3F9E8464C7 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		50F7C1ED0EB2053D3982B971 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/cos;
-			dstSubfolderSpec = 7;
-			files = (
-				8C13A8EDAA9A11F712AF604E /* locales in CopyFiles */,
-				32C859BB93FA2BF1CC6DDD87 /* manifest.json in CopyFiles */,
-				82FCD0092AEAF16459625586 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		61D3B15A7F8D620068607368 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/qiniu;
-			dstSubfolderSpec = 7;
-			files = (
-				32BF7132600C49B6D065F11F /* locales in CopyFiles */,
-				216E38D7A413911AE35283A1 /* manifest.json in CopyFiles */,
-				22F01A5156BAF72A6279F4BF /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		62DF2F624FF7A44EAC917ABC /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
-			dstSubfolderSpec = 7;
-			files = (
-				A4A3BB33A8438D6A4D80E2B7 /* locales in CopyFiles */,
-				0707152F7C4518086B23450F /* manifest.json in CopyFiles */,
-				95896D9250FF7481E2A37CD3 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		76D93FE163466DDBABDDB1C2 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/qiniu;
-			dstSubfolderSpec = 7;
-			files = (
-				B636BD59DA50EFB304E9B17F /* locales in CopyFiles */,
-				226834EA9796F96D94AE64B1 /* manifest.json in CopyFiles */,
-				C0F12312C6F00FDE3826CA7C /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		78024C4929C85C470164654C /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/oss;
 			dstSubfolderSpec = 7;
 			files = (
@@ -554,7 +511,19 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		79885BF72D8C0DB923B8182E /* CopyFiles */ = {
+		4AF6224C3FFCA57E126DE76C /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/imgur;
+			dstSubfolderSpec = 7;
+			files = (
+				22FFC0B22B96B0ECF362E707 /* locales in CopyFiles */,
+				572FBE9EEF6F0B977CCBB586 /* manifest.json in CopyFiles */,
+				906956FF6CB01F7332129A71 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50F7C1ED0EB2053D3982B971 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/s3;
@@ -566,6 +535,66 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		61D3B15A7F8D620068607368 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/imgur;
+			dstSubfolderSpec = 7;
+			files = (
+				A4A3BB33A8438D6A4D80E2B7 /* locales in CopyFiles */,
+				0707152F7C4518086B23450F /* manifest.json in CopyFiles */,
+				95896D9250FF7481E2A37CD3 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		62DF2F624FF7A44EAC917ABC /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/qiniu;
+			dstSubfolderSpec = 7;
+			files = (
+				32BF7132600C49B6D065F11F /* locales in CopyFiles */,
+				216E38D7A413911AE35283A1 /* manifest.json in CopyFiles */,
+				22F01A5156BAF72A6279F4BF /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		76D93FE163466DDBABDDB1C2 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/see;
+			dstSubfolderSpec = 7;
+			files = (
+				F696E364FCBE990DF6000CB4 /* locales in CopyFiles */,
+				240028468C1A3F1541354D6C /* manifest.json in CopyFiles */,
+				62C712A6DDE60FBBABF01EA6 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		78024C4929C85C470164654C /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/cos;
+			dstSubfolderSpec = 7;
+			files = (
+				67E0216BAC523380768E5E88 /* locales in CopyFiles */,
+				4E961266E1488D39EF4C85DB /* manifest.json in CopyFiles */,
+				8A9BA538763E79FD0B69F132 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		79885BF72D8C0DB923B8182E /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/oss;
+			dstSubfolderSpec = 7;
+			files = (
+				4432887E4DF3E6BA3AABE511 /* locales in CopyFiles */,
+				671C8F202C2B9F23DA4AC97D /* manifest.json in CopyFiles */,
+				A273CBA90F92AD380EEB1EBF /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		7C8C26596C53E35B210C2C9E /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -573,6 +602,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				F26812CE0DCB0DED871907DA /* uPic-iOS-Share.appex in Embed Foundation Extensions */,
+				0205FA7A5C6EF642C60DCFB4 /* uPic-iOS-Widgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -580,24 +610,24 @@
 		7E99A880D6A7BD3AB5B718CD /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/qiniu;
+			dstPath = OfficialPlugins/imgur;
 			dstSubfolderSpec = 7;
 			files = (
-				3C79C0201B4AD8DA294E99F1 /* locales in CopyFiles */,
-				592594A29F6ED2799EF028C5 /* manifest.json in CopyFiles */,
-				001C070A9057BD243B8BC6B2 /* plugin.js in CopyFiles */,
+				91501F5EC8225DD12CE8E0B6 /* locales in CopyFiles */,
+				E1FA9887A6C04359D030E0C5 /* manifest.json in CopyFiles */,
+				FD3BC89580C3A16AE06AEB89 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7EBA53DF1E685C11E1F0C329 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/see;
+			dstPath = OfficialPlugins/cos;
 			dstSubfolderSpec = 7;
 			files = (
-				40C13A9FFBA6846CEE665302 /* locales in CopyFiles */,
-				A323F70363FFDE3F9702757E /* manifest.json in CopyFiles */,
-				CC48102CF53C95F13F237528 /* plugin.js in CopyFiles */,
+				D03562CF342696E4ADEF8020 /* locales in CopyFiles */,
+				4B1E8FB753CDC5B7A565F7B2 /* manifest.json in CopyFiles */,
+				E0B6BD8D6B208D5268DB4542 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -616,40 +646,16 @@
 		8B72CC231D2DB16C226F4F16 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/s3;
+			dstPath = OfficialPlugins/oss;
 			dstSubfolderSpec = 7;
 			files = (
-				D7138E60AF0243E3F322B342 /* locales in CopyFiles */,
-				4646BADEB433429D7FDC5407 /* manifest.json in CopyFiles */,
-				CF8D79A21B2578F73E4EE814 /* plugin.js in CopyFiles */,
+				D4E9AEADEAC7FD8FDFFBDFA3 /* locales in CopyFiles */,
+				B8D4EEC8CB5258C0C6E70C6B /* manifest.json in CopyFiles */,
+				98FEC1A8FCFF91A8253921E9 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BAD9343349545A23B592114D /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/s3;
-			dstSubfolderSpec = 7;
-			files = (
-				8D9B816843F996158BAC2AA9 /* locales in CopyFiles */,
-				8921D189E24C72816AD35A84 /* manifest.json in CopyFiles */,
-				154A1DEB9F9D1B0486377DFC /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		BE6E7DA2BC51454D92FF59C5 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
-			dstSubfolderSpec = 7;
-			files = (
-				C1C0C85EC784890AE2FE6F3E /* locales in CopyFiles */,
-				2944ABE068C17EAF7C3FCD62 /* manifest.json in CopyFiles */,
-				D144EC1F0FBA51D9AC99BD0C /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		C08A23E0EF5472967AE8EAC0 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/oss;
@@ -661,39 +667,63 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BE6E7DA2BC51454D92FF59C5 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/qiniu;
+			dstSubfolderSpec = 7;
+			files = (
+				B636BD59DA50EFB304E9B17F /* locales in CopyFiles */,
+				226834EA9796F96D94AE64B1 /* manifest.json in CopyFiles */,
+				C0F12312C6F00FDE3826CA7C /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C08A23E0EF5472967AE8EAC0 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/see;
+			dstSubfolderSpec = 7;
+			files = (
+				40C13A9FFBA6846CEE665302 /* locales in CopyFiles */,
+				A323F70363FFDE3F9702757E /* manifest.json in CopyFiles */,
+				CC48102CF53C95F13F237528 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		D288956A121F3947E62CD3AD /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/oss;
+			dstPath = OfficialPlugins/see;
 			dstSubfolderSpec = 7;
 			files = (
-				D4E9AEADEAC7FD8FDFFBDFA3 /* locales in CopyFiles */,
-				B8D4EEC8CB5258C0C6E70C6B /* manifest.json in CopyFiles */,
-				98FEC1A8FCFF91A8253921E9 /* plugin.js in CopyFiles */,
+				7CC10153A5F43CCAB3435D78 /* locales in CopyFiles */,
+				C4E127D28D39D514C2EA85B9 /* manifest.json in CopyFiles */,
+				45F896E5575B42647FADC5DC /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DA8A0AB6F28A69AD2A39A903 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/cos;
+			dstPath = OfficialPlugins/imgur;
 			dstSubfolderSpec = 7;
 			files = (
-				67E0216BAC523380768E5E88 /* locales in CopyFiles */,
-				4E961266E1488D39EF4C85DB /* manifest.json in CopyFiles */,
-				8A9BA538763E79FD0B69F132 /* plugin.js in CopyFiles */,
+				C1C0C85EC784890AE2FE6F3E /* locales in CopyFiles */,
+				2944ABE068C17EAF7C3FCD62 /* manifest.json in CopyFiles */,
+				D144EC1F0FBA51D9AC99BD0C /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E07A500FFD445349DDA64A31 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/oss;
+			dstPath = OfficialPlugins/see;
 			dstSubfolderSpec = 7;
 			files = (
-				4432887E4DF3E6BA3AABE511 /* locales in CopyFiles */,
-				671C8F202C2B9F23DA4AC97D /* manifest.json in CopyFiles */,
-				A273CBA90F92AD380EEB1EBF /* plugin.js in CopyFiles */,
+				62349FA275FDD3263768A27C /* locales in CopyFiles */,
+				2329CE934D0DA14EB8CC20D2 /* manifest.json in CopyFiles */,
+				911D41543A636E46919E1475 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -719,14 +749,17 @@
 		19C63CAE2853000F6B72D3F5 /* FinderFolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderFolderAccess.swift; sourceTree = "<group>"; };
 		1A3B77B87902A082911316D2 /* MultilineConfigurationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultilineConfigurationUITests.swift; sourceTree = "<group>"; };
 		1B01AD27C436B8663D028692 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		1B0C626524E6C74746D780BD /* UPicUploadActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicUploadActivityManager.swift; sourceTree = "<group>"; };
 		1BB5CA4010C5FE3F9D27980F /* CredentialInputSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialInputSessionTests.swift; sourceTree = "<group>"; };
 		1BF1385D649C05BB69603AF8 /* plugin.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = plugin.js; sourceTree = "<group>"; };
 		1FB837473A108F87DA933F11 /* MultilineConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultilineConfigurationTests.swift; sourceTree = "<group>"; };
 		2122DC931EF4380D9E6BC9A9 /* uPic-macOS-Finder.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "uPic-macOS-Finder.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		2423BEE2A795B5251FB2A859 /* FileSaveRulesUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSaveRulesUITests.swift; sourceTree = "<group>"; };
+		24AB4BDB6E6641C2E040A349 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		25EEC57434A57A44441DB2C1 /* SharePresentationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePresentationUITests.swift; sourceTree = "<group>"; };
 		26821FC345B9ECA4C50150F6 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		27931B4716B37E641B77F373 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		2C6068D7A3E4648FC6B6A0A4 /* UPicUploadLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicUploadLiveActivity.swift; sourceTree = "<group>"; };
 		2D24A168DCC6875BEC80CE34 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		2F40CD89C49603DAC0CDE6D2 /* ShareSessionHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSessionHostedTests.swift; sourceTree = "<group>"; };
 		34C0276BE142066E8F7B3D57 /* MacShortcutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacShortcutUITests.swift; sourceTree = "<group>"; };
@@ -741,6 +774,7 @@
 		4849D6AB41F44B42D4F7481B /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		4934E3C47831127DEA4E85C4 /* FileRuntimeActivityHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileRuntimeActivityHostedTests.swift; sourceTree = "<group>"; };
 		49845DC461FD1F2057EDB23E /* MacUploadGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUploadGlyph.swift; sourceTree = "<group>"; };
+		500B3B2D182EA6ECD93C481C /* ActivityKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ActivityKit.framework; path = System/Library/Frameworks/ActivityKit.framework; sourceTree = SDKROOT; };
 		500FA2099AEAD6EB3BE90B85 /* FinderUploadInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderUploadInbox.swift; sourceTree = "<group>"; };
 		51A7AB0ECB4B31217F40763F /* UPicUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicUITests.swift; sourceTree = "<group>"; };
 		52EFABD25563E908C70B138A /* NativePlainTextEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePlainTextEditorTests.swift; sourceTree = "<group>"; };
@@ -752,6 +786,7 @@
 		56A204B6422CE19650CF1A74 /* PhotosPickerUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosPickerUITests.swift; sourceTree = "<group>"; };
 		59D3BDB52B3153756B00F7AE /* ConfigurationValidationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationValidationUITests.swift; sourceTree = "<group>"; };
 		5C10BBA51AB6C8D7392855D0 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		5CDBF312AD1C66D5DEEE86FB /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		5D3E4D6B3A49189A47859177 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/AppShortcuts.strings"; sourceTree = "<group>"; };
 		5D5DA1455E774C43E028E639 /* MacAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppDelegate.swift; sourceTree = "<group>"; };
 		5F47824D8E39407BF1E9BD65 /* ProFixture.storekit */ = {isa = PBXFileReference; path = ProFixture.storekit; sourceTree = "<group>"; };
@@ -771,11 +806,13 @@
 		7C8B9BDBCBF0815447B25899 /* uPic-macOS-Share.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "uPic-macOS-Share.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E6C33DFB2833FC3FA6F2525 /* LocalizationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationUITests.swift; sourceTree = "<group>"; };
 		8035E685219EFD84378E00E2 /* FinderFolderAccessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderFolderAccessTests.swift; sourceTree = "<group>"; };
+		81788E36292A6BE5064442C0 /* UPicWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicWidgetBundle.swift; sourceTree = "<group>"; };
 		82C0C88EE7227071EF652642 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		841735A52B1A4E8E8E47059D /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		86D76D22453DB0049E559711 /* uPic-iOS-UITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "uPic-iOS-UITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		89E97F96B13C4A55596EBB76 /* StatusManualFixtureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusManualFixtureTests.swift; sourceTree = "<group>"; };
 		8D9BB87EF549B015655F36DD /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		8E9F85481E83E8BF5653A42F /* UPicWidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicWidgetSnapshot.swift; sourceTree = "<group>"; };
 		90914F67B8A9EA4DD3F98027 /* LiveCloudSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCloudSyncTests.swift; sourceTree = "<group>"; };
 		91B2D94B454E02A0F49419FF /* MacServicesHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacServicesHostedTests.swift; sourceTree = "<group>"; };
 		973ECC2F99115673E95A1F09 /* locales */ = {isa = PBXFileReference; lastKnownFileType = folder; name = locales; path = OfficialPlugins/s3/locales; sourceTree = SOURCE_ROOT; };
@@ -792,6 +829,7 @@
 		ACA700D205AA71E28EF90E96 /* locales */ = {isa = PBXFileReference; lastKnownFileType = folder; name = locales; path = OfficialPlugins/cos/locales; sourceTree = SOURCE_ROOT; };
 		ADC470814CDC20ADA2029203 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		AFA458339374F188D8A8418E /* SharePresentationFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePresentationFixtures.swift; sourceTree = "<group>"; };
+		B19649A408FE2CC304ECC7E0 /* uPic-iOS-Widgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "uPic-iOS-Widgets.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1D308C7A2A65522B3A63FDB /* UPicIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicIOSApp.swift; sourceTree = "<group>"; };
 		B3DC8F3268C9E0145C62A153 /* uPic-macOS-StoreCaptureTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "uPic-macOS-StoreCaptureTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B3E08475BA126FE991A24339 /* plugin.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = plugin.js; sourceTree = "<group>"; };
@@ -799,6 +837,7 @@
 		B78B43E2915DD909CE5E7248 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		BA84CDC5F2F41A83436CCE45 /* uPic-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "uPic-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB1EF97A76DAE805F5FB83C2 /* uPic-iOS-UtilityTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "uPic-iOS-UtilityTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		BBB7E190933B40CBCFA5B39D /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		BD9F33C04058A1FA05853942 /* uPic-iOS-StoreKitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "uPic-iOS-StoreKitTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF5DDE9FA4544D217195948C /* UploadAccessibilityUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadAccessibilityUITests.swift; sourceTree = "<group>"; };
 		C02CFE87AA6B9DA8CE2CAEC8 /* StoreKitFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitFixture.swift; sourceTree = "<group>"; };
@@ -807,22 +846,32 @@
 		CC6BACC11FEF726F10458070 /* plugin.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = plugin.js; sourceTree = "<group>"; };
 		CD6BABF9DA70ADB8BE8D93BD /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		CD6FB50A5787D142D881985B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		CE5330FED141F0C1045FD24D /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		CF419FD5F3137C0B07AEE32F /* FinderUploadSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderUploadSelection.swift; sourceTree = "<group>"; };
+		D30C04FCE337417CB4D59FD9 /* UPicRecentUploadsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicRecentUploadsWidget.swift; sourceTree = "<group>"; };
+		D354ACCD279582DD44D6C914 /* UPicUploadActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicUploadActivityAttributes.swift; sourceTree = "<group>"; };
 		D5317F656CA708AA6FC76B1E /* ConfigurationDraftUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationDraftUITests.swift; sourceTree = "<group>"; };
 		D5DCE69565B104F04F8576EC /* uPic-iOS-ComponentReview.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "uPic-iOS-ComponentReview.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		D60049AB4B0AC785773307FC /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
 		D6A8EDADCB8EEC71D30FAA71 /* MacWindowLifecycleHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWindowLifecycleHostedTests.swift; sourceTree = "<group>"; };
 		D8ADC431BB415DF35101443A /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		D8BD359EB8ED8A4247B68B45 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		D8E0533A0A02536A52823D71 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		DD97C5F4BB2E8000B28939D2 /* locales */ = {isa = PBXFileReference; lastKnownFileType = folder; name = locales; path = OfficialPlugins/oss/locales; sourceTree = SOURCE_ROOT; };
 		E313DC7C1E6FC2121DCEABF3 /* EntitlementsStoreKitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntitlementsStoreKitTests.swift; sourceTree = "<group>"; };
+		E6C81005835828157138C539 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		E99436DBAAB7D1B7938ABFF5 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKitTest.framework; path = System/Library/Frameworks/StoreKitTest.framework; sourceTree = SDKROOT; };
 		EE0C7E7D6C4094532CC12606 /* ComponentReviewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentReviewApp.swift; sourceTree = "<group>"; };
 		EE82FC0819A963D7CA9FFEA6 /* uPic-macOS-ShareTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "uPic-macOS-ShareTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		EF3F1D3E407AB66820FA265D /* ClipboardImagePayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardImagePayloadTests.swift; sourceTree = "<group>"; };
+		F04E5D9FF3B30172632EC7F5 /* UPicWidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicWidgetIntents.swift; sourceTree = "<group>"; };
 		F16E2FE1CB4EF31F6467EE2A /* FinderAuthorizationPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderAuthorizationPresenter.swift; sourceTree = "<group>"; };
 		F1A5B91F1B4DDDA939F4F138 /* uPic-macOS-ComponentReview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "uPic-macOS-ComponentReview.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2822C0D808D6F7098C63E9F /* MacGlobalShortcutHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacGlobalShortcutHostedTests.swift; sourceTree = "<group>"; };
+		F2ED59EE8E61A656CDD34058 /* UPicControlWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicControlWidgets.swift; sourceTree = "<group>"; };
+		F3ACD88988125F4363BBC74B /* UPicWidgetSnapshotPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicWidgetSnapshotPublisher.swift; sourceTree = "<group>"; };
+		F3DF4E325E91B8AD3EFEDC52 /* UPicIOSQuickActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPicIOSQuickActions.swift; sourceTree = "<group>"; };
 		F4A6BF2842C9B54F476AF736 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		F6E4B827A9AE6404319F1BED /* uPic-iOS-PresentationUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "uPic-iOS-PresentationUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F7F196759F2952C0B53A4D03 /* FinderUploadRequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderUploadRequestTests.swift; sourceTree = "<group>"; };
@@ -993,6 +1042,17 @@
 			files = (
 				967E61211D8A9E25C2F9BDDC /* UPicUI in Frameworks */,
 				837F0BEFFC4C9C5C804D693F /* UPicLocalization in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C7212C1EA3FE300A382060FF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0E3350540705158EBF09F080 /* WidgetKit.framework in Frameworks */,
+				26E82D519BB356A02B3FA0F6 /* SwiftUI.framework in Frameworks */,
+				299EF0881AFB56906F9A13B5 /* ActivityKit.framework in Frameworks */,
+				A2970356B27221DD2BCF44C0 /* AppIntents.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1171,6 +1231,15 @@
 			path = s3;
 			sourceTree = "<group>";
 		};
+		36D9A7C43957AAC1C8EC6761 /* uPic-iOS-Widgets */ = {
+			isa = PBXGroup;
+			children = (
+				ECC28D9E310DDD54D07E6995 /* InfoPlist.strings */,
+				5A5D8768FF9AC3C1C129B0F2 /* Localizable.strings */,
+			);
+			path = "uPic-iOS-Widgets";
+			sourceTree = "<group>";
+		};
 		39F2E9F932FB559A6B7F3FEB /* macOS */ = {
 			isa = PBXGroup;
 			children = (
@@ -1215,6 +1284,7 @@
 			isa = PBXGroup;
 			children = (
 				124EB6251CFF6A2422E52D78 /* iOSShare */,
+				55AD114A9F880EFC9D53B38A /* iOSWidgets */,
 				59E238ACF434BED6A0B1C851 /* macOSFinder */,
 				2BCEC21B2A87887FA9F1EBF8 /* macOSShare */,
 				8E251187E87F928CD05B865C /* Shared */,
@@ -1240,6 +1310,18 @@
 				6D6F0A03173EA73CBFC90364 /* UploadIntent.swift */,
 			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		55AD114A9F880EFC9D53B38A /* iOSWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				F2ED59EE8E61A656CDD34058 /* UPicControlWidgets.swift */,
+				D30C04FCE337417CB4D59FD9 /* UPicRecentUploadsWidget.swift */,
+				2C6068D7A3E4648FC6B6A0A4 /* UPicUploadLiveActivity.swift */,
+				81788E36292A6BE5064442C0 /* UPicWidgetBundle.swift */,
+				F04E5D9FF3B30172632EC7F5 /* UPicWidgetIntents.swift */,
+			);
+			path = iOSWidgets;
 			sourceTree = "<group>";
 		};
 		589AAD753467406707A6328C /* Support */ = {
@@ -1278,10 +1360,14 @@
 		6EE672651FD5950E76B56EA5 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				500B3B2D182EA6ECD93C481C /* ActivityKit.framework */,
+				D8E0533A0A02536A52823D71 /* AppIntents.framework */,
 				D60049AB4B0AC785773307FC /* AppKit.framework */,
 				01616663165C44FF9761B3CC /* FinderSync.framework */,
 				4849D6AB41F44B42D4F7481B /* Network.framework */,
 				EA8EC48C107E429AD2BC978A /* StoreKitTest.framework */,
+				CE5330FED141F0C1045FD24D /* SwiftUI.framework */,
+				E6C81005835828157138C539 /* WidgetKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -1341,6 +1427,7 @@
 				BD9F33C04058A1FA05853942 /* uPic-iOS-StoreKitTests.xctest */,
 				86D76D22453DB0049E559711 /* uPic-iOS-UITests.xctest */,
 				BB1EF97A76DAE805F5FB83C2 /* uPic-iOS-UtilityTests.xctest */,
+				B19649A408FE2CC304ECC7E0 /* uPic-iOS-Widgets.appex */,
 				B664528B2A2FD53BC3699963 /* uPic-iOS.app */,
 				14A9B6F7FCC6A79D7C9C8989 /* uPic-macOS-CloudVerification.xctest */,
 				F1A5B91F1B4DDDA939F4F138 /* uPic-macOS-ComponentReview.app */,
@@ -1371,6 +1458,11 @@
 			isa = PBXGroup;
 			children = (
 				B1D308C7A2A65522B3A63FDB /* UPicIOSApp.swift */,
+				F3DF4E325E91B8AD3EFEDC52 /* UPicIOSQuickActions.swift */,
+				D354ACCD279582DD44D6C914 /* UPicUploadActivityAttributes.swift */,
+				1B0C626524E6C74746D780BD /* UPicUploadActivityManager.swift */,
+				8E9F85481E83E8BF5653A42F /* UPicWidgetSnapshot.swift */,
+				F3ACD88988125F4363BBC74B /* UPicWidgetSnapshotPublisher.swift */,
 			);
 			path = iOS;
 			sourceTree = "<group>";
@@ -1380,6 +1472,7 @@
 			children = (
 				29252C072F56114B72BBDE34 /* uPic-iOS */,
 				8338BA5860E724BF39670BA7 /* uPic-iOS-Share */,
+				36D9A7C43957AAC1C8EC6761 /* uPic-iOS-Widgets */,
 				032D5903334F20A814A57CDD /* uPic-macOS */,
 				52E0976DF257E56DB4F711EA /* uPic-macOS-Finder */,
 				14B78DFCB7AC9D111CEF9918 /* uPic-macOS-Share */,
@@ -1674,6 +1767,7 @@
 			);
 			dependencies = (
 				CAE4DA4D504DC8EB6017C3CE /* PBXTargetDependency */,
+				E9C0333F4B0F89C53A34963A /* PBXTargetDependency */,
 			);
 			name = "uPic-iOS";
 			packageProductDependencies = (
@@ -1745,6 +1839,25 @@
 			productName = "uPic-macOS-CloudVerification";
 			productReference = 14A9B6F7FCC6A79D7C9C8989 /* uPic-macOS-CloudVerification.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		9E3C2851073D015358193BAD /* uPic-iOS-Widgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 57CEE9BDDC8AD0897B8A404E /* Build configuration list for PBXNativeTarget "uPic-iOS-Widgets" */;
+			buildPhases = (
+				F25B405DFE65807DC1C91538 /* Sources */,
+				3B75FD51A28603CF80EC1C00 /* Resources */,
+				C7212C1EA3FE300A382060FF /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "uPic-iOS-Widgets";
+			packageProductDependencies = (
+			);
+			productName = "uPic-iOS-Widgets";
+			productReference = B19649A408FE2CC304ECC7E0 /* uPic-iOS-Widgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		9ECB87A9EF0AD0F239A45BEA /* uPic-macOS-ComponentReview */ = {
 			isa = PBXNativeTarget;
@@ -2010,6 +2123,10 @@
 						ProvisioningStyle = Automatic;
 						TestTargetID = D944850C007C627CE473EC17;
 					};
+					9E3C2851073D015358193BAD = {
+						DevelopmentTeam = W863J6W8DZ;
+						ProvisioningStyle = Automatic;
+					};
 					9ECB87A9EF0AD0F239A45BEA = {
 						DevelopmentTeam = W863J6W8DZ;
 						ProvisioningStyle = Automatic;
@@ -2091,6 +2208,7 @@
 				24BDF2BD716677714CA331B2 /* uPic-macOS-FinderTests */,
 				0C6C86F2B68BC60E1581B109 /* uPic-macOS-Share */,
 				ECEA2CD2AF73AB1123BEC4C8 /* uPic-iOS-Share */,
+				9E3C2851073D015358193BAD /* uPic-iOS-Widgets */,
 			);
 		};
 /* End PBXProject section */
@@ -2116,6 +2234,16 @@
 				B4CA52647D6E917561A8A4CF /* PrivacyInfo.xcprivacy in Resources */,
 				8D00755E0B71E2777784C999 /* ServicesMenu.strings in Resources */,
 				1DACADC51FCC4289C286F57B /* ThirdPartyNotices.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3B75FD51A28603CF80EC1C00 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6489CA9D1FE714856C0855F6 /* InfoPlist.strings in Resources */,
+				90A0BC9B15E615D831B16D32 /* Localizable.strings in Resources */,
+				BD48D98E2172D9F1BA484124 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2271,6 +2399,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				75B37DA256EAB4361CD46077 /* ShareViewController.swift in Sources */,
+				41813AA3680C69F4F6307DDD /* UPicWidgetSnapshot.swift in Sources */,
+				D918559423EB1C0064148683 /* UPicWidgetSnapshotPublisher.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2289,6 +2419,11 @@
 				A56518F286D1EE61BACF3F76 /* AppEnvironment.swift in Sources */,
 				DE40BE17DE1ADB5C283A4BFB /* DestinationEntity.swift in Sources */,
 				243D9A12101C95AD1130F362 /* UPicIOSApp.swift in Sources */,
+				B3C240F5E6BA2C5581E2B3DF /* UPicIOSQuickActions.swift in Sources */,
+				430CD3AF02EA07AC014374D0 /* UPicUploadActivityAttributes.swift in Sources */,
+				914CA4E6C5B31022D6CBAF9C /* UPicUploadActivityManager.swift in Sources */,
+				D6526E00FDD520C42EF25353 /* UPicWidgetSnapshot.swift in Sources */,
+				08A2D49EBD2086FD01A7597F /* UPicWidgetSnapshotPublisher.swift in Sources */,
 				81E93956E8344BCB9FB5BD41 /* UploadIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2475,6 +2610,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F25B405DFE65807DC1C91538 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				91479B3668F51C0ABF2FF5C9 /* UPicControlWidgets.swift in Sources */,
+				CEFF1DE0D8465CBC0E693F24 /* UPicRecentUploadsWidget.swift in Sources */,
+				767D0E8B86C4E911E86FCA2B /* UPicUploadActivityAttributes.swift in Sources */,
+				F4455E70C0799AE7A52AC43E /* UPicUploadLiveActivity.swift in Sources */,
+				50C3236F029E5AD0CD960F46 /* UPicWidgetBundle.swift in Sources */,
+				4D887C10E71316B5D1DD0800 /* UPicWidgetIntents.swift in Sources */,
+				45124E7D85FF9C2BF739035D /* UPicWidgetSnapshot.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		F3B6E7BE5941FE3559380B72 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -2556,6 +2705,11 @@
 			target = D944850C007C627CE473EC17 /* uPic-macOS */;
 			targetProxy = 523AC1D0C76B0389550242A5 /* PBXContainerItemProxy */;
 		};
+		E9C0333F4B0F89C53A34963A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9E3C2851073D015358193BAD /* uPic-iOS-Widgets */;
+			targetProxy = 5E610614DA9F5DB1425222DB /* PBXContainerItemProxy */;
+		};
 		EF39B4EDAC8D43A2782BDDED /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 79652B1256C17D8DA0D9CE3A /* uPic-iOS */;
@@ -2589,6 +2743,15 @@
 				5D3E4D6B3A49189A47859177 /* zh-Hans */,
 			);
 			name = AppShortcuts.strings;
+			sourceTree = "<group>";
+		};
+		5A5D8768FF9AC3C1C129B0F2 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				5CDBF312AD1C66D5DEEE86FB /* en */,
+				D8BD359EB8ED8A4247B68B45 /* zh-Hans */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 		7BB343F39D39491809E76D92 /* ServicesMenu.strings */ = {
@@ -2641,6 +2804,15 @@
 			children = (
 				FC7D9E0800E4439AFAFAE99F /* en */,
 				841735A52B1A4E8E8E47059D /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		ECC28D9E310DDD54D07E6995 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				24AB4BDB6E6641C2E040A349 /* en */,
+				BBB7E190933B40CBCFA5B39D /* zh-Hans */,
 			);
 			name = InfoPlist.strings;
 			sourceTree = "<group>";
@@ -3170,6 +3342,24 @@
 			};
 			name = "Debug-ShareTesting";
 		};
+		6868F25CCEDF5D9DDF94FAB8 /* Debug-UITesting */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/iOS-Widgets.entitlements";
+				INFOPLIST_FILE = "Config/iOS-Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.svend.uPic.ios.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-UITesting";
+		};
 		6BD6F68738E071BC340E7182 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -3465,6 +3655,24 @@
 				SKIP_INSTALL = YES;
 			};
 			name = "Debug-ShareTesting";
+		};
+		88D16FFC39C046F217DABF36 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/iOS-Widgets.entitlements";
+				INFOPLIST_FILE = "Config/iOS-Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.svend.uPic.ios.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
 		};
 		8B751332FBE55B1BED24F7FC /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -3935,6 +4143,24 @@
 			};
 			name = Debug;
 		};
+		CF5A7CB0DE53A34A3A24F371 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/iOS-Widgets.entitlements";
+				INFOPLIST_FILE = "Config/iOS-Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.svend.uPic.ios.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		CFF6BEF8D64F8B2A1E44B372 /* Debug-UITesting */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -3951,6 +4177,24 @@
 				TEST_TARGET_NAME = "uPic-iOS-ComponentReview";
 			};
 			name = "Debug-UITesting";
+		};
+		D0160DFA419455BDB3BBC6E0 /* Debug-ShareTesting */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/iOS-Widgets.entitlements";
+				INFOPLIST_FILE = "Config/iOS-Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.svend.uPic.ios.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-ShareTesting";
 		};
 		D0D72A5F2F66B94974FB9CB9 /* Debug-UITesting */ = {
 			isa = XCBuildConfiguration;
@@ -4486,6 +4730,17 @@
 				0635E063BAC97F4F9836B7EF /* Debug-ShareTesting */,
 				BD5C07EBEB7360314B4E47E6 /* Debug-UITesting */,
 				8B751332FBE55B1BED24F7FC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		57CEE9BDDC8AD0897B8A404E /* Build configuration list for PBXNativeTarget "uPic-iOS-Widgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CF5A7CB0DE53A34A3A24F371 /* Debug */,
+				D0160DFA419455BDB3BBC6E0 /* Debug-ShareTesting */,
+				6868F25CCEDF5D9DDF94FAB8 /* Debug-UITesting */,
+				88D16FFC39C046F217DABF36 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

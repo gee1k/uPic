@@ -1,8 +1,62 @@
 import UPicLocalization
 import AppIntents
 import Foundation
+import Photos
+import UniformTypeIdentifiers
 import UPicDomain
 import UPicEngine
+import UPicUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+enum UploadOutputFormatOption: String, AppEnum {
+    case appDefault
+    case url
+    case markdown
+    case html
+    case custom
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "输出格式"
+    static let caseDisplayRepresentations: [UploadOutputFormatOption: DisplayRepresentation] = [
+        .appDefault: "跟随应用设置",
+        .url: "URL",
+        .markdown: "Markdown",
+        .html: "HTML",
+        .custom: "自定义模板"
+    ]
+
+    func resolvedFormat(preferences: AppPreferences) -> OutputFormat {
+        switch self {
+        case .appDefault: preferences.outputFormat
+        case .url: .url
+        case .markdown: .markdown
+        case .html: .html
+        case .custom: .custom
+        }
+    }
+}
+
+enum UPicIntentLinkFormatter {
+    static func format(
+        url: String,
+        filename: String,
+        option: UploadOutputFormatOption?,
+        preferences: AppPreferences,
+        destination: Destination
+    ) -> String {
+        let resolved = (option ?? .appDefault).resolvedFormat(preferences: preferences)
+        return resolved.render(
+            url: url,
+            filename: filename,
+            template: preferences.outputTemplate,
+            encodeURLPath: preferences.encodeURLPath,
+            urlSuffix: destination.urlSuffix
+        )
+    }
+}
 
 struct UploadToUPic: AppIntent {
     // Static literals let AppIntents extract main-bundle resources at build time.
@@ -10,40 +64,36 @@ struct UploadToUPic: AppIntent {
     static let title: LocalizedStringResource = "通过 uPic 上传"
     static let description = IntentDescription("将文件上传到你的存储服务，按输入顺序返回成功链接。")
     static let openAppWhenRun = false
+
     @Parameter(title: "文件", supportedContentTypes: [.data]) var files: [IntentFile]
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
+    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+
     static var parameterSummary: some ParameterSummary {
         // AppIntents localizes parameter-token summaries from the main bundle.
         // Keep key-path tokens instead of converting this to a runtime String.
-        Summary("上传 \(\.$files) 到 \(\.$target)") { \.$destinationName }
+        Summary("上传 \(\.$files) 到 \(\.$target)") {
+            \.$destinationName
+            \.$outputFormat
+        }
     }
+
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<[String]> {
-        guard let model = AppEnvironment.model else { throw UPicError.message(L10n.tr("无法打开 uPic 资料库。")) }
-        await model.prepareAutomaticSync()
-        let destination = try DestinationSelection.resolve(targetID: target?.id, name: destinationName,
-            defaultID: model.snapshot.preferences.defaultDestinationID, destinations: model.destinations)
         guard !files.isEmpty else { throw UPicError.message(L10n.tr("请提供至少一个文件。")) }
-        guard let generation = model.snapshotGeneration else { throw UPicError.message(L10n.tr("资料库正在切换，请稍后重试。")) }
-        let configuration = model.configurationState(for: destination)
-        guard configuration == .ready else {
-            throw UPicError.message(configuration.uploadIssue)
-        }
-        await model.entitlements.refresh()
-        try Task.checkCancellation()
-        guard try await model.store.accountGeneration() == generation else {
-            throw UPicError.message(L10n.tr("资料库正在切换，请稍后重试。"))
-        }
-        guard model.entitlements.canUpload else { throw UPicError.message(L10n.tr("请在 uPic 中开启免费体验或恢复 Pro。")) }
+        let context = try await UPicIntentExecution.prepare(target: target, destinationName: destinationName)
         var urls: [URL] = []
         defer { TemporaryUploadFiles.cleanUp(urls) }
         for file in files {
             try Task.checkCancellation()
             urls.append(try await Self.prepare(file))
         }
-        let invocation = UploadInvocation(store: model.store, catalog: model.catalog,
-                                          checkpoints: UploadCheckpointStore(privateVault: model.vault))
-        let links = try await invocation.upload(files: urls, destination: destination, expectedGeneration: generation)
+        let links = try await UPicIntentExecution.uploadAndFormat(
+            files: urls,
+            context: context,
+            outputFormat: outputFormat,
+            copyToClipboard: false
+        )
         return .result(value: links)
     }
 
@@ -58,11 +108,506 @@ struct UploadToUPic: AppIntent {
     }
 }
 
+struct UploadClipboardIntent: AppIntent {
+    static let title: LocalizedStringResource = "上传剪贴板内容"
+    static let description = IntentDescription("上传剪贴板中的图片、文件、网络链接或文本，复制并返回格式化链接。")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "上传目标") var target: DestinationEntity?
+    @Parameter(title: "目标名称") var destinationName: String?
+    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("上传剪贴板内容到 \(\.$target)") {
+            \.$destinationName
+            \.$outputFormat
+        }
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let context = try await UPicIntentExecution.prepare(target: target, destinationName: destinationName)
+        let urls = try await UPicIntentContentLoader.loadClipboardFiles()
+        defer { TemporaryUploadFiles.cleanUp(urls) }
+        let links = try await UPicIntentExecution.uploadAndFormat(
+            files: urls,
+            context: context,
+            outputFormat: outputFormat,
+            copyToClipboard: true
+        )
+        return .result(value: links.joined(separator: "\n"))
+    }
+}
+
+struct UploadLatestScreenshotIntent: AppIntent {
+    static let title: LocalizedStringResource = "上传最新截图"
+    static let description = IntentDescription("获取相册中最近的一张截图并上传，复制并返回格式化链接。")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "上传目标") var target: DestinationEntity?
+    @Parameter(title: "目标名称") var destinationName: String?
+    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("上传最新截图到 \(\.$target)") {
+            \.$destinationName
+            \.$outputFormat
+        }
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let context = try await UPicIntentExecution.prepare(target: target, destinationName: destinationName)
+        let url = try await UPicIntentContentLoader.loadLatestScreenshotFile()
+        defer { TemporaryUploadFiles.cleanUp([url]) }
+        let links = try await UPicIntentExecution.uploadAndFormat(
+            files: [url],
+            context: context,
+            outputFormat: outputFormat,
+            copyToClipboard: true
+        )
+        return .result(value: links.joined(separator: "\n"))
+    }
+}
+
+struct UploadRemoteURLIntent: AppIntent {
+    static let title: LocalizedStringResource = "转存网络图片链接"
+    static let description = IntentDescription("下载公开的网络图片或文件链接并转存到你的存储服务，复制并返回格式化链接。")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "链接地址") var url: URL
+    @Parameter(title: "上传目标") var target: DestinationEntity?
+    @Parameter(title: "目标名称") var destinationName: String?
+    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("转存 \(\.$url) 到 \(\.$target)") {
+            \.$destinationName
+            \.$outputFormat
+        }
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let context = try await UPicIntentExecution.prepare(target: target, destinationName: destinationName)
+        let localFile = try await UPicIntentContentLoader.loadRemoteURLFile(from: url)
+        defer { TemporaryUploadFiles.cleanUp([localFile]) }
+        let links = try await UPicIntentExecution.uploadAndFormat(
+            files: [localFile],
+            context: context,
+            outputFormat: outputFormat,
+            copyToClipboard: true
+        )
+        return .result(value: links.joined(separator: "\n"))
+    }
+}
+
 struct UPicShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         // Siri phrases use AppShortcuts.strings and the system application-name
         // token. The short title uses the ordinary main-bundle strings table.
-        AppShortcut(intent: UploadToUPic(), phrases: ["使用 \(.applicationName) 上传文件"],
-                    shortTitle: "上传文件", systemImageName: "arrow.up.doc")
+        AppShortcut(
+            intent: UploadToUPic(),
+            phrases: ["使用 \(.applicationName) 上传文件"],
+            shortTitle: "上传文件",
+            systemImageName: "arrow.up.doc"
+        )
+        AppShortcut(
+            intent: UploadClipboardIntent(),
+            phrases: ["使用 \(.applicationName) 上传剪贴板"],
+            shortTitle: "上传剪贴板",
+            systemImageName: "doc.on.clipboard"
+        )
+        AppShortcut(
+            intent: UploadLatestScreenshotIntent(),
+            phrases: ["使用 \(.applicationName) 上传最新截图"],
+            shortTitle: "上传最新截图",
+            systemImageName: "camera.viewfinder"
+        )
+        AppShortcut(
+            intent: UploadRemoteURLIntent(),
+            phrases: ["使用 \(.applicationName) 转存网络链接"],
+            shortTitle: "转存链接",
+            systemImageName: "link.badge.plus"
+        )
+    }
+}
+
+@MainActor private enum UPicIntentExecution {
+    struct Context {
+        let model: AppModel
+        let destination: Destination
+        let generation: UUID
+        let preferences: AppPreferences
+    }
+
+    static func prepare(target: DestinationEntity?, destinationName: String?) async throws -> Context {
+        guard let model = AppEnvironment.model else {
+            throw UPicError.message(L10n.tr("无法打开 uPic 资料库。"))
+        }
+        await model.prepareAutomaticSync()
+        let destination = try DestinationSelection.resolve(
+            targetID: target?.id,
+            name: destinationName,
+            defaultID: model.snapshot.preferences.defaultDestinationID,
+            destinations: model.destinations
+        )
+        guard let generation = model.snapshotGeneration else {
+            throw UPicError.message(L10n.tr("资料库正在切换，请稍后重试。"))
+        }
+        let configuration = model.configurationState(for: destination)
+        guard configuration == .ready else {
+            throw UPicError.message(configuration.uploadIssue)
+        }
+        await model.entitlements.refresh()
+        try Task.checkCancellation()
+        guard try await model.store.accountGeneration() == generation else {
+            throw UPicError.message(L10n.tr("资料库正在切换，请稍后重试。"))
+        }
+        guard model.entitlements.canUpload else {
+            throw UPicError.message(L10n.tr("请在 uPic 中开启免费体验或恢复 Pro。"))
+        }
+        return Context(
+            model: model,
+            destination: destination,
+            generation: generation,
+            preferences: model.snapshot.preferences
+        )
+    }
+
+    static func uploadAndFormat(
+        files: [URL],
+        context: Context,
+        outputFormat: UploadOutputFormatOption?,
+        copyToClipboard: Bool
+    ) async throws -> [String] {
+        guard !files.isEmpty else {
+            throw UPicError.message(L10n.tr("请提供至少一个文件。"))
+        }
+        let invocation = UploadInvocation(
+            store: context.model.store,
+            catalog: context.model.catalog,
+            checkpoints: UploadCheckpointStore(privateVault: context.model.vault)
+        )
+        let rawLinks = try await invocation.upload(
+            files: files,
+            destination: context.destination,
+            expectedGeneration: context.generation
+        )
+        let formatted = zip(files, rawLinks).map { file, rawURL in
+            UPicIntentLinkFormatter.format(
+                url: rawURL,
+                filename: file.lastPathComponent,
+                option: outputFormat,
+                preferences: context.preferences,
+                destination: context.destination
+            )
+        }
+        if copyToClipboard {
+            let combined = formatted.joined(separator: "\n")
+            if !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                _ = context.model.copy(combined)
+            }
+        }
+        await context.model.refresh()
+        #if os(iOS)
+        UPicWidgetSnapshotPublisher.shared.publish(from: context.model, force: true)
+        #endif
+        return formatted
+    }
+}
+
+enum UPicIntentContentLoader {
+    @MainActor static func loadClipboardFiles() async throws -> [URL] {
+        try Task.checkCancellation()
+        let shortID = String(UUID().uuidString.prefix(8)).lowercased()
+
+        #if os(macOS)
+        let pasteboard = NSPasteboard.general
+        if let fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !fileURLs.isEmpty {
+            var copied: [URL] = []
+            do {
+                for source in fileURLs {
+                    try Task.checkCancellation()
+                    copied.append(try await TemporaryUploadFiles.copy(source, filename: source.lastPathComponent))
+                }
+                return copied
+            } catch {
+                TemporaryUploadFiles.cleanUp(copied)
+                throw error
+            }
+        }
+
+        if let imagePayload = try await ClipboardImagePayload.readMac(from: pasteboard) {
+            let file = try await TemporaryUploadFiles.write(
+                imagePayload.data,
+                filename: "clipboard-\(shortID).\(imagePayload.fileExtension)"
+            )
+            return [file]
+        }
+
+        if let remoteURL = extractHTTPURL(from: pasteboard.string(forType: .URL))
+            ?? extractHTTPURL(from: pasteboard.string(forType: .string)) {
+            return [try await loadRemoteURLFile(from: remoteURL)]
+        }
+
+        if let text = pasteboard.string(forType: .string),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let file = try await TemporaryUploadFiles.write(
+                Data(text.utf8),
+                filename: "clipboard-\(shortID).txt"
+            )
+            return [file]
+        }
+
+        throw UPicError.message(L10n.tr("剪贴板中没有可上传的文件或图片。"))
+        #else
+        let pasteboard = UIPasteboard.general
+
+        if let imagePayload = try await ClipboardImagePayload.readIOS(from: pasteboard) {
+            let file = try await TemporaryUploadFiles.write(
+                imagePayload.data,
+                filename: "clipboard-\(shortID).\(imagePayload.fileExtension)"
+            )
+            return [file]
+        }
+
+        if let file = try await readIOSFileFromPasteboard(pasteboard, shortID: shortID) {
+            return [file]
+        }
+
+        if let directURL = pasteboard.url, isPublicHTTPURL(directURL) {
+            return [try await loadRemoteURLFile(from: directURL)]
+        }
+        if let remoteURL = extractHTTPURL(from: pasteboard.string) {
+            return [try await loadRemoteURLFile(from: remoteURL)]
+        }
+
+        if let text = pasteboard.string,
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let file = try await TemporaryUploadFiles.write(
+                Data(text.utf8),
+                filename: "clipboard-\(shortID).txt"
+            )
+            return [file]
+        }
+
+        throw UPicError.message(L10n.tr("剪贴板中没有可上传的文件或图片。"))
+        #endif
+    }
+
+    static func loadRemoteURLFile(from url: URL) async throws -> URL {
+        try Task.checkCancellation()
+        guard isPublicHTTPURL(url) else {
+            throw UPicError.message(String(localized: "请提供有效的 HTTP 或 HTTPS 链接。"))
+        }
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("uPicRemote-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: stagingDir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        defer { try? FileManager.default.removeItem(at: stagingDir) }
+
+        let downloaded = try await RemoteURLDownloader.download(from: url, into: stagingDir)
+        try Task.checkCancellation()
+        return try await TemporaryUploadFiles.copy(downloaded, filename: downloaded.lastPathComponent)
+    }
+
+    static func loadLatestScreenshotFile() async throws -> URL {
+        try Task.checkCancellation()
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined {
+            status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        guard status == .authorized || status == .limited else {
+            throw UPicError.message(String(localized: "需要相册访问权限才能读取最新截图，请在系统设置中允许 uPic 访问照片。"))
+        }
+
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(
+            format: "(mediaSubtype & %d) != 0",
+            PHAssetMediaSubtype.photoScreenshot.rawValue
+        )
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = 1
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        guard let asset = assets.firstObject else {
+            throw UPicError.message(String(localized: "相册中没有找到可用的截图。"))
+        }
+
+        let (data, dataUTI) = try await requestImageData(for: asset)
+        try Task.checkCancellation()
+
+        let filename = resolvedScreenshotFilename(for: asset, dataUTI: dataUTI)
+        return try await TemporaryUploadFiles.write(data, filename: filename)
+    }
+
+    private static func requestImageData(for asset: PHAsset) async throws -> (Data, String?) {
+        let state = PhotoRequestState()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard state.begin(continuation) else { return }
+                let requestOptions = PHImageRequestOptions()
+                requestOptions.version = .current
+                requestOptions.deliveryMode = .highQualityFormat
+                requestOptions.isNetworkAccessAllowed = true
+                requestOptions.isSynchronous = false
+                let requestID = PHImageManager.default().requestImageDataAndOrientation(
+                    for: asset,
+                    options: requestOptions
+                ) { data, dataUTI, _, info in
+                    if let cancelled = info?[PHImageCancelledKey] as? Bool, cancelled {
+                        state.finish(.failure(CancellationError()))
+                        return
+                    }
+                    if let error = info?[PHImageErrorKey] as? Error {
+                        state.finish(.failure(error))
+                        return
+                    }
+                    guard let data, !data.isEmpty else {
+                        state.finish(.failure(UPicError.message(String(localized: "无法读取最新截图数据，请重试。"))))
+                        return
+                    }
+                    state.finish(.success((data, dataUTI)))
+                }
+                state.setRequestID(requestID)
+            }
+        } onCancel: {
+            state.cancel()
+        }
+    }
+
+    private static func resolvedScreenshotFilename(for asset: PHAsset, dataUTI: String?) -> String {
+        let inferredExt = dataUTI.flatMap { UTType($0)?.preferredFilenameExtension } ?? "png"
+        if let original = PHAssetResource.assetResources(for: asset).first?.originalFilename {
+            let trimmed = original.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isSafeFilename(trimmed) {
+                let currentExt = (trimmed as NSString).pathExtension
+                if currentExt.isEmpty {
+                    let candidate = "\(trimmed).\(inferredExt)"
+                    if isSafeFilename(candidate) { return candidate }
+                } else {
+                    return trimmed
+                }
+            }
+        }
+        let timestamp = Int((asset.creationDate ?? .now).timeIntervalSince1970)
+        return "screenshot-\(timestamp).\(inferredExt)"
+    }
+
+    #if os(iOS)
+    @MainActor private static func readIOSFileFromPasteboard(_ pasteboard: UIPasteboard, shortID: String) async throws -> URL? {
+        guard pasteboard.numberOfItems > 0 else { return nil }
+        let itemSet = IndexSet(integer: 0)
+        let types = (pasteboard.types(forItemSet: itemSet)?.first ?? []).sorted()
+
+        if types.contains(UTType.fileURL.identifier),
+           let data = pasteboard.data(forPasteboardType: UTType.fileURL.identifier, inItemSet: itemSet)?.first,
+           let url = URL(dataRepresentation: data, relativeTo: nil),
+           url.isFileURL,
+           FileManager.default.isReadableFile(atPath: url.path) {
+            return try await TemporaryUploadFiles.copy(url, filename: url.lastPathComponent)
+        }
+
+        let excluded: [UTType] = [.image, .text, .url, .propertyList, .utf8PlainText, .utf16PlainText, .rtf, .html]
+        for identifier in types {
+            guard let type = UTType(identifier),
+                  type != .data,
+                  type.conforms(to: .data),
+                  !excluded.contains(where: { type.conforms(to: $0) }),
+                  let ext = type.preferredFilenameExtension,
+                  isSafeFilename("clipboard-\(shortID).\(ext)"),
+                  let data = pasteboard.data(forPasteboardType: identifier, inItemSet: itemSet)?.first,
+                  !data.isEmpty else {
+                continue
+            }
+            return try await TemporaryUploadFiles.write(data, filename: "clipboard-\(shortID).\(ext)")
+        }
+        return nil
+    }
+    #endif
+
+    private static func extractHTTPURL(from raw: String?) -> URL? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: trimmed),
+              isPublicHTTPURL(url) else {
+            return nil
+        }
+        return url
+    }
+
+    private static func isPublicHTTPURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil else {
+            return false
+        }
+        return true
+    }
+
+    private static func isSafeFilename(_ name: String) -> Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && name != "." && name != ".."
+            && !name.contains("/") && !name.contains("\\")
+            && name.rangeOfCharacter(from: .controlCharacters) == nil
+            && name.utf8.count <= 255
+    }
+}
+
+private final class PhotoRequestState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<(Data, String?), Error>?
+    private var requestID: PHImageRequestID = PHInvalidImageRequestID
+    private var finished = false
+    private var cancelled = false
+
+    func begin(_ continuation: CheckedContinuation<(Data, String?), Error>) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled || finished {
+            continuation.resume(throwing: CancellationError())
+            return false
+        }
+        self.continuation = continuation
+        return true
+    }
+
+    func setRequestID(_ id: PHImageRequestID) {
+        let shouldCancel: Bool = lock.withLock {
+            requestID = id
+            return cancelled && !finished
+        }
+        if shouldCancel && id != PHInvalidImageRequestID {
+            PHImageManager.default().cancelImageRequest(id)
+        }
+    }
+
+    func finish(_ result: Result<(Data, String?), Error>) {
+        let pending: CheckedContinuation<(Data, String?), Error>? = lock.withLock {
+            guard !finished else { return nil }
+            finished = true
+            let cont = continuation
+            continuation = nil
+            return cont
+        }
+        pending?.resume(with: result)
+    }
+
+    func cancel() {
+        let (id, pending): (PHImageRequestID, CheckedContinuation<(Data, String?), Error>?) = lock.withLock {
+            cancelled = true
+            if finished { return (PHInvalidImageRequestID, nil) }
+            finished = true
+            let cont = continuation
+            continuation = nil
+            return (requestID, cont)
+        }
+        if id != PHInvalidImageRequestID {
+            PHImageManager.default().cancelImageRequest(id)
+        }
+        pending?.resume(throwing: CancellationError())
     }
 }
