@@ -155,11 +155,20 @@ import UPicUI
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
         guard let model = AppEnvironment.model else { showMainWindow(); return }
+        let pluginFiles = files.filter { AppModel.isPluginPackageFileURL($0) }
+        let uploadFiles = files.filter { !AppModel.isPluginPackageFileURL($0) }
+        if !pluginFiles.isEmpty {
+            for pluginURL in pluginFiles {
+                model.requestExternalPluginInstall(pluginURL)
+            }
+            showMainWindow()
+        }
+        guard !uploadFiles.isEmpty else { return }
         // A prepared library must be ready before offering purchase access.
         // Cold launch has no account selection yet; preparation resolves its
         // current default without borrowing an old account's destination.
         guard model.snapshotGeneration == nil || readyUploadSelection(in: model) != nil else { return }
-        guard let request = model.requestExternalUpload(files) else { revealPendingInteraction(); return }
+        guard let request = model.requestExternalUpload(uploadFiles) else { revealPendingInteraction(); return }
         Task {
             _ = await request.value
             revealPendingInteraction()

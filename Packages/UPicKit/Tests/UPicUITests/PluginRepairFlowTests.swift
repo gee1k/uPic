@@ -103,7 +103,7 @@ import UPicPlugins
         let message = fixture.target.failureMessage(PluginFailure.invalidPackage("/private/example/token=not-for-display"))
         #expect(!message.contains("token="))
         #expect(!message.contains("/private/"))
-        #expect(message == L10n.tr("未能读取完整的插件包。请从原发布者重新下载「\(fixture.target.name)」版本 \(fixture.target.version) 的原始 .upicplugin 或 ZIP 文件。"))
+        #expect(message == L10n.tr("未能读取完整的插件包。请从原发布者重新下载「\(fixture.target.name)」版本 \(fixture.target.version) 的原始 .upicplugin 插件包。"))
         #expect(fixture.target.completionMessage(trusted: true, enabled: false) == L10n.tr("已恢复「\(fixture.target.name)」版本 \(fixture.target.version)。插件仍处于停用状态，已有任务的原有授权保持不变。"))
         #expect(fixture.target.completionMessage(trusted: false, enabled: true) == L10n.tr("已恢复「\(fixture.target.name)」版本 \(fixture.target.version)。请核对权限后信任此版本。"))
         #expect(fixture.target.completionMessage(trusted: false, enabled: false) == L10n.tr("已恢复「\(fixture.target.name)」版本 \(fixture.target.version)。请核对权限后信任此版本。插件仍处于停用状态。"))

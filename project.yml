@@ -456,10 +456,21 @@ targets:
         NSPhotoLibraryUsageDescription: 选择照片上传到你的存储服务。
         ITSAppUsesNonExemptEncryption: false
         CFBundleDocumentTypes:
+          - CFBundleTypeName: uPic Plugin Package
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [app.upic.plugin-package]
           - CFBundleTypeName: Upload Files
             CFBundleTypeRole: Viewer
             LSHandlerRank: None
             LSItemContentTypes: [public.data]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.upic.plugin-package
+            UTTypeDescription: uPic Plugin Package
+            UTTypeConformsTo: [public.zip-archive, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [upicplugin]
+              public.mime-type: [application/vnd.upic.plugin+zip]
         NSServices:
           - NSMenuItem:
               default: 通过 uPic 上传
@@ -504,6 +515,19 @@ targets:
         UIBackgroundModes: [remote-notification, processing]
         BGTaskSchedulerPermittedIdentifiers: [com.svend.uPic.ios.upload]
         ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: uPic Plugin Package
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [app.upic.plugin-package]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.upic.plugin-package
+            UTTypeDescription: uPic Plugin Package
+            UTTypeConformsTo: [public.zip-archive, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [upicplugin]
+              public.mime-type: [application/vnd.upic.plugin+zip]
         CFBundleURLTypes:
           - CFBundleURLName: com.svend.uPic
             CFBundleURLSchemes: [upic]

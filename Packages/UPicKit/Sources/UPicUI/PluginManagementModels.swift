@@ -1,7 +1,43 @@
 import UPicLocalization
 import Foundation
+import UniformTypeIdentifiers
 import UPicDomain
 import UPicPlugins
+
+public extension UTType {
+    static let upicPluginIdentifier = "app.upic.plugin-package"
+
+    /// Strict uniform type for `.upicplugin` packages. Prefers the app-exported
+    /// `app.upic.plugin-package` declaration when its extension is registered,
+    /// falling back to a `.upicplugin` filename-extension type conforming to
+    /// `.zip` in test bundles without an app Info.plist.
+    static var upicPlugin: UTType {
+        let exported = UTType(exportedAs: upicPluginIdentifier, conformingTo: .zip)
+        if exported.preferredFilenameExtension?.lowercased() == PluginPackageFormat.fileExtension,
+           exported.conforms(to: .zip) {
+            return exported
+        }
+        return UTType(filenameExtension: PluginPackageFormat.fileExtension, conformingTo: .zip) ?? exported
+    }
+}
+
+enum PluginPackageFormat {
+    static let fileExtension = "upicplugin"
+
+    static func isLocalPackageFile(_ url: URL) -> Bool {
+        url.isFileURL && url.pathExtension.lowercased() == fileExtension
+    }
+
+    static func validatedRemotePackageURL(_ rawValue: String) -> URL? {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = try? PluginNetworkPolicy.securePackageURL(trimmed),
+              !url.hasDirectoryPath,
+              url.pathExtension.lowercased() == fileExtension else {
+            return nil
+        }
+        return url
+    }
+}
 
 /// User-selected recovery target, shared by file and URL installation. Identity
 /// validation is performed by the catalog on the same snapshot it later installs.
@@ -10,7 +46,7 @@ struct PluginRepairTarget: Equatable, Sendable {
     let version: String
     let name: String
 
-    var instruction: String { L10n.tr("请选择「\(name)」版本 \(version) 的原始插件包。其他版本不能恢复已有任务使用的文件。") }
+    var instruction: String { L10n.tr("请选择「\(name)」版本 \(version) 的原始 .upicplugin 插件包。其他版本不能恢复已有任务使用的文件。") }
 
     func install(from url: URL, catalog: PluginCatalog) async throws -> PluginPackage {
         try await catalog.install(from: url, expectedID: id, expectedVersion: version)
@@ -38,7 +74,7 @@ struct PluginRepairTarget: Equatable, Sendable {
         case .alreadyInstalled:
             return L10n.tr("此文件不是版本 \(version) 的原始安装包，无法用于修复。请重新下载原包，或联系发布者获取新版。")
         case .unsupportedArchive, .invalidPackage, .changedPackage:
-            return L10n.tr("未能读取完整的插件包。请从原发布者重新下载「\(name)」版本 \(version) 的原始 .upicplugin 或 ZIP 文件。")
+            return L10n.tr("未能读取完整的插件包。请从原发布者重新下载「\(name)」版本 \(version) 的原始 .upicplugin 插件包。")
         case .unsupportedProtocol, .unsupportedCapabilities:
             return L10n.tr("此插件需要更新版本的 uPic。请更新 uPic 后，再恢复版本 \(version)。")
         case .networkDenied:

@@ -77,6 +77,25 @@ public struct UploadSelection: Sendable {
     public let generation: UUID
 }
 
+/// An externally opened `.upicplugin` file queued for PluginsView's install
+/// and permission review flow.
+public struct ExternalPluginInstallRequest: Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let url: URL
+
+    public init(id: UUID = UUID(), url: URL) {
+        self.id = id
+        self.url = url
+    }
+}
+
+/// Outcome of routing externally opened local file URLs into plugin installs
+/// vs. regular file uploads.
+public struct ExternalOpenResult {
+    public let pluginInstallRequests: [ExternalPluginInstallRequest]
+    public let uploadTask: Task<[UUID], Never>?
+}
+
 @MainActor @Observable public final class AppModel {
     public let store: LibraryStore
     public let catalog: PluginCatalog
@@ -100,9 +119,17 @@ public struct UploadSelection: Sendable {
     public private(set) var lastImport: Date?
     public var showPro = false
     public var showSettings = false
+    public var showPlugins = false
     public var showUploadTasks = false
     public var showHistorySearch = false
     public var showFilePicker = false
+    public private(set) var pendingExternalPluginInstalls: [ExternalPluginInstallRequest] = []
+    public var pendingExternalPluginInstall: ExternalPluginInstallRequest? { pendingExternalPluginInstalls.first }
+    #if os(macOS)
+    var isPluginsTabSelected = false
+    #endif
+    @ObservationIgnored private var visiblePluginsViewIDs: [UUID] = []
+    @ObservationIgnored private var modalPluginsViewIDs: Set<UUID> = []
     public private(set) var isPreparingFileSelection = false
     public private(set) var isDownloadingRemoteURL = false
     public private(set) var isDeletingRemoteObject = false
@@ -342,7 +369,9 @@ public struct UploadSelection: Sendable {
                 }
             }
         }
-        plugins = current; pendingPlugins = pending; disabledPlugins = disabled
+        plugins = PluginDisplayOrder.sorted(current)
+        pendingPlugins = PluginDisplayOrder.sorted(pending)
+        disabledPlugins = PluginDisplayOrder.sorted(disabled)
         installedPluginVersions = versions; untrustedPluginIDs = untrusted
         pluginIssues = issues
     }
@@ -438,6 +467,74 @@ public struct UploadSelection: Sendable {
         guard let generation = snapshotGeneration,
               let destination = selectedDestination else { return nil }
         return UploadSelection(destination: destination, generation: generation)
+    }
+
+    public static func isPluginPackageFileURL(_ url: URL) -> Bool {
+        PluginPackageFormat.isLocalPackageFile(url)
+    }
+
+    /// Queues a local `.upicplugin` package for installation in PluginsView
+    /// (opening/switching to Plugins management) instead of uploading it.
+    @discardableResult public func requestExternalPluginInstall(_ url: URL) -> ExternalPluginInstallRequest? {
+        guard Self.isPluginPackageFileURL(url) else { return nil }
+        let request = ExternalPluginInstallRequest(url: url)
+        pendingExternalPluginInstalls.append(request)
+        if modalPluginsViewIDs.isEmpty {
+            #if os(macOS)
+            showPlugins = true
+            #else
+            if visiblePluginsViewIDs.isEmpty {
+                showPlugins = true
+            }
+            #endif
+        }
+        return request
+    }
+
+    /// Routes externally opened local file URLs (Finder double-click / Open With
+    /// on macOS, Open In / Files / AirDrop on iOS): `.upicplugin` packages route
+    /// to plugin installation and are never enqueued as uploads; other local
+    /// files route to external upload.
+    @discardableResult public func requestExternalOpen(_ urls: [URL]) -> ExternalOpenResult {
+        let localFiles = urls.filter(\.isFileURL)
+        var pluginRequests: [ExternalPluginInstallRequest] = []
+        var uploadFiles: [URL] = []
+        for url in localFiles {
+            if let request = requestExternalPluginInstall(url) {
+                pluginRequests.append(request)
+            } else {
+                uploadFiles.append(url)
+            }
+        }
+        let uploadTask = uploadFiles.isEmpty ? nil : requestExternalUpload(uploadFiles)
+        return ExternalOpenResult(pluginInstallRequests: pluginRequests, uploadTask: uploadTask)
+    }
+
+    func registerPluginsView(_ id: UUID, isModalSheet: Bool) {
+        visiblePluginsViewIDs.removeAll { $0 == id }
+        visiblePluginsViewIDs.append(id)
+        if isModalSheet { modalPluginsViewIDs.insert(id) }
+    }
+
+    func unregisterPluginsView(_ id: UUID) {
+        visiblePluginsViewIDs.removeAll { $0 == id }
+        modalPluginsViewIDs.remove(id)
+    }
+
+    func canReceiveExternalPluginInstall(in viewID: UUID, isModalSheet: Bool) -> Bool {
+        if !modalPluginsViewIDs.isEmpty {
+            return isModalSheet && visiblePluginsViewIDs.last == viewID
+        }
+        #if os(macOS)
+        return isPluginsTabSelected && visiblePluginsViewIDs.last == viewID
+        #else
+        return visiblePluginsViewIDs.last == viewID
+        #endif
+    }
+
+    func consumeExternalPluginInstall(id: UUID) -> ExternalPluginInstallRequest? {
+        guard let index = pendingExternalPluginInstalls.firstIndex(where: { $0.id == id }) else { return nil }
+        return pendingExternalPluginInstalls.remove(at: index)
     }
 
     /// Capture the system event before scheduling asynchronous admission. A

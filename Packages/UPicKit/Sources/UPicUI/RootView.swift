@@ -45,6 +45,9 @@ public struct RootView: View {
         #if os(macOS)
         .background(MacUploadFilePicker(model: model, requestID: model.presentedFileSelectionID).frame(width: 0, height: 0))
         #else
+        .sheet(isPresented: $model.showPlugins) {
+            PluginManagementSheet(model: model)
+        }
         .fileImporter(isPresented: $model.showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             let selection = model.finishFileSelection()
             switch result {
@@ -71,11 +74,17 @@ public struct RootView: View {
             if requested { page = .upload; model.showUploadTasks = false }
         }
         #if os(iOS)
-        .onOpenURL { url in model.requestExternalUpload([url]) }
+        .onOpenURL { url in _ = model.requestExternalOpen([url]) }
         #endif
         #if os(macOS)
         // AppKit receives document-open events as one URL array. Installing a
         // SwiftUI single-URL handler here splits a Finder selection into batches.
+        .onChange(of: model.showPlugins, initial: true) { _, requested in
+            if requested { page = .plugins; model.showPlugins = false }
+        }
+        .onChange(of: page, initial: true) { _, current in
+            model.isPluginsTabSelected = (current == .plugins)
+        }
         .onChange(of: model.showHistorySearch, initial: true) { _, requested in
             if requested {
                 page = .history

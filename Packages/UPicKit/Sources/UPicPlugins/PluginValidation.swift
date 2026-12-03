@@ -21,7 +21,7 @@ public enum PluginFailure: LocalizedError, Equatable, Sendable {
         case .executionFailed: L10n.tr("插件执行失败，或未返回 SDK 要求的结果。")
         case .interrupted: L10n.tr("插件执行已取消或超过时限。")
         case .resourceLimit: L10n.tr("插件超过内存或数据大小限制。")
-        case .unsupportedArchive: L10n.tr("插件 ZIP 格式不受支持或已损坏。")
+        case .unsupportedArchive: L10n.tr("插件包（.upicplugin）格式不受支持或已损坏。")
         case .automaticUpdatesDisabled: L10n.tr("此插件的自动更新已关闭。")
         case .disabled: L10n.tr("此插件已停用，请先在插件设置中重新启用。")
         case .unexpectedPlugin: L10n.tr("所选安装包不是需要的插件，请重新选择。")

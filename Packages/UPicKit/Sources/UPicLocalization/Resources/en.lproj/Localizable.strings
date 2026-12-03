@@ -98,7 +98,7 @@
 "上传结果待确认" = "Upload Result Needs Review";
 "上传请求过于频繁，请稍后重试" = "Too many upload requests. Try again later";
 "上传连接已中断，无法确定存储服务是否收到了文件。请检查远端后再决定是否重试。" = "The connection was interrupted. Check your storage service before retrying; the file may have arrived.";
-"下载后需核对来源与访问权限，确认后才会启用。" = "Review the publisher and access permissions after downloading before enabling.";
+"下载 .upicplugin 插件包后需核对来源与访问权限，确认后才会启用。" = "Download the .upicplugin package, then review its source and permissions before enabling.";
 "下载并上传" = "Download & Upload";
 "下载并转存网络文件" = "Download and re-host a remote file";
 "不保存缩略图" = "Do Not Save Thumbnails";
@@ -112,9 +112,10 @@
 "仅保存在此设备" = "Saved on this device only";
 "仅删除历史记录" = "Delete History Only";
 "仅支持下载公开的 HTTP 或 HTTPS 网址。" = "Only public HTTP or HTTPS URLs can be downloaded.";
+"仅支持安装 .upicplugin 格式的插件包。" = "Only .upicplugin plugin packages can be installed.";
 "仍然重新上传" = "Upload Again";
 "从 R2 控制台复制 S3 API 地址，不需要附加存储桶名称。" = "Copy the S3 API endpoint from the R2 dashboard without the bucket name.";
-"从发布者提供的 HTTPS 地址安装，随后核对来源和访问权限。" = "Install from a publisher's HTTPS address, then review the source and permissions.";
+"从发布者提供的 HTTPS .upicplugin 地址安装，随后核对来源和访问权限。" = "Install from a publisher's HTTPS .upicplugin URL, then review the source and permissions.";
 "从已保存的来源安装" = "Install from Saved Source";
 "从文件安装…" = "Install from File…";
 "从文件选择原包…" = "Select Original Package…";
@@ -466,7 +467,7 @@
 "按日期" = "By Date";
 "排序" = "Sort";
 "插件" = "Plugins";
-"插件 ZIP 格式不受支持或已损坏。" = "The plugin ZIP format is unsupported or damaged.";
+"插件包（.upicplugin）格式不受支持或已损坏。" = "The plugin package (.upicplugin) format is unsupported or damaged.";
 "插件下载响应无效或过大" = "The plugin download response is invalid or too large";
 "插件仍处于停用状态。" = "The plugin is still disabled.";
 "插件仍处于停用状态，已有任务的原有授权保持不变。" = "The plugin is still disabled. Existing tasks retain their previous approval.";
@@ -645,7 +646,7 @@
 "未能导入文本" = "Could Not Import Text";
 "未能恢复「%@」版本 %@。请确认文件可读取、设备空间充足后重试。" = "Could not restore “%@” version %@. Check that the file is readable and there is enough storage, then try again.";
 "未能申请后台运行时间；请保持 uPic 在前台继续上传。" = "Cannot request background processing time. Keep uPic open to continue uploading.";
-"未能读取完整的插件包。请从原发布者重新下载「%@」版本 %@ 的原始 .upicplugin 或 ZIP 文件。" = "The complete package could not be read. Download the original .upicplugin or ZIP for “%@” version %@ from its publisher.";
+"未能读取完整的插件包。请从原发布者重新下载「%@」版本 %@ 的原始 .upicplugin 插件包。" = "The complete package could not be read. Download the original .upicplugin package for “%@” version %@ from its publisher.";
 "未选择" = "Not Selected";
 "本机已保存 · iCloud 自动同步已就绪" = "Saved locally · iCloud sync ready";
 "本机已保存 · 系统正在同步" = "Saved locally · Syncing";
@@ -753,7 +754,7 @@
 "没有匹配的目标" = "No Matching Destinations";
 "没有匹配的记录" = "No Matching Records";
 "没有可复制的链接，请检查自定义模板。" = "There are no links to copy. Check your custom template.";
-"没有可恢复的 HTTPS 来源，请从插件包或发布者提供的地址安装。" = "No HTTPS source is available. Install from a package or a publisher's address.";
+"没有可恢复的 HTTPS 来源，请从 .upicplugin 插件包或发布者提供的地址安装。" = "No HTTPS source is available. Install from a .upicplugin package or a publisher's address.";
 "没有可用的存储服务" = "No Storage Services Available";
 "没有收到可上传的文件。" = "No files were received to upload.";
 "没有收到有效的本机文件，请重新在访达中选择。" = "No valid local files were received. Select the files again in Finder.";
@@ -865,7 +866,7 @@
 "详情" = "Details";
 "详情…" = "Details…";
 "说明" = "Help";
-"请从原发布者重新下载所列版本的原始安装包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。" = "Download the original package for the listed version from its publisher. Switching versions affects new uploads only; existing tasks still need their original versions restored.";
+"请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。" = "Download the original .upicplugin package for the listed version from its publisher. Switching versions affects new uploads only; existing tasks still need their original versions restored.";
 "请保持分享窗口打开，直到上传完成。" = "Keep this share window open until the upload finishes.";
 "请保持窗口打开，直到上传完成。" = "Keep this window open until the upload finishes.";
 "请先停止上传，再移除任务。" = "Stop the upload before removing it.";
@@ -893,7 +894,7 @@
 "请填写%@。" = "Enter %@.";
 "请填写存储桶名称。" = "Enter a bucket name.";
 "请填写完整的 HTTPS 地址，不包含账号、密码、查询参数或片段。" = "Enter a complete HTTPS address without a username, password, query, or fragment.";
-"请填写完整的 HTTPS 插件包地址，不包含账号、密码或片段。" = "Enter a complete HTTPS plugin package URL without a username, password, or fragment.";
+"请填写完整的 HTTPS .upicplugin 插件包地址，不包含账号、密码或片段。" = "Enter a complete HTTPS .upicplugin package URL without a username, password, or fragment.";
 "请将文件移到一个文件夹后再上传，uPic 不请求整个磁盘的访问权限。" = "Move the files into a folder first. uPic does not request access to an entire disk.";
 "请打开 uPic，在“插件”中安装此目标需要的插件，再重新分享。" = "Open uPic, install the required plugin, then share again.";
 "请打开 uPic，在“插件”中确认此版本的权限，再重新分享。" = "Open uPic, review this version's permissions, then share again.";
@@ -902,7 +903,7 @@
 "请核对权限后信任此版本。" = "Review the permissions before trusting this version.";
 "请检查系统设置" = "Check System Settings";
 "请输入有效的 HTTP 或 HTTPS 链接。" = "Enter a valid HTTP or HTTPS URL.";
-"请选择「%@」版本 %@ 的原始插件包。其他版本不能恢复已有任务使用的文件。" = "Select the original package for “%@” version %@. Other versions cannot restore files needed by existing tasks.";
+"请选择「%@」版本 %@ 的原始 .upicplugin 插件包。其他版本不能恢复已有任务使用的文件。" = "Select the original .upicplugin package for “%@” version %@. Other versions cannot restore files needed by existing tasks.";
 "请选择一个上传目标。" = "Select a destination.";
 "请选择刚才所选文件所在的文件夹。" = "Choose the folder containing the files you just selected.";
 "请选择文件，暂不支持上传文件夹或符号链接。" = "Select files to upload. Folders and symbolic links are not supported.";
