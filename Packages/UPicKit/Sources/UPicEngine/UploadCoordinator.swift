@@ -77,7 +77,8 @@ public actor UploadCoordinator {
             for (position, source) in files.enumerated() {
                 try Task.checkCancellation()
                 let id = UUID()
-                let file = try await UploadPreparation.stage(source, directory: store.stagingDirectory, id: id, options: destination.imageOptions)
+                let staged = try await UploadPreparation.stageWithMetadata(source, directory: store.stagingDirectory, id: id, options: destination.imageOptions)
+                let file = staged.url
                 stagedFiles.append(file)
                 let name: String
                 if file.pathExtension != source.pathExtension { name = source.deletingPathExtension().lastPathComponent + "." + file.pathExtension }
@@ -90,11 +91,12 @@ public actor UploadCoordinator {
                 } else {
                     var rules = destination.fileSaveOptions
                     if capability == .filename { rules.directoryMode = .root }
-                    location = try rules.resolve(filename: name, date: namingDate, identifier: id, timeZone: namingTimeZone)
+                    location = try rules.resolve(filename: name, date: namingDate, identifier: id, timeZone: namingTimeZone, contentMD5: staged.md5)
                 }
                 jobs.append(UploadJob(id: id, batchID: batchID, position: position, destination: destination,
                     pluginVersion: package.manifest.version, filename: source.lastPathComponent, stagedFileName: file.lastPathComponent, objectKey: location.objectKey,
-                    createdAt: namingDate, transferSessionID: transfer.identifier, uploadFilename: location.filename))
+                    createdAt: namingDate, transferSessionID: transfer.identifier, uploadFilename: location.filename,
+                    originalByteCount: staged.originalByteCount, uploadedByteCount: staged.stagedByteCount))
             }
             try Task.checkCancellation()
             try await store.saveJobs(jobs, expectedGeneration: generation, requiringDestination: destination)
@@ -416,16 +418,32 @@ public actor UploadCoordinator {
                 var request = URLRequest(url: url); request.httpMethod = prepared.method
                 for (key, value) in prepared.headers { request.setValue(value, forHTTPHeaderField: key) }
                 let uploadFile: URL
-                if prepared.body.kind == .multipart {
+                switch prepared.body.kind {
+                case .multipart:
                     let boundary = "uPic-\(UUID().uuidString)"
                     try? FileManager.default.removeItem(at: bodyURL)
                     try await UploadPreparation.multipart(file: file, info: info, body: prepared.body, to: bodyURL, boundary: boundary)
                     request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
                     uploadFile = bodyURL
-                } else { uploadFile = file }
+                case .jsonBase64:
+                    try? FileManager.default.removeItem(at: bodyURL)
+                    try await UploadPreparation.jsonBase64(file: file, body: prepared.body, to: bodyURL)
+                    if !prepared.headers.keys.contains(where: { $0.lowercased() == "content-type" }) {
+                        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    }
+                    uploadFile = bodyURL
+                case .file:
+                    uploadFile = file
+                }
                 try Task.checkCancellation()
                 if let expiry = prepared.expiresAt, expiry <= Int64(Date.now.timeIntervalSince1970) { throw UPicError.message(L10n.tr("上传授权已过期，请重试。")) }
                 guard cancellations[job.id] != generation else { return }
+                if let preflights = prepared.preflight, !preflights.isEmpty {
+                    try await catalog.requireExecutionAuthorization(for: package)
+                    try await runPreflight(preflights)
+                    try Task.checkCancellation()
+                    guard cancellations[job.id] != generation else { throw CancellationError() }
+                }
                 job.state = .uploading; job.updatedAt = .now
                 guard try await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: [.preparing]) else { throw CancellationError() }
                 guard cancellations[job.id] != generation else { throw CancellationError() }
@@ -462,9 +480,12 @@ public actor UploadCoordinator {
                 catch { throw UPicError.message(L10n.tr("插件返回的结果不是有效的网页链接。")) }
                 let record = UploadRecord(id: job.id, destinationID: job.destination.id, destinationName: job.destination.name,
                     pluginID: job.destination.pluginID, filename: job.filename, mimeType: info.mimeType,
-                    byteCount: info.size, url: result.url, remoteID: result.remoteID)
+                    byteCount: info.size, url: result.url, remoteID: result.remoteID,
+                    originalByteCount: job.originalByteCount, uploadedByteCount: info.size,
+                    remoteKey: job.objectKey)
                 var succeeded = job
                 succeeded.state = .succeeded; succeeded.progress = 1; succeeded.resultURL = result.url
+                succeeded.uploadedByteCount = info.size
                 succeeded.errorMessage = nil; succeeded.updatedAt = .now
                 let thumbnail = try await UploadPreparation.thumbnail(file)
                 try Task.checkCancellation()
@@ -597,5 +618,99 @@ public actor UploadCoordinator {
             try? FileManager.default.removeItem(at: store.stagingDirectory.appendingPathComponent(id.uuidString + ".multipart"))
         }
         try checkpoints.remove(id: id)
+    }
+
+    public func canDeleteRemoteObject(for record: UploadRecord, expectedGeneration: UUID? = nil) async -> Bool {
+        guard record.deletedAt == nil else { return false }
+        guard record.remoteKey != nil || record.remoteID != nil else { return false }
+        guard let snapshot = try? await store.snapshot(expectedGeneration: expectedGeneration),
+              snapshot.destinations.contains(where: { $0.id == record.destinationID && $0.deletedAt == nil && $0.pluginID == record.pluginID }) else {
+            return false
+        }
+        guard let package = try? await catalog.package(id: record.pluginID),
+              package.manifest.supportsRemoteDelete,
+              (try? await catalog.isTrusted(package)) == true else {
+            return false
+        }
+        return true
+    }
+
+    /// Deletes the remote object associated with a history record using its plugin's `object.delete` capability.
+    /// Does not remove the local history record from `LibraryStore`.
+    public func deleteRemoteObject(for record: UploadRecord, expectedGeneration: UUID? = nil) async throws {
+        try Task.checkCancellation()
+        let generation: UUID
+        if let expectedGeneration { generation = expectedGeneration }
+        else { generation = try await store.accountGeneration() }
+        let snapshot = try await store.snapshot(expectedGeneration: generation)
+        guard let destination = snapshot.destinations.first(where: {
+            $0.id == record.destinationID && $0.deletedAt == nil && $0.pluginID == record.pluginID
+        }) else {
+            throw UPicError.message(L10n.tr("找不到此记录对应的上传目标，无法删除远端文件。"))
+        }
+        let package = try await catalog.package(id: record.pluginID)
+        try await catalog.requireExecutionAuthorization(for: package)
+        guard package.manifest.supportsRemoteDelete else {
+            throw UPicError.message(L10n.tr("此存储服务插件不支持删除远端文件。"))
+        }
+        let remoteKey = record.remoteKey ?? record.remoteID
+        guard remoteKey != nil || record.remoteID != nil else {
+            throw UPicError.message(L10n.tr("此历史记录缺少远端文件标识，无法删除远端文件。"))
+        }
+        let configuration = try PluginConfiguration(destination.configuration, manifest: package.manifest,
+                                                    displayManifest: package.localizedManifest())
+        let context = DeleteContext(
+            config: configuration.values,
+            secrets: configuration.secrets,
+            record: DeleteRecordInfo(remoteKey: remoteKey, remoteID: record.remoteID,
+                                     url: record.url, filename: record.filename)
+        )
+        let prepared = try await runtime.prepareDelete(plugin: package, context: context)
+        try PluginNetworkPolicy.validate(prepared, plugin: package, configuration: configuration.values)
+        try await catalog.requireExecutionAuthorization(for: package)
+        try Task.checkCancellation()
+        guard let url = URL(string: prepared.url) else {
+            throw UPicError.message(L10n.tr("插件返回了无效上传地址。"))
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = prepared.method
+        for (key, value) in prepared.headers { request.setValue(value, forHTTPHeaderField: key) }
+        if let body = prepared.body {
+            request.httpBody = Data(body.utf8)
+        }
+        let response = try await NoRedirectHTTPClient.send(request)
+        try Task.checkCancellation()
+        let result: DeleteResult
+        do {
+            result = try await runtime.finishDelete(plugin: package, context: context, prepared: prepared, response: response)
+        } catch PluginFailure.executionFailed {
+            if let message = Self.httpFailureMessage(status: response.status) {
+                throw UPicError.message(message)
+            }
+            throw UPicError.message(L10n.tr("未能删除远端文件，请检查存储服务状态或权限。"))
+        }
+        guard result.deleted else {
+            throw UPicError.message(L10n.tr("未能删除远端文件，请检查存储服务状态或权限。"))
+        }
+    }
+
+    private func runPreflight(_ steps: [PreparedPreflightRequest]) async throws {
+        let acceptedStatuses: Set<Int> = [200, 201, 204, 301, 405, 409]
+        for step in steps {
+            try Task.checkCancellation()
+            guard let url = URL(string: step.url) else {
+                throw UPicError.message(L10n.tr("插件返回了无效上传地址。"))
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = step.method
+            for (key, value) in step.headers { request.setValue(value, forHTTPHeaderField: key) }
+            let response = try await NoRedirectHTTPClient.send(request)
+            guard acceptedStatuses.contains(response.status) else {
+                if let message = Self.httpFailureMessage(status: response.status) {
+                    throw UPicError.message(message)
+                }
+                throw UPicError.message(L10n.tr("未能完成操作"))
+            }
+        }
     }
 }

@@ -341,6 +341,114 @@ struct UploadFilesTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.path) == [existing.lastPathComponent])
     }
 
+    @Test func outputFormatsEncodeAVIFJPEGPNGAndWebPFallbackCleanly() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let staging = root.appendingPathComponent("staging")
+
+        // Textured opaque PNG source
+        let opaquePNG = root.appendingPathComponent("textured.png")
+        try writeImage(image(width: 160, height: 120, alpha: false, textured: true), type: .png, to: opaquePNG)
+        let originalPNGSize = Int64(try Data(contentsOf: opaquePNG).count)
+
+        // AVIF conversion with quality produces real AVIF (on Apple ImageIO with AVIF writer) and shrinks bytes
+        let avifLow = try UploadFiles.stageWithMetadata(opaquePNG, directory: staging, id: UUID(),
+            options: .init(jpegQuality: 0.2, outputFormat: .avif))
+        let avifHigh = try UploadFiles.stageWithMetadata(opaquePNG, directory: staging, id: UUID(),
+            options: .init(jpegQuality: 0.9, outputFormat: .avif))
+        #expect(avifLow.originalByteCount == originalPNGSize)
+        #expect(avifLow.stagedByteCount < avifHigh.stagedByteCount)
+        #expect(avifLow.stagedByteCount == Int64(try Data(contentsOf: avifLow.url).count))
+        #expect(avifLow.md5 == (try UploadFiles.md5(of: avifLow.url)))
+        if UploadFiles.supportedDestinationTypes().contains("public.avif") {
+            let avifSrc = try #require(CGImageSourceCreateWithURL(avifLow.url as CFURL, nil))
+            #expect(CGImageSourceGetType(avifSrc) as String? == "public.avif")
+            #expect(avifLow.url.pathExtension == "avif")
+        }
+
+        // Transparent PNG -> explicit JPEG flattens transparency onto white (never black)
+        let transparentPNG = root.appendingPathComponent("alpha.png")
+        try writeImage(image(width: 20, height: 20, alpha: true), type: .png, to: transparentPNG)
+        let asJPEG = try UploadFiles.stageWithMetadata(transparentPNG, directory: staging, id: UUID(),
+            options: .init(jpegQuality: 0.9, outputFormat: .jpeg))
+        let jpegSrc = try #require(CGImageSourceCreateWithURL(asJPEG.url as CFURL, nil))
+        #expect(CGImageSourceGetType(jpegSrc) as String? == UTType.jpeg.identifier)
+        #expect(asJPEG.url.pathExtension == "jpg")
+        let jpegImg = try #require(CGImageSourceCreateImageAtIndex(jpegSrc, 0, nil))
+        let inspectCtx = try #require(CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 80,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        inspectCtx.draw(jpegImg, in: CGRect(x: 0, y: 0, width: 20, height: 20))
+        let px = try #require(inspectCtx.data).assumingMemoryBound(to: UInt8.self)
+        // Left half was alpha=0; flattened onto white should be ~255,255,255
+        #expect(px[0] > 240 && px[1] > 240 && px[2] > 240)
+
+        // JPEG -> PNG conversion
+        let asPNG = try UploadFiles.stageWithMetadata(asJPEG.url, directory: staging, id: UUID(),
+            options: .init(outputFormat: .png))
+        let pngSrc = try #require(CGImageSourceCreateWithURL(asPNG.url as CFURL, nil))
+        #expect(CGImageSourceGetType(pngSrc) as String? == UTType.png.identifier)
+        #expect(asPNG.url.pathExtension == "png")
+
+        // WebP request: native when supported, clean fallback (JPEG for opaque, PNG for alpha) otherwise
+        let webpFromOpaque = try UploadFiles.stageWithMetadata(opaquePNG, directory: staging, id: UUID(),
+            options: .init(jpegQuality: 0.75, outputFormat: .webp))
+        let webpOpaqueSrc = try #require(CGImageSourceCreateWithURL(webpFromOpaque.url as CFURL, nil))
+        if UploadFiles.supportedDestinationTypes().contains(UTType.webP.identifier) {
+            #expect(CGImageSourceGetType(webpOpaqueSrc) as String? == UTType.webP.identifier)
+            #expect(webpFromOpaque.url.pathExtension == "webp")
+        } else {
+            #expect(CGImageSourceGetType(webpOpaqueSrc) as String? == UTType.jpeg.identifier)
+            #expect(webpFromOpaque.url.pathExtension == "jpg")
+        }
+
+        // Transparent HEIC -> WebP fallback preserves alpha via PNG when ImageIO lacks WebP encoder
+        let transparentHEIC = root.appendingPathComponent("alpha.heic")
+        try writeImage(image(width: 20, height: 20, alpha: true), type: .heic, to: transparentHEIC)
+        let webpFromAlpha = try UploadFiles.stageWithMetadata(transparentHEIC, directory: staging, id: UUID(),
+            options: .init(outputFormat: .webp), supportedDestinations: [UTType.jpeg.identifier, UTType.png.identifier])
+        let fallbackAlphaSrc = try #require(CGImageSourceCreateWithURL(webpFromAlpha.url as CFURL, nil))
+        #expect(CGImageSourceGetType(fallbackAlphaSrc) as String? == UTType.png.identifier)
+        #expect(webpFromAlpha.url.pathExtension == "png")
+
+        // Verify target resolver selects native WebP when host supports it, and AVIF->HEIC fallback when AVIF missing
+        let nativeWebPTarget = try UploadFiles.resolveOutputTarget(
+            options: .init(outputFormat: .webp), sourceType: UTType.png.identifier, sourceExtension: "png",
+            isHEIC: false, hasAlpha: { true }, resizing: false,
+            supportedDestinations: [UTType.webP.identifier, UTType.jpeg.identifier, UTType.png.identifier])
+        #expect(nativeWebPTarget.utTypeIdentifier == UTType.webP.identifier)
+        #expect(nativeWebPTarget.fileExtension == "webp")
+        #expect(nativeWebPTarget.converting)
+
+        let avifFallbackTarget = try UploadFiles.resolveOutputTarget(
+            options: .init(outputFormat: .avif), sourceType: UTType.png.identifier, sourceExtension: "png",
+            isHEIC: false, hasAlpha: { false }, resizing: false,
+            supportedDestinations: [UTType.heic.identifier, UTType.jpeg.identifier])
+        #expect(avifFallbackTarget.utTypeIdentifier == UTType.heic.identifier)
+        #expect(avifFallbackTarget.fileExtension == "heic")
+    }
+
+    @Test func jsonBase64StreamsArbitraryBinaryPayloadAndHandlesNonMultipleOf3Chunks() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("blob.bin")
+        let output = root.appendingPathComponent("body.json")
+        // Cross the 786,432-byte chunk boundary with +5 remainder bytes and binary values
+        let payload = Data((0..<(786_432 + 5)).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
+        try payload.write(to: file)
+
+        try UploadFiles.jsonBase64(
+            file: file,
+            body: UploadBody(kind: .jsonBase64,
+                             fields: ["branch": "main", "message": "upload \"你好\"\nline2", "content": "ignored-collision"],
+                             fileField: "content"),
+            to: output
+        )
+        let parsed = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: output)) as? [String: String])
+        #expect(parsed["branch"] == "main")
+        #expect(parsed["message"] == "upload \"你好\"\nline2")
+        let contentB64 = try #require(parsed["content"])
+        let decoded = try #require(Data(base64Encoded: contentB64))
+        #expect(decoded == payload)
+    }
+
     private static let sparseFileSize: Int64 = 256 * 1024 * 1024
     private static let sparseMarker = Data("uPic-cancellation-fixture".utf8)
 

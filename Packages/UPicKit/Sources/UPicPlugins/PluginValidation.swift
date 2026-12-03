@@ -119,9 +119,51 @@ public enum PluginNetworkPolicy {
               hasNoForbiddenRawURLCharacters(prepared.url),
               let url = URL(string: prepared.url) else { throw PluginFailure.invalidRequest }
         try validate(url: url, plugin: plugin, configuration: configuration)
+        try validateHeaders(prepared.headers, url: url)
+        if prepared.body.kind == .multipart {
+            guard let field = prepared.body.fileField, !field.isEmpty, field.utf8.count <= 128,
+                  safeMultipart(field), (prepared.body.fields?.count ?? 0) <= 64 else { throw PluginFailure.invalidRequest }
+            for (key, value) in prepared.body.fields ?? [:] {
+                guard !key.isEmpty, key.utf8.count <= 128, safeMultipart(key), value.utf8.count <= 65536 else { throw PluginFailure.invalidRequest }
+            }
+        } else if prepared.body.kind == .jsonBase64 {
+            guard let field = prepared.body.fileField, !field.isEmpty, field.utf8.count <= 128,
+                  (prepared.body.fields?.count ?? 0) <= 64 else { throw PluginFailure.invalidRequest }
+            for (key, value) in prepared.body.fields ?? [:] {
+                guard !key.isEmpty, key.utf8.count <= 128, value.utf8.count <= 65536 else { throw PluginFailure.invalidRequest }
+            }
+        }
+        if let preflights = prepared.preflight {
+            guard preflights.count <= 16 else { throw PluginFailure.invalidRequest }
+            for step in preflights {
+                guard step.method == "MKCOL",
+                      step.headers.count <= 64, step.url.utf8.count <= 8192,
+                      hasNoForbiddenRawURLCharacters(step.url),
+                      let stepURL = URL(string: step.url) else { throw PluginFailure.invalidRequest }
+                try validate(url: stepURL, plugin: plugin, configuration: configuration)
+                try validateHeaders(step.headers, url: stepURL)
+            }
+        }
+        if let result = prepared.resultURL { try validateResultURL(result) }
+    }
+
+    public static func validate(_ prepared: PreparedDelete, plugin: PluginPackage,
+                                configuration: [String: String]) throws {
+        guard ["DELETE", "POST"].contains(prepared.method),
+              prepared.headers.count <= 64, prepared.url.utf8.count <= 8192,
+              hasNoForbiddenRawURLCharacters(prepared.url),
+              let url = URL(string: prepared.url) else { throw PluginFailure.invalidRequest }
+        try validate(url: url, plugin: plugin, configuration: configuration)
+        try validateHeaders(prepared.headers, url: url)
+        if let body = prepared.body {
+            guard body.utf8.count <= 1024 * 1024 else { throw PluginFailure.resourceLimit }
+        }
+    }
+
+    private static func validateHeaders(_ headers: [String: String], url: URL) throws {
         let blocked = Set(["content-length", "transfer-encoding", "connection", "cookie", "proxy-authorization", "proxy-connection", "upgrade", "trailer", "te"])
-        guard Set(prepared.headers.keys.map { $0.lowercased() }).count == prepared.headers.count else { throw PluginFailure.invalidRequest }
-        for (name, value) in prepared.headers {
+        guard Set(headers.keys.map { $0.lowercased() }).count == headers.count else { throw PluginFailure.invalidRequest }
+        for (name, value) in headers {
             guard name.range(of: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$", options: .regularExpression) != nil,
                   !blocked.contains(name.lowercased()), value.utf8.count <= 16384,
                   !value.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else {
@@ -135,14 +177,6 @@ public enum PluginNetworkPolicy {
                 guard value.lowercased() == authority else { throw PluginFailure.invalidRequest }
             }
         }
-        if prepared.body.kind == .multipart {
-            guard let field = prepared.body.fileField, !field.isEmpty, field.utf8.count <= 128,
-                  safeMultipart(field), (prepared.body.fields?.count ?? 0) <= 64 else { throw PluginFailure.invalidRequest }
-            for (key, value) in prepared.body.fields ?? [:] {
-                guard !key.isEmpty, key.utf8.count <= 128, safeMultipart(key), value.utf8.count <= 65536 else { throw PluginFailure.invalidRequest }
-            }
-        }
-        if let result = prepared.resultURL { try validateResultURL(result) }
     }
 
     public static func validate(url: URL, plugin: PluginPackage, configuration: [String: String]) throws {

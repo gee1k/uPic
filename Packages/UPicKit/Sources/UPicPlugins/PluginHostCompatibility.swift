@@ -14,7 +14,7 @@ public enum PluginHostCompatibility {
     public static let supportedCapabilities: Set<String> = [
         "crypto.sha384", "crypto.sha512", "crypto.randombytes", "crypto.hkdf.sha256", "crypto.rsa.pkcs1v15.sha256",
         "crypto.aes.gcm", "crypto.chacha20poly1305", "crypto.bytes", "config.multiline", "crypto.ecdsa.p256.sha256",
-        "crypto.pbkdf2.sha256", "upload.naming", "metadata.localization"
+        "crypto.pbkdf2.sha256", "upload.naming", "metadata.localization", "object.delete"
     ]
 
     static func validate(_ manifest: PluginManifest, availableCapabilities: Set<String> = supportedCapabilities) throws {

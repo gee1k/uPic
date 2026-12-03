@@ -47,6 +47,37 @@ public struct QuickJSPluginRuntime: PluginExecuting {
         guard (result.remoteID?.utf8.count ?? 0) <= 4096 else { throw PluginFailure.resourceLimit }
         return result
     }
+    public func prepareDelete(plugin: PluginPackage, context: DeleteContext) async throws -> PreparedDelete {
+        guard plugin.manifest.supportsRemoteDelete else {
+            throw PluginFailure.unsupportedCapabilities(["object.delete"])
+        }
+        let data = try await invoke(plugin: plugin, hook: "prepareDelete", input: JSONEncoder().encode(context))
+        let prepared: PreparedDelete
+        do { prepared = try JSONDecoder().decode(PreparedDelete.self, from: data) }
+        catch { throw PluginFailure.executionFailed }
+        try PluginNetworkPolicy.validate(prepared, plugin: plugin, configuration: context.config)
+        return prepared
+    }
+    public func finishDelete(plugin: PluginPackage, context: DeleteContext, prepared: PreparedDelete,
+                             response: PluginResponse) async throws -> DeleteResult {
+        guard plugin.manifest.supportsRemoteDelete else {
+            throw PluginFailure.unsupportedCapabilities(["object.delete"])
+        }
+        var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context)) as! [String: Any]
+        value["prepared"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prepared))
+        value["response"] = [
+            "status": response.status,
+            "headers": response.headers,
+            "bodyText": response.body,
+            "body": response.body
+        ] as [String: Any]
+        let input = try JSONSerialization.data(withJSONObject: value)
+        let data = try await invoke(plugin: plugin, hook: "finishDelete", input: input)
+        let result: DeleteResult
+        do { result = try JSONDecoder().decode(DeleteResult.self, from: data) }
+        catch { throw PluginFailure.executionFailed }
+        return result
+    }
     private func invoke(plugin: PluginPackage, hook: String, input: Data) async throws -> Data {
         try Task.checkCancellation()
         let source = try await catalog.authorizedSource(for: plugin)

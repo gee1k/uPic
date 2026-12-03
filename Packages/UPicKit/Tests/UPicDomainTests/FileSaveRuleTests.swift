@@ -88,5 +88,30 @@ struct FileSaveRuleTests {
         #expect(old.uploadFilename == nil)
         #expect(old.effectiveUploadFilename == "old.jpeg")
         #expect(old.objectKey == "old/fixed.jpeg")
+        #expect(old.originalByteCount == nil)
+        #expect(old.uploadedByteCount == nil)
+    }
+
+    @Test func shortIDTimestampAndMD5TokensResolveDeterministicallyAndValidate() throws {
+        let options = FileSaveOptions(directoryMode: .custom, nameMode: .custom,
+            directoryTemplate: "{timestamp}/{shortid}", nameTemplate: "{filename}-{shortid}-{timestamp}-{md5}")
+        try options.validate(capability: .objectKey)
+
+        let preview = try options.resolve(filename: "photo.jpg", date: date, identifier: id, timeZone: utc)
+        #expect(preview.filename == "photo-01234567-1735689599-\(FileSaveRule.sampleContentMD5).jpg")
+        #expect(preview.objectKey == "1735689599/01234567/photo-01234567-1735689599-\(FileSaveRule.sampleContentMD5).jpg")
+
+        let customMD5 = "900150983CD24FB0D6963F7D28E17F72"
+        let actual = try options.resolve(filename: "photo.jpg", date: date, identifier: id,
+                                         timeZone: TimeZone(secondsFromGMT: 8 * 3600)!, contentMD5: customMD5)
+        #expect(actual.filename == "photo-01234567-1735689599-900150983cd24fb0d6963f7d28e17f72.jpg")
+        #expect(actual.objectKey == "1735689599/01234567/photo-01234567-1735689599-900150983cd24fb0d6963f7d28e17f72.jpg")
+
+        #expect(throws: FileSaveRuleError.self) {
+            _ = try options.resolve(filename: "photo.jpg", date: date, identifier: id, timeZone: utc, contentMD5: "../bad")
+        }
+        #expect(throws: FileSaveRuleError.self) {
+            _ = try options.resolve(filename: "photo.jpg", date: date, identifier: id, timeZone: utc, contentMD5: "short")
+        }
     }
 }
