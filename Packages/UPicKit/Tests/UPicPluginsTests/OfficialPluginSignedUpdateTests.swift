@@ -134,7 +134,7 @@ import UPicDomain
         #expect(try await catalog.updateSource(for: originalManifest.id) == source)
 
         func buildPackage(manifest: PluginManifest) throws -> Data {
-            try storeZip([
+            try makeStoreZip([
                 ("locales/en.json", enLocaleBytes),
                 ("locales/zh-Hans.json", zhLocaleBytes),
                 ("manifest.json", JSONEncoder().encode(manifest)),
@@ -305,7 +305,7 @@ import UPicDomain
     }
 }
 
-private func storeZip(_ entries: [(name: String, data: Data)]) -> Data {
+func makeStoreZip(_ entries: [(name: String, data: Data)]) -> Data {
     func crc32(_ data: Data) -> UInt32 {
         var crc: UInt32 = 0xffffffff
         for byte in data {

@@ -91,13 +91,34 @@ import UPicDomain
     func officialNamingUpgradePreservesSignedRawKeyAndEncodedWireRequest(name: String) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-naming-official-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let oldVersion = name == "s3" ? "0.1.6" : "0.1.5"
-        let archive = repository.appendingPathComponent("OfficialPlugins/dist/app.upic.\(name)-\(oldVersion).upicplugin")
-        let originalArchive = try Data(contentsOf: archive)
-        let before = try PluginCatalog(rootDirectory: root)
+        let source = repository.appendingPathComponent("OfficialPlugins/\(name)")
+        // Synthesize a pre-fileSaveCapability protocol-1 archive directly from tracked
+        // official sources so this regression test does not rely on gitignored dist/.
+        var legacyManifest = try JSONDecoder().decode(
+            PluginManifest.self,
+            from: Data(contentsOf: source.appendingPathComponent("manifest.json"))
+        )
+        legacyManifest.version = oldVersion
+        legacyManifest.sdkVersion = 1
+        legacyManifest.requiredCapabilities = nil
+        legacyManifest.fileSaveCapability = nil
+        legacyManifest.defaultLocale = nil
+        legacyManifest.localizations = nil
+        legacyManifest.updateURL = nil
+        legacyManifest.updatePublicKey = nil
+        let scriptBytes = try Data(contentsOf: source.appendingPathComponent("plugin.js"))
+        let originalArchive = makeStoreZip([
+            ("manifest.json", try JSONEncoder().encode(legacyManifest)),
+            ("plugin.js", scriptBytes),
+        ])
+        let archive = root.appendingPathComponent("app.upic.\(name)-\(oldVersion).upicplugin")
+        try originalArchive.write(to: archive)
+        let catalogRoot = root.appendingPathComponent("catalog")
+        let before = try PluginCatalog(rootDirectory: catalogRoot)
         let pinned = try await before.install(from: archive, trust: true)
-        let after = try PluginCatalog(rootDirectory: root,
-            bundledDirectories: [repository.appendingPathComponent("OfficialPlugins/\(name)")])
+        let after = try PluginCatalog(rootDirectory: catalogRoot, bundledDirectories: [source])
         let current = try await after.package(id: pinned.manifest.id)
         #expect(current.manifest.fileSaveCapability == .objectKey)
         #expect(current.manifest.sdkVersion == 2)

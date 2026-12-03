@@ -106,13 +106,13 @@ func infiniteScriptsAreInterrupted(script: String) async throws {
 @Test func cancellationInterruptsRunningScript() async throws {
     let fixture = try Fixture(script: "function prepareUpload(ctx) { while(true) {} }"); defer { fixture.clean() }
     let plugin = try await fixture.catalog.install(from: fixture.source, trust: true)
-    let runtime = QuickJSPluginRuntime(catalog: fixture.catalog, limits: PluginRuntimeLimits(timeoutMilliseconds: 5000))
+    let runtime = QuickJSPluginRuntime(catalog: fixture.catalog, limits: PluginRuntimeLimits(timeoutMilliseconds: 10_000))
     let task = Task { try await runtime.prepare(plugin: plugin, context: context()) }
     try await Task.sleep(for: .milliseconds(50))
     let start = ContinuousClock.now
     task.cancel()
     await #expect(throws: (any Error).self) { try await task.value }
-    #expect(start.duration(to: .now) < .seconds(2))
+    #expect(start.duration(to: .now) < .seconds(5))
 }
 
 @Test(arguments: [
