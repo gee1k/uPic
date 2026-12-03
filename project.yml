@@ -611,6 +611,7 @@ targets:
     platform: iOS
     sources:
       - Extensions/iOSWidgets
+      - Apps/iOS/UPicControlIntents.swift
       - Apps/iOS/UPicUploadActivityAttributes.swift
       - Apps/iOS/UPicWidgetSnapshot.swift
       - Config/Localizations/uPic-iOS-Widgets
@@ -628,6 +629,7 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) UPIC_WIDGET_EXTENSION
     info:
       path: Config/iOS-Widgets-Info.plist
       properties:

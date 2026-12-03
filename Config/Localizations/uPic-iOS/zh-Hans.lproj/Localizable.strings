@@ -28,9 +28,14 @@
 "Upload Complete" = "上传完成";
 "%lld files uploaded" = "已上传 %lld 个文件";
 "%lld uploaded, %lld failed" = "%lld 个已上传，%lld 个失败";
+"%lld uploaded, %lld cancelled" = "%lld 个已上传，%lld 个已取消";
 "Upload Failed" = "上传失败";
 "Upload Cancelled" = "上传已取消";
 "Preparing upload…" = "正在准备上传…";
 "Preparing %lld files…" = "正在准备 %lld 个文件…";
 "Uploading 1 file…" = "正在上传 1 个文件…";
 "Uploading %lld files…" = "正在上传 %lld 个文件…";
+"Upload Clipboard" = "上传剪贴板";
+"Opens uPic and immediately uploads the current clipboard content." = "打开 uPic 并立即上传当前剪贴板内容。";
+"Upload Latest Screenshot" = "上传最新截图";
+"Opens uPic and immediately uploads your latest screenshot." = "打开 uPic 并立即上传相册中最近一张截图。";

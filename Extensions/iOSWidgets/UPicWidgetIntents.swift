@@ -40,31 +40,3 @@ struct CopyRecentUploadLinkIntent: AppIntent {
         return .result()
     }
 }
-
-/// Lightweight Control Center action that hands off to the containing iOS app via
-/// its sandbox-safe `upic://upload-clipboard` route so clipboard reading, upload
-/// execution, and Live Activity updates run in the main app process.
-struct TriggerClipboardUploadControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Upload Clipboard"
-    static let description = IntentDescription("Opens uPic and immediately uploads the current clipboard content.")
-    static let isDiscoverable = false
-    static let openAppWhenRun = true
-
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(URL(string: "upic://upload-clipboard")!))
-    }
-}
-
-/// Lightweight Control Center action that hands off to the containing iOS app via
-/// its sandbox-safe `upic://upload-latest-screenshot` route so PhotoKit access,
-/// upload execution, and Live Activity updates run in the main app process.
-struct TriggerLatestScreenshotUploadControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Upload Latest Screenshot"
-    static let description = IntentDescription("Opens uPic and immediately uploads your latest screenshot.")
-    static let isDiscoverable = false
-    static let openAppWhenRun = true
-
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(URL(string: "upic://upload-latest-screenshot")!))
-    }
-}

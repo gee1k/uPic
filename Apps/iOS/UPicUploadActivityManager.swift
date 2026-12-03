@@ -10,22 +10,63 @@ import UPicDomain
 @MainActor final class UPicUploadActivityManager {
     static let shared = UPicUploadActivityManager()
 
+    private struct PendingCopyRegistration {
+        let generation: UUID
+        let jobIDs: Set<UUID>
+        let handler: @MainActor ([UploadJob]) -> Bool
+    }
+
     /// Tracks only the Sendable activity identifier on the MainActor; all async
-    /// ActivityKit `update`/`end` operations look up the activity off-actor so
-    /// non-Sendable `Activity` instances never cross isolation boundaries.
+    /// ActivityKit `update`/`end` operations look up specific captured IDs off-actor
+    /// so non-Sendable `Activity` instances never cross isolation boundaries and
+    /// older cleanup tasks can never terminate a newly started activity.
     private var activeActivityID: String?
     private var trackedGeneration: UUID?
     private var trackedJobIDs: Set<UUID> = []
     private var completedBatchSignatures: Set<Set<UUID>> = []
     private var lastState: UPicUploadActivityAttributes.ContentState?
+    private var armedCopyRegistration: (generation: UUID, handler: @MainActor ([UploadJob]) -> Bool)?
+    private var pendingCopyRegistrations: [PendingCopyRegistration] = []
 
     private init() {}
 
+    /// Arms a copy hook right before a quick-action `model.upload(...)` call so even
+    /// an upload that finishes during `upload()`'s own `refresh()` binds to its batch IDs.
+    func armNextBatchCopyHandler(
+        generation: UUID,
+        handler: @escaping @MainActor ([UploadJob]) -> Bool
+    ) {
+        armedCopyRegistration = (generation, handler)
+    }
+
+    func disarmNextBatchCopyHandler() {
+        armedCopyRegistration = nil
+    }
+
+    /// Ends only stale activities captured synchronously before any new request starts.
     func cleanupStaleActivities() {
         let keepID = activeActivityID
+        let staleIDs = Set(Activity<UPicUploadActivityAttributes>.activities.map(\.id))
+            .filter { $0 != keepID }
+        guard !staleIDs.isEmpty else { return }
         Task {
-            await Self.endAllActivities(excluding: keepID)
+            await Self.endActivities(withIDs: staleIDs)
         }
+    }
+
+    /// Registers a synchronous MainActor copy hook to run right as the tracked batch
+    /// reaches a terminal state — before ending the Live Activity — so the completion
+    /// banner reliably reflects `copiedLinkAvailable = true`.
+    func registerCompletionCopyHandler(
+        for jobIDs: Set<UUID>,
+        generation: UUID,
+        handler: @escaping @MainActor ([UploadJob]) -> Bool
+    ) {
+        guard !jobIDs.isEmpty else { return }
+        pendingCopyRegistrations.removeAll { $0.generation != generation || $0.jobIDs == jobIDs }
+        pendingCopyRegistrations.append(
+            PendingCopyRegistration(generation: generation, jobIDs: jobIDs, handler: handler)
+        )
     }
 
     func beginTracking(
@@ -35,11 +76,15 @@ import UPicDomain
         destinations: [Destination]
     ) {
         guard !ids.isEmpty else { return }
-        if trackedGeneration != generation {
+        if let trackedGeneration, trackedGeneration != generation {
             endAllImmediately()
         }
         trackedGeneration = generation
         trackedJobIDs.formUnion(ids)
+        if let armed = armedCopyRegistration, armed.generation == generation {
+            armedCopyRegistration = nil
+            registerCompletionCopyHandler(for: Set(ids), generation: generation, handler: armed.handler)
+        }
 
         let trackedJobs = jobs.filter { trackedJobIDs.contains($0.id) }
         let destination = trackedJobs.first?.destination
@@ -102,10 +147,32 @@ import UPicDomain
             return
         }
 
+        let allTerminal = trackedJobs.allSatisfy(\.state.isTerminal)
+        var effectiveCopied = copiedLinkAvailable
+        if allTerminal, let generation {
+            let matchingIndices = pendingCopyRegistrations.indices.filter { index in
+                let registration = pendingCopyRegistrations[index]
+                return registration.generation == generation
+                    && !registration.jobIDs.isDisjoint(with: trackedJobIDs)
+            }
+            if !matchingIndices.isEmpty {
+                let matched = matchingIndices.map { pendingCopyRegistrations[$0] }
+                for index in matchingIndices.reversed() {
+                    pendingCopyRegistrations.remove(at: index)
+                }
+                for registration in matched {
+                    let batchJobs = trackedJobs.filter { registration.jobIDs.contains($0.id) }
+                    if registration.handler(batchJobs) {
+                        effectiveCopied = true
+                    }
+                }
+            }
+        }
+
         let state = buildState(
             from: trackedJobs,
             totalExpected: max(trackedJobIDs.count, trackedJobs.count),
-            copiedLinkAvailable: copiedLinkAvailable
+            copiedLinkAvailable: effectiveCopied
         )
 
         if activeActivityID == nil,
@@ -146,16 +213,21 @@ import UPicDomain
     }
 
     func endAllImmediately() {
-        let currentID = activeActivityID
+        // Capture exact IDs synchronously so any new Activity started right after
+        // this call is never terminated by this cleanup Task.
+        var idsToEnd = Set(Activity<UPicUploadActivityAttributes>.activities.map(\.id))
+        if let currentID = activeActivityID {
+            idsToEnd.insert(currentID)
+        }
         activeActivityID = nil
         trackedJobIDs.removeAll()
         trackedGeneration = nil
         lastState = nil
+        armedCopyRegistration = nil
+        pendingCopyRegistrations.removeAll()
+        guard !idsToEnd.isEmpty else { return }
         Task {
-            if let currentID {
-                await Self.endActivity(id: currentID, finalState: nil, dismissImmediately: true)
-            }
-            await Self.endAllActivities(excluding: nil)
+            await Self.endActivities(withIDs: idsToEnd)
         }
     }
 
@@ -207,8 +279,8 @@ import UPicDomain
         await activity.end(content, dismissalPolicy: policy)
     }
 
-    @concurrent private static func endAllActivities(excluding keepID: String?) async {
-        for activity in Activity<UPicUploadActivityAttributes>.activities where activity.id != keepID {
+    @concurrent private static func endActivities(withIDs ids: Set<String>) async {
+        for activity in Activity<UPicUploadActivityAttributes>.activities where ids.contains(activity.id) {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
@@ -244,13 +316,22 @@ import UPicDomain
                 summaryText = total == 1
                     ? String(localized: "Upload Complete")
                     : String.localizedStringWithFormat(String(localized: "%lld files uploaded"), Int64(succeeded))
-            } else if succeeded > 0 && failed > 0 {
+            } else if succeeded > 0 {
                 phase = .partialFailure
-                summaryText = String.localizedStringWithFormat(
-                    String(localized: "%lld uploaded, %lld failed"),
-                    Int64(succeeded),
-                    Int64(failed)
-                )
+                if failed > 0 {
+                    summaryText = String.localizedStringWithFormat(
+                        String(localized: "%lld uploaded, %lld failed"),
+                        Int64(succeeded),
+                        Int64(failed)
+                    )
+                } else {
+                    let cancelledCount = max(1, total - succeeded)
+                    summaryText = String.localizedStringWithFormat(
+                        String(localized: "%lld uploaded, %lld cancelled"),
+                        Int64(succeeded),
+                        Int64(cancelledCount)
+                    )
+                }
             } else if failed > 0 {
                 phase = .failed
                 summaryText = String(localized: "Upload Failed")

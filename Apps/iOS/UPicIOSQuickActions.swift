@@ -6,8 +6,8 @@ import UPicEngine
 import UPicLocalization
 import UPicUI
 
-/// Handles sandbox-safe `upic://` automation routes on iOS (invoked by Control Center
-/// widgets, Home Screen widgets, or external triggers). Never accepts local file paths.
+/// Handles sandbox-safe iOS quick upload actions invoked by Control Center widgets
+/// (via shared `AppIntent`s) and `upic://` automation routes. Never accepts local file paths.
 @MainActor enum UPicIOSQuickActions {
     private static var activeActionTask: Task<Void, Never>?
 
@@ -30,6 +30,24 @@ import UPicUI
         default:
             break
         }
+    }
+
+    static func performClipboardUpload(model: AppModel) async {
+        activeActionTask?.cancel()
+        let task = Task { @MainActor in
+            await uploadClipboard(model: model)
+        }
+        activeActionTask = task
+        await task.value
+    }
+
+    static func performLatestScreenshotUpload(model: AppModel) async {
+        activeActionTask?.cancel()
+        let task = Task { @MainActor in
+            await uploadLatestScreenshot(model: model)
+        }
+        activeActionTask = task
+        await task.value
     }
 
     private static func runExclusive(_ work: @escaping @MainActor () async -> Void) {
@@ -113,34 +131,59 @@ import UPicUI
         generation: UUID,
         model: AppModel
     ) async {
+        var didCopy = false
+        let performCopy: @MainActor ([UploadJob]) -> Bool = { jobs in
+            guard !didCopy else { return true }
+            let ordered = jobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+                .sorted { $0.position < $1.position }
+            guard !ordered.isEmpty else { return false }
+            let preferences = model.snapshot.preferences
+            let formatted = ordered.compactMap { job -> String? in
+                guard let rawURL = job.resultURL else { return nil }
+                return UPicIntentLinkFormatter.format(
+                    url: rawURL,
+                    filename: job.filename,
+                    option: .appDefault,
+                    preferences: preferences,
+                    destination: destination
+                )
+            }.joined(separator: "\n")
+            guard !formatted.isEmpty, model.copy(formatted) else { return false }
+            didCopy = true
+            model.uploadNotice = L10n.tr("已复制 \(ordered.count) 个链接")
+            UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
+            return true
+        }
+
+        // Arm before `model.upload` so even a sub-millisecond completion during
+        // `upload`'s initial `refresh()` binds to this batch and copies before
+        // Live Activity termination.
+        UPicUploadActivityManager.shared.armNextBatchCopyHandler(
+            generation: generation,
+            handler: performCopy
+        )
+        defer { UPicUploadActivityManager.shared.disarmNextBatchCopyHandler() }
+
         let ids = await model.upload(urls, to: destination, expectedGeneration: generation)
         guard !ids.isEmpty else { return }
 
         let tracked = Set(ids)
+        if !didCopy {
+            UPicUploadActivityManager.shared.registerCompletionCopyHandler(
+                for: tracked,
+                generation: generation,
+                handler: performCopy
+            )
+        }
+
         while !Task.isCancelled {
             await model.refresh()
             guard model.snapshotGeneration == generation else { return }
             let jobs = model.snapshot.jobs.filter { tracked.contains($0.id) }
             guard !jobs.isEmpty else { return }
             if jobs.allSatisfy(\.state.isTerminal) {
-                let ordered = jobs.filter { $0.state == .succeeded && $0.resultURL != nil }
-                    .sorted { $0.position < $1.position }
-                if !ordered.isEmpty {
-                    let preferences = model.snapshot.preferences
-                    let formatted = ordered.compactMap { job -> String? in
-                        guard let rawURL = job.resultURL else { return nil }
-                        return UPicIntentLinkFormatter.format(
-                            url: rawURL,
-                            filename: job.filename,
-                            option: .appDefault,
-                            preferences: preferences,
-                            destination: destination
-                        )
-                    }.joined(separator: "\n")
-                    let copied = !formatted.isEmpty && model.copy(formatted)
-                    if copied {
-                        model.uploadNotice = L10n.tr("已复制 \(ordered.count) 个链接")
-                    }
+                if !didCopy {
+                    let copied = performCopy(jobs)
                     UPicUploadActivityManager.shared.observe(
                         jobs: model.snapshot.jobs,
                         generation: generation,

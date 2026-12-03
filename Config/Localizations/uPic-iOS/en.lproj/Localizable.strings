@@ -28,9 +28,14 @@
 "Upload Complete" = "Upload Complete";
 "%lld files uploaded" = "%lld files uploaded";
 "%lld uploaded, %lld failed" = "%lld uploaded, %lld failed";
+"%lld uploaded, %lld cancelled" = "%lld uploaded, %lld cancelled";
 "Upload Failed" = "Upload Failed";
 "Upload Cancelled" = "Upload Cancelled";
 "Preparing upload…" = "Preparing upload…";
 "Preparing %lld files…" = "Preparing %lld files…";
 "Uploading 1 file…" = "Uploading 1 file…";
 "Uploading %lld files…" = "Uploading %lld files…";
+"Upload Clipboard" = "Upload Clipboard";
+"Opens uPic and immediately uploads the current clipboard content." = "Opens uPic and immediately uploads the current clipboard content.";
+"Upload Latest Screenshot" = "Upload Latest Screenshot";
+"Opens uPic and immediately uploads your latest screenshot." = "Opens uPic and immediately uploads your latest screenshot.";
