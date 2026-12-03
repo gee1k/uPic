@@ -22,25 +22,67 @@ struct OutputTemplateDraft: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.saved.utf8.elementsEqual(rhs.saved.utf8) && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
+
+    static func addingPreset(named rawName: String, template: String,
+                             to presets: [OutputTemplatePreset]) -> [OutputTemplatePreset]? {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, OutputFormat.isValidCustomTemplate(template) else { return nil }
+        var updated = presets
+        if let existingIndex = updated.firstIndex(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            updated[existingIndex].name = name
+            updated[existingIndex].template = template
+        } else {
+            updated.append(OutputTemplatePreset(name: name, template: template))
+        }
+        return updated
+    }
+
+    static func removingPreset(id: UUID, from presets: [OutputTemplatePreset]) -> [OutputTemplatePreset] {
+        presets.filter { $0.id != id }
+    }
 }
 
 struct OutputTemplateEditor: View {
     let model: AppModel
     let template: String
+    let presets: [OutputTemplatePreset]
+    let encodeURLPath: Bool
     let generation: UUID?
     @State private var draft: OutputTemplateDraft
     @State private var saving = false
     @State private var savedMessage = false
+    @State private var addingPreset = false
+    @State private var newPresetName = ""
     @ScaledMetric(relativeTo: .body) private var editorHeight = 82.0
 
-    init(model: AppModel, template: String, generation: UUID?) {
-        self.model = model; self.template = template; self.generation = generation
+    init(model: AppModel, template: String, presets: [OutputTemplatePreset] = [],
+         encodeURLPath: Bool = false, generation: UUID?) {
+        self.model = model
+        self.template = template
+        self.presets = presets
+        self.encodeURLPath = encodeURLPath
+        self.generation = generation
         _draft = State(initialValue: OutputTemplateDraft(saved: template))
     }
 
+    private var starterTemplates: [(name: String, template: String)] {
+        [
+            ("BBCode", "[img]{url}[/img]"),
+            (L10n.tr("Markdown 链接"), "[{filename}]({url})"),
+            (L10n.tr("HTML 居中图片"), "<p align=\"center\"><img src=\"{url}\" alt=\"{filename}\" /></p>")
+        ]
+    }
+
     var body: some View {
-        let renderedPreview = OutputFormat.custom.render(url: "https://example.com/photo.jpg", filename: "photo.jpg", template: draft.text)
+        let sampleURL = encodeURLPath ? "https://example.com/my photo.jpg" : "https://example.com/photo.jpg"
+        let renderedPreview = OutputFormat.custom.render(
+            url: sampleURL,
+            filename: "photo.jpg",
+            template: draft.text,
+            encodeURLPath: encodeURLPath
+        )
         VStack(alignment: .leading, spacing: 10) {
+            presetsBar
             NativePlainTextEditor(text: $draft.text, accessibilityLabel: L10n.tr("自定义模板"),
                                   accessibilityIdentifier: "settings.outputTemplate", isEditable: !saving)
                 .frame(height: editorHeight)
@@ -54,8 +96,30 @@ struct OutputTemplateEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.11), lineWidth: 1))
                 #endif
                 .disabled(saving)
-            Text(L10n.tr("{url} 插入链接，{filename} 插入文件名。"))
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text(L10n.tr("{url} 插入链接，{filename} 插入文件名。"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Menu {
+                    ForEach(starterTemplates, id: \.name) { starter in
+                        Button(starter.name) {
+                            draft.text = starter.template
+                        }
+                    }
+                } label: {
+                    Label(L10n.tr("常用模板"), systemImage: "sparkles")
+                        .font(.caption.weight(.medium))
+                }
+                .fixedSize()
+                #if os(macOS)
+                .menuStyle(.borderlessButton)
+                #endif
+                .disabled(saving)
+                .accessibilityIdentifier("settings.outputTemplate.starters")
+            }
+            if addingPreset {
+                addPresetRow
+            }
             if !OutputFormat.isValidCustomTemplate(draft.text) {
                 Label(L10n.tr("模板不能为空。输入内容后再保存。"), systemImage: "exclamationmark.circle.fill")
                     .font(.caption).foregroundStyle(.red)
@@ -118,6 +182,25 @@ struct OutputTemplateEditor: View {
                     #endif
                 }
                 Spacer()
+                if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
+                    Button {
+                        newPresetName = ""
+                        addingPreset = true
+                    } label: {
+                        #if os(iOS)
+                        Text(L10n.tr("存为预设"))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(UPicTheme.brandAzure)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+                        #else
+                        Text(L10n.tr("存为预设"))
+                        #endif
+                    }
+                    .disabled(saving || generation == nil)
+                    .accessibilityIdentifier("settings.outputTemplate.addPreset")
+                }
                 if draft.isModified {
                     Button { draft.restoreSaved(); savedMessage = false } label: {
                         #if os(iOS)
@@ -167,6 +250,111 @@ struct OutputTemplateEditor: View {
         }
         .onChange(of: Data(template.utf8)) { _, _ in draft.receive(template) }
         .onChange(of: Data(draft.text.utf8)) { _, _ in if draft.isModified { savedMessage = false } }
+    }
+
+    @ViewBuilder
+    private var presetsBar: some View {
+        if !presets.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L10n.tr("模板预设"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(presets) { preset in
+                            let isActive = preset.template.utf8.elementsEqual(draft.text.utf8)
+                            HStack(spacing: 4) {
+                                Button {
+                                    draft.text = preset.template
+                                    save(preset.template)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if isActive {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption2.weight(.bold))
+                                        }
+                                        Text(preset.name)
+                                            .font(.caption.weight(isActive ? .semibold : .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(isActive ? .white : .primary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(saving)
+
+                                Button {
+                                    removePreset(preset)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(isActive ? .white.opacity(0.85) : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(saving)
+                                .accessibilityLabel(L10n.tr("删除预设 \(preset.name)"))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(isActive ? AnyShapeStyle(UPicTheme.brandGradient) : AnyShapeStyle(Color.primary.opacity(0.065)))
+                            )
+                            .accessibilityIdentifier("settings.outputTemplate.preset.\(preset.id.uuidString)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var addPresetRow: some View {
+        HStack(spacing: 8) {
+            TextField(L10n.tr("预设名称（例如：BBCode）"), text: $newPresetName)
+                .textFieldStyle(.roundedBorder)
+                .disabled(saving)
+                .onSubmit { saveNewPreset() }
+                .accessibilityIdentifier("settings.outputTemplate.presetName")
+            Button(L10n.tr("添加")) { saveNewPreset() }
+                .disabled(saving || generation == nil || newPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !OutputFormat.isValidCustomTemplate(draft.text))
+                .accessibilityIdentifier("settings.outputTemplate.confirmPreset")
+            Button(L10n.tr("取消")) {
+                addingPreset = false
+                newPresetName = ""
+            }
+            .disabled(saving)
+        }
+        #if os(macOS)
+        .controlSize(.small)
+        #endif
+    }
+
+    private func saveNewPreset() {
+        guard !saving, let generation, generation == model.snapshotGeneration else { return }
+        guard let updated = OutputTemplateDraft.addingPreset(named: newPresetName, template: draft.text, to: presets) else { return }
+        let currentTemplate = draft.text
+        saving = true
+        Task {
+            defer { saving = false }
+            await model.updatePreferences(
+                changes: [.outputTemplate(currentTemplate), .customOutputTemplates(updated)],
+                expectedGeneration: generation
+            )
+            guard generation == model.snapshotGeneration else { return }
+            draft = OutputTemplateDraft(saved: currentTemplate)
+            addingPreset = false
+            newPresetName = ""
+            savedMessage = true
+        }
+    }
+
+    private func removePreset(_ preset: OutputTemplatePreset) {
+        guard !saving, let generation, generation == model.snapshotGeneration else { return }
+        let updated = OutputTemplateDraft.removingPreset(id: preset.id, from: presets)
+        saving = true
+        Task {
+            defer { saving = false }
+            await model.updatePreferences(changes: [.customOutputTemplates(updated)], expectedGeneration: generation)
+        }
     }
 
     private func save(_ value: String) {

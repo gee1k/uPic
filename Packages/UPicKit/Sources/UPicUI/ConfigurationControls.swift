@@ -1,4 +1,5 @@
 import SwiftUI
+import UPicDomain
 import UPicLocalization
 
 /// Shared icon alignment for native form actions. The Form supplies row height
@@ -96,6 +97,10 @@ struct ConfigurationToggleRow: View {
     }
 }
 
+private enum ImageFormatPresentation {
+    static let orderedFormats: [ImageOutputFormat] = [.original, .webp, .avif, .jpeg, .png]
+}
+
 /// Explanations belong below the native group, while editable values stay in
 /// its rows. In particular, help must not displace or enlarge the last toggle.
 struct ImageProcessingOptionsSection: View {
@@ -106,6 +111,20 @@ struct ImageProcessingOptionsSection: View {
     @Binding var quality: Double
     @Binding var convert: Bool
     @Binding var stripLocation: Bool
+    @Binding var outputFormat: ImageOutputFormat
+
+    init(isExpanded: Binding<Bool>, resize: Binding<Bool>, maximumDimension: Binding<Int>,
+         compress: Binding<Bool>, quality: Binding<Double>, convert: Binding<Bool>,
+         stripLocation: Binding<Bool>, outputFormat: Binding<ImageOutputFormat> = .constant(.original)) {
+        _isExpanded = isExpanded
+        _resize = resize
+        _maximumDimension = maximumDimension
+        _compress = compress
+        _quality = quality
+        _convert = convert
+        _stripLocation = stripLocation
+        _outputFormat = outputFormat
+    }
 
     var body: some View {
         Section {
@@ -119,11 +138,11 @@ struct ImageProcessingOptionsSection: View {
             if isExpanded {
                 ImageProcessingOptionsEditor(resize: $resize, maximumDimension: $maximumDimension,
                                              compress: $compress, quality: $quality, convert: $convert,
-                                             stripLocation: $stripLocation)
+                                             stripLocation: $stripLocation, outputFormat: $outputFormat)
             }
         } footer: {
             if isExpanded {
-                Text(L10n.tr("移除照片中的位置和描述信息，保留颜色与方向。所有处理只影响上传副本。"))
+                Text(L10n.tr("转换格式、缩放或压缩仅影响上传副本，保留颜色与方向。"))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("destination.image.help")
             }
@@ -139,9 +158,36 @@ struct MacImageProcessingOptionsEditor: View {
     @Binding var quality: Double
     @Binding var convert: Bool
     @Binding var stripLocation: Bool
+    @Binding var outputFormat: ImageOutputFormat
+
+    init(resize: Binding<Bool>, maximumDimension: Binding<Int>,
+         compress: Binding<Bool>, quality: Binding<Double>, convert: Binding<Bool>,
+         stripLocation: Binding<Bool>, outputFormat: Binding<ImageOutputFormat> = .constant(.original)) {
+        _resize = resize
+        _maximumDimension = maximumDimension
+        _compress = compress
+        _quality = quality
+        _convert = convert
+        _stripLocation = stripLocation
+        _outputFormat = outputFormat
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Text(L10n.tr("输出格式"))
+                Spacer(minLength: 8)
+                Picker(L10n.tr("输出格式"), selection: $outputFormat) {
+                    ForEach(ImageFormatPresentation.orderedFormats, id: \.self) { format in
+                        Text(format.label).tag(format)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 160, alignment: .trailing)
+                .accessibilityIdentifier("destination.image.outputFormat")
+            }
+            .frame(minHeight: 28)
+            Divider()
             macToggleRow(L10n.tr("限制图片尺寸"), isOn: $resize, identifier: "destination.image.resize")
             if resize {
                 HStack(spacing: 12) {
@@ -156,27 +202,32 @@ struct MacImageProcessingOptionsEditor: View {
                 .padding(.leading, 12)
                 .padding(.vertical, 2)
             }
-            Divider()
-            macToggleRow(L10n.tr("调整 JPEG 质量"), isOn: $compress, identifier: "destination.image.compress")
-            if compress {
-                HStack(spacing: 12) {
-                    Text(L10n.tr("质量"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Slider(value: $quality, in: 0.1...1)
-                        .frame(maxWidth: 200)
-                        .accessibilityLabel(L10n.tr("JPEG 质量"))
-                        .accessibilityIdentifier("destination.image.quality")
-                    Text("\(Int(quality * 100))%")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 38, alignment: .trailing)
+            if outputFormat != .png {
+                Divider()
+                macToggleRow(outputFormat == .original ? L10n.tr("调整 JPEG 质量") : L10n.tr("调整压缩质量"),
+                             isOn: $compress, identifier: "destination.image.compress")
+                if compress {
+                    HStack(spacing: 12) {
+                        Text(L10n.tr("质量"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Slider(value: $quality, in: 0.1...1)
+                            .frame(maxWidth: 200)
+                            .accessibilityLabel(L10n.tr("压缩质量"))
+                            .accessibilityIdentifier("destination.image.quality")
+                        Text("\(Int(quality * 100))%")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                    .padding(.leading, 12)
+                    .padding(.vertical, 2)
                 }
-                .padding(.leading, 12)
-                .padding(.vertical, 2)
             }
-            Divider()
-            macToggleRow(L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert, identifier: "destination.image.convert")
+            if outputFormat == .original {
+                Divider()
+                macToggleRow(L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert, identifier: "destination.image.convert")
+            }
             Divider()
             HStack(spacing: 8) {
                 Text(L10n.tr("移除位置与描述信息"))
@@ -218,30 +269,53 @@ struct ImageProcessingOptionsEditor: View {
     @Binding var quality: Double
     @Binding var convert: Bool
     @Binding var stripLocation: Bool
+    @Binding var outputFormat: ImageOutputFormat
+
+    init(resize: Binding<Bool>, maximumDimension: Binding<Int>,
+         compress: Binding<Bool>, quality: Binding<Double>, convert: Binding<Bool>,
+         stripLocation: Binding<Bool>, outputFormat: Binding<ImageOutputFormat> = .constant(.original)) {
+        _resize = resize
+        _maximumDimension = maximumDimension
+        _compress = compress
+        _quality = quality
+        _convert = convert
+        _stripLocation = stripLocation
+        _outputFormat = outputFormat
+    }
 
     var body: some View {
+        Picker(L10n.tr("输出格式"), selection: $outputFormat) {
+            ForEach(ImageFormatPresentation.orderedFormats, id: \.self) { format in
+                Text(format.label).tag(format)
+            }
+        }
+        .accessibilityIdentifier("destination.image.outputFormat")
         ConfigurationToggleRow(title: L10n.tr("限制图片尺寸"), isOn: $resize)
             .accessibilityIdentifier("destination.image.resize")
         if resize {
             Stepper(L10n.tr("最长边 \(maximumDimension) 像素"), value: $maximumDimension, in: 256...8192, step: 256)
                 .accessibilityIdentifier("destination.image.maximumDimension")
         }
-        ConfigurationToggleRow(title: L10n.tr("调整 JPEG 质量"), isOn: $compress)
-            .accessibilityIdentifier("destination.image.compress")
-        if compress {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(L10n.tr("质量"))
-                    Spacer(minLength: 8)
-                    Text("\(Int(quality * 100))%").monospacedDigit().foregroundStyle(.secondary)
+        if outputFormat != .png {
+            ConfigurationToggleRow(title: outputFormat == .original ? L10n.tr("调整 JPEG 质量") : L10n.tr("调整压缩质量"), isOn: $compress)
+                .accessibilityIdentifier("destination.image.compress")
+            if compress {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L10n.tr("质量"))
+                        Spacer(minLength: 8)
+                        Text("\(Int(quality * 100))%").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Slider(value: $quality, in: 0.1...1)
+                        .accessibilityLabel(L10n.tr("压缩质量"))
+                        .accessibilityIdentifier("destination.image.quality")
                 }
-                Slider(value: $quality, in: 0.1...1)
-                    .accessibilityLabel(L10n.tr("JPEG 质量"))
-                    .accessibilityIdentifier("destination.image.quality")
             }
         }
-        ConfigurationToggleRow(title: L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert)
-            .accessibilityIdentifier("destination.image.convert")
+        if outputFormat == .original {
+            ConfigurationToggleRow(title: L10n.tr("将 HEIC 转为 JPEG"), isOn: $convert)
+                .accessibilityIdentifier("destination.image.convert")
+        }
         ConfigurationToggleRow(title: L10n.tr("移除位置与描述信息"), isOn: $stripLocation)
             .accessibilityIdentifier("destination.image.stripLocation")
     }

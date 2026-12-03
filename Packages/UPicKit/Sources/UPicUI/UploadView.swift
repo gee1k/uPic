@@ -7,6 +7,8 @@ import UPicDomain
 import UPicEngine
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 struct UploadView: View {
@@ -40,6 +42,7 @@ struct UploadView: View {
     @State private var legacyOnDeviceSummary: LegacyOnDeviceSummary?
     @State private var editingDestination: Destination?
     @State private var showingPlugins = false
+    @State private var showingRemoteURLSheet = false
     private var batches: [UploadBatch] { UploadBatch.group(model.jobs) }
     private var destination: Destination? { model.destinations.first { $0.id == model.selectedDestinationID } }
     private var targetIsReady: Bool { model.canUploadToSelectedDestination }
@@ -51,6 +54,9 @@ struct UploadView: View {
                 Task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
             }) { LegacyImportView(model: model, autoLoadOnDevice: true) }
             .sheet(item: $editingDestination) { DestinationEditor(model: model, existing: $0) }
+            .sheet(isPresented: $showingRemoteURLSheet) {
+                RemoteURLUploadSheet(model: model, initialDestinationID: model.selectedDestinationID)
+            }
             #if os(iOS)
             .sheet(isPresented: $showingPlugins) {
                 NavigationStack {
@@ -64,7 +70,7 @@ struct UploadView: View {
                 HistoryPreviewView(
                     record: record,
                     thumbnailData: historyThumbnailData(model: model, record: record),
-                    copy: { model.copy(model.output(url: record.url, filename: record.filename)) }
+                    copy: { model.copy(model.output(for: record)) }
                 )
             }
             .sheet(item: $detailRecord) { record in
@@ -76,6 +82,7 @@ struct UploadView: View {
             }
             .onChange(of: model.snapshotGeneration) { _, _ in
                 cancelPhotoSelection()
+                showingRemoteURLSheet = false
                 #if os(iOS)
                 cancelDrop()
                 previewRecord = nil
@@ -274,6 +281,7 @@ struct UploadView: View {
 
     private var iosOutputFormatMenu: some View {
         let generation = model.snapshotGeneration
+        let presets = model.snapshot.preferences.customOutputTemplates
         let formatBinding = Binding<OutputFormat>(
             get: { model.snapshot.preferences.outputFormat },
             set: { format in
@@ -287,6 +295,29 @@ struct UploadView: View {
                     Text(format.label).tag(format)
                 }
             }.pickerStyle(.inline)
+            if !presets.isEmpty {
+                Divider()
+                Menu(L10n.tr("模板预设")) {
+                    ForEach(presets) { preset in
+                        Button {
+                            guard let generation, generation == model.snapshotGeneration else { return }
+                            Task {
+                                await model.updatePreferences(
+                                    changes: [.outputFormat(.custom), .outputTemplate(preset.template)],
+                                    expectedGeneration: generation
+                                )
+                            }
+                        } label: {
+                            if model.snapshot.preferences.outputFormat == .custom
+                                && model.snapshot.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
+                                Label(preset.name, systemImage: "checkmark")
+                            } else {
+                                Text(preset.name)
+                            }
+                        }
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "link")
@@ -340,6 +371,18 @@ struct UploadView: View {
                     }
                     .padding(16)
                     .iosFlagshipCard()
+                }
+                if model.isDownloadingRemoteURL {
+                    HStack(spacing: 12) {
+                        ProgressView().controlSize(.small).tint(UPicTheme.brandAzure)
+                        Text(L10n.tr("正在下载远端文件…"))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .iosFlagshipCard()
+                    .accessibilityIdentifier("upload.remoteDownloading")
                 }
 
                 iosHeroDeck
@@ -430,11 +473,15 @@ struct UploadView: View {
                     VStack(spacing: 12) {
                         iosFileTile
                         iosPasteTile
+                        iosRemoteURLTile
                     }
                 } else {
-                    HStack(spacing: 12) {
-                        iosFileTile
-                        iosPasteTile
+                    VStack(spacing: 12) {
+                        HStack(spacing: 12) {
+                            iosFileTile
+                            iosPasteTile
+                        }
+                        iosRemoteURLBar
                     }
                 }
             }
@@ -474,6 +521,46 @@ struct UploadView: View {
             )
         }
         .buttonStyle(IOSCardPressStyle())
+    }
+
+    private var iosRemoteURLTile: some View {
+        Button { showingRemoteURLSheet = true } label: {
+            iosSecondaryActionTile(
+                title: L10n.tr("从网址上传"),
+                subtitle: L10n.tr("下载并转存网络文件"),
+                symbol: "link.badge.plus",
+                tint: .orange
+            )
+        }
+        .buttonStyle(IOSCardPressStyle())
+        .accessibilityIdentifier("upload.fromURL")
+    }
+
+    private var iosRemoteURLBar: some View {
+        Button { showingRemoteURLSheet = true } label: {
+            HStack(spacing: 12) {
+                IOSTintedSymbolBadge(symbol: "link.badge.plus", color: .orange, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("从网址上传"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(L10n.tr("输入公开链接，下载并转存到所选目标"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .iosFlagshipCard(radius: UPicTheme.tileRadius)
+        }
+        .buttonStyle(IOSCardPressStyle())
+        .accessibilityIdentifier("upload.fromURL")
     }
 
     private func iosSecondaryActionTile(title: String, subtitle: String, symbol: String, tint: Color) -> some View {
@@ -569,7 +656,7 @@ struct UploadView: View {
                 .accessibilityHint(record.filename)
 
                 CopyLinkButton(filename: record.filename, elevatedBackdrop: true) {
-                    model.copy(model.output(url: record.url, filename: record.filename))
+                    model.copy(model.output(for: record))
                 }
                 .padding(4)
             }
@@ -942,6 +1029,10 @@ struct UploadView: View {
                     Button(L10n.tr("粘贴"), systemImage: "doc.on.clipboard") { pasteClipboard() }
                         .help(MacKeyboardShortcuts.shared.displayText(for: .paste).map { L10n.tr("粘贴并上传（\($0)）") } ?? L10n.tr("粘贴并上传"))
                         .disabled(!targetIsReady || model.isPreparingFileSelection)
+                    Button(L10n.tr("网址"), systemImage: "link.badge.plus") { showingRemoteURLSheet = true }
+                        .help(L10n.tr("从网络链接转存…"))
+                        .disabled(!targetIsReady || model.isPreparingFileSelection || model.isDownloadingRemoteURL)
+                        .accessibilityIdentifier("upload.fromURL")
                     Button(L10n.tr("选择文件…"), systemImage: "folder") { model.requestFileSelection() }
                         .buttonStyle(.borderedProminent)
                         .tint(UPicTheme.brandAzure)
@@ -968,6 +1059,20 @@ struct UploadView: View {
                 .padding(.horizontal, MacTheme.pageHorizontalPadding)
                 .padding(.bottom, 12)
                 .accessibilityIdentifier("upload.fileAuthorization")
+            }
+
+            if model.isDownloadingRemoteURL {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.tr("正在下载远端文件…")).font(.callout.weight(.medium))
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .macFlagshipCard(radius: MacTheme.controlRadius)
+                .padding(.horizontal, MacTheme.pageHorizontalPadding)
+                .padding(.bottom, 12)
+                .accessibilityIdentifier("upload.remoteDownloading")
             }
 
             VStack(spacing: 0) {
@@ -1053,6 +1158,34 @@ struct UploadView: View {
                     }
                 }
                 Spacer()
+                if !model.snapshot.preferences.customOutputTemplates.isEmpty {
+                    Menu {
+                        ForEach(model.snapshot.preferences.customOutputTemplates) { preset in
+                            Button {
+                                guard let generation = model.snapshotGeneration else { return }
+                                Task {
+                                    await model.updatePreferences(
+                                        changes: [.outputFormat(.custom), .outputTemplate(preset.template)],
+                                        expectedGeneration: generation
+                                    )
+                                }
+                            } label: {
+                                if model.snapshot.preferences.outputFormat == .custom
+                                    && model.snapshot.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
+                                    Label(preset.name, systemImage: "checkmark")
+                                } else {
+                                    Text(preset.name)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(L10n.tr("模板预设"), systemImage: "text.badge.star")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .controlSize(.small)
+                    .disabled(model.snapshotGeneration == nil)
+                }
                 Picker(L10n.tr("链接格式"), selection: Binding(
                     get: { model.snapshot.preferences.outputFormat },
                     set: { format in
@@ -1246,7 +1379,7 @@ private struct UploadBatchView: View {
     }
     private var output: String {
         batch.successfulJobs.compactMap { job in
-            job.resultURL.map { model.output(url: $0, filename: job.filename) }
+            job.resultURL.map { model.output(url: $0, for: job) }
         }.joined(separator: "\n")
     }
 
@@ -1338,9 +1471,26 @@ private struct JobRow: View {
                                 Text(job.destination.name)
                                 Text("·")
                                 Text(job.createdAt, format: .dateTime.hour().minute())
+                                if let savings = CompressionSavingsFormatter.format(for: job) {
+                                    Text("·")
+                                    Text(savings)
+                                        .foregroundStyle(.green)
+                                        .accessibilityIdentifier("upload.job.savings.\(job.id.uuidString)")
+                                }
                             }.font(.caption).foregroundStyle(.secondary)
                             #else
-                            iosJobStateBadge
+                            HStack(spacing: 6) {
+                                iosJobStateBadge
+                                if let savings = CompressionSavingsFormatter.format(for: job) {
+                                    IOSMetadataPill(
+                                        text: savings,
+                                        symbol: "arrow.down.right.and.arrow.up.left",
+                                        tint: .green,
+                                        prominent: true
+                                    )
+                                    .accessibilityIdentifier("upload.job.savings.\(job.id.uuidString)")
+                                }
+                            }
                             #endif
                         }
                         Spacer(minLength: 12)
@@ -1371,7 +1521,7 @@ private struct JobRow: View {
             .accessibilityIdentifier("upload.job.\(job.id.uuidString)")
         .contextMenu {
             if let url = job.resultURL {
-                ShareLink(item: model.output(url: url, filename: job.filename)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
+                ShareLink(item: model.output(url: url, for: job)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
             }
             if job.state.isTerminal {
                 Button(L10n.tr("移除本机任务"), role: .destructive) {
@@ -1515,7 +1665,7 @@ private struct JobRow: View {
 
     @ViewBuilder private var action: some View {
         if let url = job.resultURL {
-            CopyLinkButton(filename: job.filename) { model.copy(model.output(url: url, filename: job.filename)) }
+            CopyLinkButton(filename: job.filename) { model.copy(model.output(url: url, for: job)) }
         } else if !job.state.isTerminal {
             Button {
                 guard let generation = model.snapshotGeneration else { return }
@@ -1699,6 +1849,253 @@ struct CopyLinkButton: View {
                 #endif
             }
                 .contentShape(Rectangle())
+        }
+    }
+}
+
+/// Downloads a public HTTP/HTTPS file via `RemoteURLDownloader` and enqueues it
+/// for upload to the chosen destination. Never accepts local file paths.
+struct RemoteURLUploadSheet: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var urlText = ""
+    @State private var selectedTargetID: UUID?
+    @State private var submitting = false
+    @State private var validationError: String?
+    @State private var accountGeneration: UUID?
+
+    init(model: AppModel, initialDestinationID: UUID?) {
+        self.model = model
+        _selectedTargetID = State(initialValue: initialDestinationID)
+        _accountGeneration = State(initialValue: model.snapshotGeneration)
+    }
+
+    private var readyDestinations: [Destination] {
+        model.destinations.filter { model.configurationState(for: $0) == .ready }
+    }
+
+    private var chosenDestination: Destination? {
+        readyDestinations.first(where: { $0.id == selectedTargetID }) ?? readyDestinations.first
+    }
+
+    private var parsedPublicURL: URL? {
+        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed), HistoryPreviewRequest.isPublicLink(url) else {
+            return nil
+        }
+        return url
+    }
+
+    private var canSubmit: Bool {
+        !submitting && parsedPublicURL != nil && chosenDestination != nil && accountGeneration != nil
+    }
+
+    var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            DesktopPanelHeader(title: L10n.tr("从网址上传"), symbol: "link.badge.plus")
+            VStack(alignment: .leading, spacing: 14) {
+                DesktopPanelGroup {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(L10n.tr("网络链接"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(L10n.tr("粘贴"), systemImage: "doc.on.clipboard") {
+                                pasteURLFromClipboard()
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .disabled(submitting)
+                            .accessibilityIdentifier("upload.remoteURL.paste")
+                        }
+                        TextField(L10n.tr("输入公开的 HTTP 或 HTTPS 链接"), text: $urlText,
+                                  prompt: Text("https://example.com/image.png"))
+                            .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                            .disabled(submitting)
+                            .onSubmit { if canSubmit { submit() } }
+                            .accessibilityIdentifier("upload.remoteURL.field")
+                        if let validationError {
+                            Label(validationError, systemImage: "exclamationmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("upload.remoteURL.error")
+                        } else {
+                            Text(L10n.tr("支持公开可访问的 HTTP/HTTPS 图片或文件链接，下载后自动上传到所选目标。"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                if readyDestinations.count > 1 {
+                    DesktopPanelGroup {
+                        HStack(spacing: 12) {
+                            Text(L10n.tr("上传目标")).foregroundStyle(.secondary)
+                            Spacer()
+                            Picker(L10n.tr("上传目标"), selection: Binding(
+                                get: { chosenDestination?.id },
+                                set: { selectedTargetID = $0 }
+                            )) {
+                                ForEach(readyDestinations) { Text($0.name).tag(Optional($0.id)) }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: 220)
+                            .disabled(submitting)
+                            .accessibilityIdentifier("upload.remoteURL.destination")
+                        }
+                    }
+                }
+            }
+            .padding(20)
+            .background(MacCanvasBackground())
+
+            DesktopPanelFooter {
+                if submitting {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.tr("正在下载并加入队列…"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button(L10n.tr("取消")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(submitting)
+                    .accessibilityIdentifier("upload.remoteURL.cancel")
+                Button(L10n.tr("下载并上传")) { submit() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSubmit)
+                    .accessibilityIdentifier("upload.remoteURL.submit")
+            }
+        }
+        .frame(width: 460)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: urlText) { _, _ in validationError = nil }
+        .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
+        #else
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 8) {
+                        TextField(L10n.tr("输入公开的 HTTP 或 HTTPS 链接"), text: $urlText,
+                                  prompt: Text("https://example.com/image.png"))
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(submitting)
+                            .onSubmit { if canSubmit { submit() } }
+                            .accessibilityIdentifier("upload.remoteURL.field")
+                        Button {
+                            pasteURLFromClipboard()
+                        } label: {
+                            Image(systemName: "doc.on.clipboard")
+                                .foregroundStyle(UPicTheme.brandAzure)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(submitting)
+                        .accessibilityLabel(L10n.tr("粘贴"))
+                        .accessibilityIdentifier("upload.remoteURL.paste")
+                    }
+                } header: {
+                    Text(L10n.tr("网络链接"))
+                } footer: {
+                    if let validationError {
+                        Text(validationError)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("upload.remoteURL.error")
+                    } else {
+                        Text(L10n.tr("支持公开可访问的 HTTP/HTTPS 图片或文件链接，下载后自动上传到所选目标。"))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if readyDestinations.count > 1 {
+                    Section {
+                        Picker(L10n.tr("上传目标"), selection: Binding(
+                            get: { chosenDestination?.id },
+                            set: { selectedTargetID = $0 }
+                        )) {
+                            ForEach(readyDestinations) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        .disabled(submitting)
+                        .accessibilityIdentifier("upload.remoteURL.destination")
+                    }
+                }
+
+                if submitting {
+                    Section {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(UPicTheme.brandAzure)
+                            Text(L10n.tr("正在下载并加入队列…"))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(L10n.tr("从网址上传"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("取消")) { dismiss() }
+                        .disabled(submitting)
+                        .accessibilityIdentifier("upload.remoteURL.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("上传")) { submit() }
+                        .disabled(!canSubmit)
+                        .accessibilityIdentifier("upload.remoteURL.submit")
+                }
+            }
+        }
+        .interactiveDismissDisabled(submitting)
+        .onChange(of: urlText) { _, _ in validationError = nil }
+        .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
+        #endif
+    }
+
+    private func pasteURLFromClipboard() {
+        #if os(macOS)
+        if let value = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !value.isEmpty {
+            urlText = value
+        }
+        #else
+        if let value = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !value.isEmpty {
+            urlText = value
+        }
+        #endif
+    }
+
+    private func submit() {
+        guard !submitting else { return }
+        guard let url = parsedPublicURL else {
+            validationError = L10n.tr("请输入有效的 HTTP 或 HTTPS 链接。")
+            return
+        }
+        guard let destination = chosenDestination,
+              let generation = accountGeneration, generation == model.snapshotGeneration else {
+            validationError = L10n.tr("请先选择一个就绪的上传目标。")
+            return
+        }
+        submitting = true
+        validationError = nil
+        Task {
+            defer { submitting = false }
+            let ids = await model.uploadRemoteURL(url, to: destination, expectedGeneration: generation)
+            if !ids.isEmpty {
+                dismiss()
+            } else if let error = model.error {
+                validationError = error
+            }
         }
     }
 }

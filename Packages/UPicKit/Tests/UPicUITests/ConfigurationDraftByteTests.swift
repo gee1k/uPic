@@ -54,6 +54,20 @@ import UPicDomain
         #expect(edited != initial && !edited.isModified)
     }
 
+    @Test func outputFormatAndByteExactURLSuffixParticipateInDestinationDraft() {
+        let original = draft(name: "CDN", values: [:])
+        var formatChanged = original
+        formatChanged.outputFormat = .webp
+        #expect(formatChanged != original)
+
+        var decomposedSuffix = original
+        decomposedSuffix.urlSuffix = "?style=cafe\u{301}"
+        var composedSuffix = original
+        composedSuffix.urlSuffix = "?style=caf\u{e9}"
+        #expect(decomposedSuffix != original)
+        #expect(decomposedSuffix != composedSuffix)
+    }
+
     private func draft(name: String, values: [String: String]) -> DestinationEditor.EditorDraft {
         .init(name: name, pluginID: "synthetic.plugin", values: values, apiAddress: "", bucketName: "",
               splitEndpoint: false, resize: false, maximumDimension: 2048, compress: false,

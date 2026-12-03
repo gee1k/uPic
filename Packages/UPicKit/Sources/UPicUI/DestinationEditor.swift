@@ -33,6 +33,8 @@ struct DestinationEditor: View {
     @State private var quality = 0.85
     @State private var convert = false
     @State private var stripLocation = false
+    @State private var outputFormat: ImageOutputFormat = .original
+    @State private var urlSuffix = ""
     @State private var fileSaveOptions = FileSaveOptions()
     @State private var saving = false
     @State private var loaded = false
@@ -53,7 +55,7 @@ struct DestinationEditor: View {
     @State private var credentialInputs = CredentialInputSession()
     @FocusState private var focusedInput: SingleLineInput?
     private enum SingleLineInput: Hashable {
-        case name, apiAddress, bucketName
+        case name, urlSuffix, apiAddress, bucketName
         case pluginField(String)
     }
     #endif
@@ -79,6 +81,8 @@ struct DestinationEditor: View {
         let quality: Double
         let convert: Bool
         let stripLocation: Bool
+        var outputFormat: ImageOutputFormat = .original
+        var urlSuffix: String = ""
         var fileSaveOptions: FileSaveOptions = .init()
 
         static func == (lhs: Self, rhs: Self) -> Bool {
@@ -92,6 +96,8 @@ struct DestinationEditor: View {
                 && lhs.splitEndpoint == rhs.splitEndpoint && lhs.resize == rhs.resize
                 && lhs.maximumDimension == rhs.maximumDimension && lhs.compress == rhs.compress
                 && lhs.quality == rhs.quality && lhs.convert == rhs.convert && lhs.stripLocation == rhs.stripLocation
+                && lhs.outputFormat == rhs.outputFormat
+                && lhs.urlSuffix.utf8.elementsEqual(rhs.urlSuffix.utf8)
                 && lhs.fileSaveOptions == rhs.fileSaveOptions
         }
     }
@@ -107,7 +113,8 @@ struct DestinationEditor: View {
         EditorDraft(name: name, pluginID: pluginID, values: values, apiAddress: apiAddress,
                     bucketName: bucketName, splitEndpoint: splitEndpoint, resize: resize,
                     maximumDimension: maximumDimension, compress: compress, quality: quality,
-                    convert: convert, stripLocation: stripLocation, fileSaveOptions: fileSaveOptions)
+                    convert: convert, stripLocation: stripLocation, outputFormat: outputFormat,
+                    urlSuffix: urlSuffix, fileSaveOptions: fileSaveOptions)
     }
     private var hasChanges: Bool { initialDraft.map { $0 != draft } ?? false }
     private var hasUnsavedInput: Bool {
@@ -530,6 +537,13 @@ struct DestinationEditor: View {
                                 TextField(L10n.tr("目标名称"), text: $name, prompt: Text(service?.name ?? ""))
                                     .accessibilityIdentifier("destination.name")
                             }
+                            ConfigurationFieldRow(L10n.tr("链接后缀"),
+                                                  help: L10n.tr("可选。自动附加在生成链接末尾，用于 CDN 样式处理（如 ?x-oss-process=... 或 !style）。"),
+                                                  longValue: true) {
+                                TextField(L10n.tr("链接后缀"), text: $urlSuffix, prompt: Text("?x-oss-process=image/format,webp"))
+                                    .autocorrectionDisabled()
+                                    .accessibilityIdentifier("destination.urlSuffix")
+                            }
                         }
                         if plugin != nil && !connectionFields.isEmpty {
                             macFieldCard(L10n.tr("连接"), symbol: "network", color: .teal) {
@@ -567,7 +581,7 @@ struct DestinationEditor: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
                                     Spacer(minLength: 8)
-                                    if resize || compress || convert || stripLocation {
+                                    if resize || compress || convert || stripLocation || outputFormat != .original {
                                         MacMetadataPill(text: L10n.tr("已开启"), tint: .purple, prominent: true)
                                     }
                                     Image(systemName: advanced ? "chevron.down" : "chevron.right")
@@ -659,7 +673,7 @@ struct DestinationEditor: View {
     private var macImageProcessing: some View {
         MacImageProcessingOptionsEditor(resize: $resize, maximumDimension: $maximumDimension,
                                         compress: $compress, quality: $quality, convert: $convert,
-                                        stripLocation: $stripLocation)
+                                        stripLocation: $stripLocation, outputFormat: $outputFormat)
     }
     #endif
 
@@ -720,6 +734,18 @@ struct DestinationEditor: View {
                             #endif
                             .accessibilityIdentifier("destination.name")
                     }
+                    ConfigurationFieldRow(L10n.tr("链接后缀"), longValue: true) {
+                        TextField(L10n.tr("链接后缀"), text: $urlSuffix, prompt: Text("?x-oss-process=image/format,webp"))
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            .focused($focusedInput, equals: .urlSuffix)
+                            #endif
+                            .accessibilityIdentifier("destination.urlSuffix")
+                    }
+                } footer: {
+                    Text(L10n.tr("可选。自动附加在生成链接末尾，用于 CDN 样式处理（如 ?x-oss-process=... 或 !style）。"))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if plugin != nil {
@@ -761,7 +787,8 @@ struct DestinationEditor: View {
             }
             ImageProcessingOptionsSection(isExpanded: $advanced, resize: $resize,
                                           maximumDimension: $maximumDimension, compress: $compress,
-                                          quality: $quality, convert: $convert, stripLocation: $stripLocation)
+                                          quality: $quality, convert: $convert, stripLocation: $stripLocation,
+                                          outputFormat: $outputFormat)
         }
     }
 
@@ -1037,7 +1064,8 @@ struct DestinationEditor: View {
         if service.id == "r2" { values["region"] = "auto" }
         splitEndpoint = ["r2", "minio"].contains(service.id); apiAddress = ""; bucketName = ""; endpointEdited = false
         resize = false; maximumDimension = 2048; compress = false; quality = 0.85
-        convert = false; stripLocation = false; advanced = false; macTemporaryCredentials = false
+        convert = false; stripLocation = false; outputFormat = .original; urlSuffix = ""
+        advanced = false; macTemporaryCredentials = false
         fileSaveOptions = .init()
         selectedServiceDraft = draft
     }
@@ -1055,7 +1083,9 @@ struct DestinationEditor: View {
         resize = existing.imageOptions.maximumDimension != nil; maximumDimension = existing.imageOptions.maximumDimension ?? 2048
         compress = existing.imageOptions.jpegQuality != nil; quality = existing.imageOptions.jpegQuality ?? 0.85
         convert = existing.imageOptions.convertHEICToJPEG; stripLocation = existing.imageOptions.removeLocation
-        advanced = resize || compress || convert || stripLocation
+        outputFormat = existing.imageOptions.outputFormat
+        urlSuffix = existing.urlSuffix
+        advanced = resize || compress || convert || stripLocation || outputFormat != .original
         fileSaveOptions = existing.fileSaveOptions
         macTemporaryCredentials = !(values["sessionToken"] ?? "").isEmpty
     }
@@ -1092,7 +1122,9 @@ struct DestinationEditor: View {
                 }
                 // Keep existing addresses byte-for-byte when unrelated fields are edited.
                 // Third-party field semantics belong to their own plugin contract.
-                if isOfficialService && (field.id == "endpoint" || field.id == "publicBaseURL")
+                if isOfficialService && pluginID != "app.upic.custom-http"
+                    && submittedValues["allowInsecureHTTP"] != "true"
+                    && (field.id == "endpoint" || field.id == "publicBaseURL")
                     && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
                     _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field))
                 }
@@ -1102,9 +1134,15 @@ struct DestinationEditor: View {
             var destination = existing ?? Destination(name: name, pluginID: pluginID)
             destination.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? service.name : name.trimmingCharacters(in: .whitespacesAndNewlines)
             destination.configuration = configuration
-            destination.imageOptions = ImageOptions(maximumDimension: resize ? maximumDimension : nil,
-                jpegQuality: compress ? quality : nil, convertHEICToJPEG: convert, removeLocation: stripLocation)
+            destination.imageOptions = ImageOptions(
+                maximumDimension: resize ? maximumDimension : nil,
+                jpegQuality: (compress && outputFormat != .png) ? quality : nil,
+                convertHEICToJPEG: outputFormat == .original ? convert : false,
+                removeLocation: stripLocation,
+                outputFormat: outputFormat
+            )
             destination.fileSaveOptions = fileSaveOptions
+            destination.urlSuffix = urlSuffix.trimmingCharacters(in: .whitespacesAndNewlines)
             let intent: DestinationSaveIntent = existing.map { .update(expectedRevision: $0.revision) } ?? .create
             try await model.saveDestination(destination, intent: intent, expectedGeneration: accountGeneration)
             values = submittedValues

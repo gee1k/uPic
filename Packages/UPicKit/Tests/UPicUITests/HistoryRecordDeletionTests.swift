@@ -69,6 +69,22 @@ struct HistoryRecordDeletionTests {
         #expect(try await model.store.snapshot(expectedGeneration: restoredGeneration).records == [recordA])
     }
 
+    @Test func localOnlyDeletionViaRemoteCapableOverloadPreservesGenerationSafety() async throws {
+        let model = try makeModel()
+        let generation = try await model.store.accountGeneration()
+        let destination = try await model.store.saveDestination(Destination(name: "Synthetic", pluginID: "test.history"),
+            intent: .create, expectedGeneration: generation)
+        let record = try await save("local-only.png", destination: destination, in: model, generation: generation)
+        await model.refresh()
+
+        let intent = HistoryRecordDeletionIntent(record: record, generation: generation, supportsRemoteDelete: true)
+        #expect(intent.supportsRemoteDelete)
+        #expect(intent.record == record)
+        await model.deleteRecord(intent.record, alsoDeleteRemote: false, expectedGeneration: intent.generation)
+        #expect(model.records.isEmpty)
+        #expect(model.error == nil)
+    }
+
     private func makeModel() throws -> AppModel {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("UPicHistoryDeletionTests-\(UUID())", isDirectory: true)

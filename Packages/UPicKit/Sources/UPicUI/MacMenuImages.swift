@@ -12,7 +12,7 @@ import UPicDomain
             image.isTemplate = false
             return image
         }
-        return symbol(service.pluginID == "app.upic.s3" ? "externaldrive" : "puzzlepiece.extension")
+        return symbol(service.pluginID == "app.upic.s3" ? "externaldrive" : service.fallbackSymbol)
     }
 
     public static func symbol(_ name: String) -> NSImage? {

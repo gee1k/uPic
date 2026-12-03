@@ -40,6 +40,31 @@ struct StorageServiceLocalizationTests {
         #expect(StorageService.identify(plugin).brand == nil)
     }
 
+    @Test func newOfficialPluginBrandsHavePresetsArtworkAndVisualBadges() {
+        let specs: [(pluginID: String, brand: String, expectedName: String)] = [
+            ("app.upic.github", "github", "GitHub Catalog"),
+            ("app.upic.lsky", "lsky", "Lsky Catalog"),
+            ("app.upic.webdav", "webdav", "WebDAV Catalog"),
+            ("app.upic.custom-http", "custom-http", "Custom HTTP Catalog")
+        ]
+        let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        for spec in specs {
+            let plugin = package(id: spec.pluginID, name: spec.expectedName,
+                                 displayName: spec.expectedName, description: "Desc \(spec.brand)")
+            let destination = Destination(name: "My Target", pluginID: spec.pluginID)
+            let identified = StorageService.identify(destination, plugin: plugin)
+            #expect(identified.brand == spec.brand)
+            #expect(identified.name == spec.expectedName)
+            #expect(identified.subtitle == "Desc \(spec.brand)")
+            #expect(identified.badgeVisual != nil)
+            let png = StorageBrandAssets.png[spec.brand]
+            #expect(png != nil)
+            #expect(png?.prefix(8) == pngSignature)
+            #expect(StorageService.available(in: [plugin]).first?.brand == spec.brand)
+            #expect(StorageService.identify(plugin).brand == spec.brand)
+        }
+    }
+
     private func package(id: String, name: String, displayName: String, description: String) -> PluginPackage {
         let manifest = PluginManifest(id: id, name: name, sdkVersion: 2,
             description: "Inline fallback", requiredCapabilities: ["metadata.localization"],

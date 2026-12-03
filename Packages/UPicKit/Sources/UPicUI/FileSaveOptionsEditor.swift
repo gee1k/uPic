@@ -118,39 +118,81 @@ struct FileSaveOptionsEditor: View {
                     #endif
                     .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Template")
             }
-            Menu {
-                ForEach(tokens(for: kind), id: \.0) { token, label in
-                    Button("\(label)  {\(token)}") { text.wrappedValue += "{\(token)}" }
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(quickTokens(for: kind), id: \.0) { token, label in
+                            Button {
+                                text.wrappedValue += "{\(token)}"
+                            } label: {
+                                Text("{\(token)}")
+                                    .font(.caption.monospaced().weight(.medium))
+                                    .foregroundStyle(UPicTheme.brandAzure)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(UPicTheme.brandAzure.opacity(0.11), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .help(label)
+                            .accessibilityLabel("\(label) {\(token)}")
+                            .accessibilityIdentifier("destination.fileSave.\(kind.rawValue).token.\(token)")
+                        }
+                    }
                 }
-            } label: {
-                #if os(iOS)
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                        .font(.caption.weight(.bold))
-                    Text(L10n.tr("添加变量"))
-                        .font(.subheadline.weight(.medium))
+                Menu {
+                    ForEach(tokens(for: kind), id: \.0) { token, label in
+                        Button("\(label)  {\(token)}") { text.wrappedValue += "{\(token)}" }
+                    }
+                } label: {
+                    #if os(iOS)
+                    HStack(spacing: 5) {
+                        Image(systemName: "plus")
+                            .font(.caption.weight(.bold))
+                        Text(L10n.tr("添加变量"))
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .foregroundStyle(UPicTheme.brandAzure)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+                    #else
+                    Label(L10n.tr("添加变量"), systemImage: "plus")
+                    #endif
                 }
-                .foregroundStyle(UPicTheme.brandAzure)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
-                #else
-                Label(L10n.tr("添加变量"), systemImage: "plus")
+                .fixedSize()
+                .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Variables")
+                #if os(macOS)
+                .controlSize(.small)
                 #endif
             }
-            .fixedSize()
-            .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Variables")
             #if os(macOS)
-            .controlSize(.small)
             .padding(.leading, 128)
             #endif
         }
     }
 
+    private func quickTokens(for kind: TemplateKind) -> [(String, String)] {
+        if kind == .directory {
+            return [("year", L10n.tr("年")), ("month", L10n.tr("月")), ("day", L10n.tr("日")),
+                    ("timestamp", L10n.tr("时间戳"))]
+        }
+        return [("shortid", L10n.tr("短随机 ID")), ("timestamp", L10n.tr("时间戳")),
+                ("md5", L10n.tr("文件 MD5")), ("filename", L10n.tr("原文件名")),
+                ("random", L10n.tr("随机标识"))]
+    }
+
     private func tokens(for kind: TemplateKind) -> [(String, String)] {
         let date = [("year", L10n.tr("年")), ("month", L10n.tr("月")), ("day", L10n.tr("日")),
-                    ("hour", L10n.tr("时")), ("minute", L10n.tr("分")), ("second", L10n.tr("秒"))]
-        return kind == .directory ? date : [("filename", L10n.tr("原文件名")), ("random", L10n.tr("随机标识")), ("uuid", "UUID")] + date
+                    ("hour", L10n.tr("时")), ("minute", L10n.tr("分")), ("second", L10n.tr("秒")),
+                    ("timestamp", L10n.tr("时间戳"))]
+        return kind == .directory ? date : [
+            ("filename", L10n.tr("原文件名")),
+            ("shortid", L10n.tr("短随机 ID")),
+            ("timestamp", L10n.tr("时间戳")),
+            ("md5", L10n.tr("文件 MD5")),
+            ("random", L10n.tr("随机标识")),
+            ("uuid", "UUID")
+        ] + date.filter { $0.0 != "timestamp" }
     }
 
     private var sampleLocation: Result<FileSaveLocation, Error> {
@@ -245,7 +287,11 @@ struct FileSaveOptionsEditor: View {
 
     private var mayReplaceExistingFile: Bool {
         options.nameMode == .original || (options.nameMode == .custom
-            && !options.nameTemplate.contains("{random}") && !options.nameTemplate.contains("{uuid}"))
+            && !options.nameTemplate.contains("{random}")
+            && !options.nameTemplate.contains("{uuid}")
+            && !options.nameTemplate.contains("{shortid}")
+            && !options.nameTemplate.contains("{timestamp}")
+            && !options.nameTemplate.contains("{md5}"))
     }
 
     private func note(_ text: String) -> some View {

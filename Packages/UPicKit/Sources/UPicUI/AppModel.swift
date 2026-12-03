@@ -2,6 +2,7 @@ import UPicLocalization
 import Foundation
 import CloudKit
 import Observation
+import UniformTypeIdentifiers
 import UPicDomain
 import UPicData
 import UPicPlugins
@@ -103,6 +104,12 @@ public struct UploadSelection: Sendable {
     public var showHistorySearch = false
     public var showFilePicker = false
     public private(set) var isPreparingFileSelection = false
+    public private(set) var isDownloadingRemoteURL = false
+    public private(set) var isDeletingRemoteObject = false
+    private var activeRemoteDownloads = 0
+    @ObservationIgnored var remoteURLDownloader: @Sendable (URL, URL) async throws -> URL = { url, directory in
+        try await RemoteURLDownloader.download(from: url, into: directory)
+    }
     private var fileSelection: UploadSelection?
     @ObservationIgnored private var fileSelectionTask: Task<Void, Never>?
     @ObservationIgnored private var fileSelectionRevision: UUID?
@@ -286,7 +293,7 @@ public struct UploadSelection: Sendable {
                         let successful = UploadCopyPolicy.successfulJobs(in: jobs, executionScope: uploader.executionScope,
                                                                          admittedJobIDs: copyScopeIDs)
                         if !successful.isEmpty {
-                            if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, filename: job.filename) } }.joined(separator: "\n")) {
+                            if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, for: job) } }.joined(separator: "\n")) {
                                 uploadNotice = L10n.tr("已复制 \(successful.count) 个链接")
                             }
                         }
@@ -673,6 +680,33 @@ public struct UploadSelection: Sendable {
         }
         catch { self.error = error.localizedDescription }
     }
+
+    public func canDeleteRemoteObject(for record: UploadRecord, expectedGeneration: UUID) async -> Bool {
+        guard expectedGeneration == snapshotGeneration else { return false }
+        return await uploader.canDeleteRemoteObject(for: record, expectedGeneration: expectedGeneration)
+    }
+
+    public func deleteRecord(_ record: UploadRecord, alsoDeleteRemote: Bool, expectedGeneration: UUID) async {
+        guard expectedGeneration == snapshotGeneration else {
+            error = LibraryError.accountChanged.localizedDescription
+            return
+        }
+        if alsoDeleteRemote { isDeletingRemoteObject = true }
+        defer { if alsoDeleteRemote { isDeletingRemoteObject = false } }
+        do {
+            if alsoDeleteRemote {
+                try await uploader.deleteRemoteObject(for: record, expectedGeneration: expectedGeneration)
+            }
+            try await store.deleteRecord(id: record.id, expectedGeneration: expectedGeneration)
+            await refresh()
+            if alsoDeleteRemote, expectedGeneration == snapshotGeneration {
+                uploadNotice = L10n.tr("已删除历史记录与远端文件")
+            }
+        } catch {
+            self.error = error.localizedDescription
+            await refresh()
+        }
+    }
     public func updatePreferences(changes: [PreferenceChange], expectedGeneration: UUID) async {
         guard !changes.isEmpty else { return }
         let previous = preferenceUpdateTask
@@ -693,8 +727,207 @@ public struct UploadSelection: Sendable {
         preferenceUpdateRevision = revision; preferenceUpdateTask = task
         await task.value
     }
-    public func output(url: String, filename: String) -> String {
-        snapshot.preferences.outputFormat.render(url: url, filename: filename, template: snapshot.preferences.outputTemplate)
+    public func output(url: String, filename: String, format: OutputFormat? = nil, destinationID: UUID? = nil) -> String {
+        let activeFormat = format ?? snapshot.preferences.outputFormat
+        let suffix = destinationID.flatMap { id in destinations.first(where: { $0.id == id })?.urlSuffix } ?? ""
+        return activeFormat.render(
+            url: url,
+            filename: filename,
+            template: snapshot.preferences.outputTemplate,
+            encodeURLPath: snapshot.preferences.encodeURLPath,
+            urlSuffix: suffix
+        )
+    }
+
+    public func output(for record: UploadRecord, format: OutputFormat? = nil) -> String {
+        output(url: record.url, filename: record.filename, format: format, destinationID: record.destinationID)
+    }
+
+    public func output(url: String, for job: UploadJob, format: OutputFormat? = nil) -> String {
+        let activeFormat = format ?? snapshot.preferences.outputFormat
+        let suffix = job.destination.urlSuffix.isEmpty
+            ? (destinations.first(where: { $0.id == job.destination.id })?.urlSuffix ?? "")
+            : job.destination.urlSuffix
+        return activeFormat.render(
+            url: url,
+            filename: job.filename,
+            template: snapshot.preferences.outputTemplate,
+            encodeURLPath: snapshot.preferences.encodeURLPath,
+            urlSuffix: suffix
+        )
+    }
+
+    public func readyReuploadDestinations(excluding destinationID: UUID) -> [Destination] {
+        destinations.filter { $0.id != destinationID && configurationState(for: $0) == .ready }
+    }
+
+    @discardableResult
+    public func requestRemoteURLUpload(_ remoteURL: URL, targetName: String? = nil) -> Task<[UUID], Never>? {
+        guard HistoryPreviewRequest.isPublicLink(remoteURL) else {
+            error = L10n.tr("请输入有效的 HTTP 或 HTTPS 链接。")
+            return nil
+        }
+        let trimmedTarget = targetName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmedTarget, !trimmedTarget.isEmpty {
+            return Task {
+                if let preparationTask {
+                    do { try await waitForSharedTask(preparationTask) } catch { return [] }
+                } else if !didPrepareStore {
+                    let preparation = Task { await prepareAutomaticSync() }
+                    do { try await waitForSharedTask(preparation) } catch { return [] }
+                }
+                guard !Task.isCancelled else { return [] }
+                await refresh()
+                guard !Task.isCancelled, let generation = snapshotGeneration else { return [] }
+                let matched = destinations.first(where: { $0.name == trimmedTarget })
+                    ?? destinations.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmedTarget) == .orderedSame })
+                guard let destination = matched else {
+                    error = L10n.tr("未找到名为“\(trimmedTarget)”的上传目标。")
+                    return []
+                }
+                return await uploadRemoteURL(remoteURL, to: destination, expectedGeneration: generation)
+            }
+        }
+        let selection = captureUploadSelection()
+        guard selection != nil || snapshotGeneration == nil else {
+            error = L10n.tr("请先添加并选择一个上传目标。")
+            return nil
+        }
+        return Task {
+            await uploadRemoteURL(remoteURL, to: selection?.destination, expectedGeneration: selection?.generation)
+        }
+    }
+
+    @discardableResult
+    public func reupload(_ record: UploadRecord, to destination: Destination, expectedGeneration: UUID) async -> [UUID] {
+        guard let remoteURL = URL(string: record.url), HistoryPreviewRequest.isPublicLink(remoteURL) else {
+            error = L10n.tr("此历史记录的链接无法重新下载。")
+            return []
+        }
+        return await uploadRemoteURL(remoteURL, preferredFilename: record.filename, to: destination, expectedGeneration: expectedGeneration)
+    }
+
+    @discardableResult
+    public func uploadRemoteURL(_ remoteURL: URL, preferredFilename: String? = nil,
+                                to capturedDestination: Destination? = nil,
+                                expectedGeneration: UUID? = nil) async -> [UUID] {
+        guard !Task.isCancelled else { return [] }
+        guard HistoryPreviewRequest.isPublicLink(remoteURL) else {
+            error = L10n.tr("请输入有效的 HTTP 或 HTTPS 链接。")
+            return []
+        }
+        let initialSelection = captureUploadSelection()
+        guard capturedDestination != nil || initialSelection != nil || snapshotGeneration == nil else {
+            error = L10n.tr("请先添加并选择一个上传目标。")
+            return []
+        }
+        let requestedDestination = capturedDestination ?? initialSelection?.destination
+        let requestedGeneration = expectedGeneration ?? initialSelection?.generation
+        if let preparationTask {
+            do { try await waitForSharedTask(preparationTask) } catch { return [] }
+        } else if !didPrepareStore {
+            let preparation = Task { await prepareAutomaticSync() }
+            do { try await waitForSharedTask(preparation) } catch { return [] }
+        }
+        guard !Task.isCancelled else { return [] }
+        await refresh()
+        guard !Task.isCancelled else { return [] }
+        guard let generation = snapshotGeneration,
+              requestedGeneration == nil || requestedGeneration == generation else {
+            error = LibraryError.accountChanged.localizedDescription
+            return []
+        }
+        guard let destination = requestedDestination ?? selectedDestination else {
+            error = L10n.tr("请先添加并选择一个上传目标。")
+            return []
+        }
+        guard destinations.contains(where: { $0.id == destination.id && $0.revision == destination.revision }) else {
+            error = L10n.tr("上传目标已更改，请重新选择。")
+            return []
+        }
+        let state = configurationState(for: destination)
+        guard state == .ready else {
+            error = state.uploadIssue
+            return []
+        }
+        let entitlementTask = Task { await entitlements.refresh() }
+        do { try await waitForSharedTask(entitlementTask) } catch { return [] }
+        guard !Task.isCancelled else { return [] }
+        guard entitlements.canUpload else { showPro = true; return [] }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("uPicRemoteDownload-\(UUID().uuidString)", isDirectory: true)
+        activeRemoteDownloads += 1
+        isDownloadingRemoteURL = true
+        defer {
+            activeRemoteDownloads = max(0, activeRemoteDownloads - 1)
+            isDownloadingRemoteURL = activeRemoteDownloads > 0
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        do {
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let downloaded = try await remoteURLDownloader(remoteURL, tempDir)
+            try Task.checkCancellation()
+            let fileToUpload = Self.applyPreferredFilename(preferredFilename, to: downloaded)
+            let ids = await upload([fileToUpload], to: destination, expectedGeneration: generation)
+            if !ids.isEmpty, snapshotGeneration == generation {
+                uploadNotice = L10n.tr("已加入上传队列")
+            }
+            return ids
+        } catch is CancellationError {
+            return []
+        } catch {
+            if snapshotGeneration == generation {
+                self.error = error.localizedDescription
+            }
+            return []
+        }
+    }
+
+    static func applyPreferredFilename(_ preferredFilename: String?, to downloadedURL: URL) -> URL {
+        guard let raw = preferredFilename?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return downloadedURL
+        }
+        let cleaned = raw
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .filter { !$0.isNewline && $0 != "\0" }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, !cleaned.hasPrefix(".") else { return downloadedURL }
+        let finalName: String
+        let preferredExt = (cleaned as NSString).pathExtension
+        let downloadedExt = downloadedURL.pathExtension
+        if downloadedExt.isEmpty {
+            finalName = cleaned
+        } else if preferredExt.isEmpty {
+            finalName = cleaned + "." + downloadedExt
+        } else {
+            let sameType: Bool
+            if preferredExt.caseInsensitiveCompare(downloadedExt) == .orderedSame {
+                sameType = true
+            } else if let preferredType = UTType(filenameExtension: preferredExt.lowercased()),
+                      let downloadedType = UTType(filenameExtension: downloadedExt.lowercased()) {
+                sameType = preferredType == downloadedType
+            } else {
+                sameType = false
+            }
+            if sameType {
+                finalName = cleaned
+            } else {
+                let stem = (cleaned as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !stem.isEmpty, stem != ".", stem != ".." else { return downloadedURL }
+                finalName = stem + "." + downloadedExt
+            }
+        }
+        guard finalName != downloadedURL.lastPathComponent else { return downloadedURL }
+        let renamed = downloadedURL.deletingLastPathComponent().appendingPathComponent(finalName)
+        guard !FileManager.default.fileExists(atPath: renamed.path) else { return downloadedURL }
+        if (try? FileManager.default.moveItem(at: downloadedURL, to: renamed)) != nil {
+            return renamed
+        }
+        return downloadedURL
     }
     @discardableResult public func copy(_ text: String) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

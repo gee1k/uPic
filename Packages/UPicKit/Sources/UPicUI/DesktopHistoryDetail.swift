@@ -8,6 +8,10 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
     let record: UploadRecord
     let output: String
     var formatLabel: String = OutputFormat.url.label
+    var compressionSummary: String? = nil
+    var reuploadTargets: [Destination] = []
+    var isReuploading: Bool = false
+    var reupload: ((Destination) -> Void)? = nil
     let copy: () -> Bool
     let close: () -> Void
     var thumbnailData: @MainActor () async -> Data? = { nil }
@@ -42,6 +46,25 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                         .buttonStyle(.bordered)
                         .help(L10n.tr("在浏览器中打开")).accessibilityLabel(L10n.tr("在浏览器中打开"))
                         .accessibilityIdentifier("history.detail.open")
+                    if !reuploadTargets.isEmpty, let reupload {
+                        Menu {
+                            ForEach(reuploadTargets) { target in
+                                Button(target.name) { reupload(target) }
+                            }
+                        } label: {
+                            if isReuploading {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                            }
+                        }
+                        .menuStyle(.borderedButton)
+                        .fixedSize()
+                        .disabled(isReuploading)
+                        .help(L10n.tr("转存到其他目标"))
+                        .accessibilityLabel(L10n.tr("转存到其他目标"))
+                        .accessibilityIdentifier("history.detail.reupload")
+                    }
                 }
                 Spacer(minLength: 0)
                 Button(L10n.tr("完成"), action: close).keyboardShortcut(.cancelAction)
@@ -111,7 +134,10 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                             MacMetadataPill(text: L10n.tr("已完成"), symbol: "checkmark.circle.fill", tint: .green, prominent: true)
                                 .layoutPriority(1)
                             MacMetadataPill(text: record.destinationName, symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
-                            if record.byteCount > 0 {
+                            if let compressionSummary {
+                                MacMetadataPill(text: compressionSummary, symbol: "arrow.down.right.and.arrow.up.left", tint: .green, prominent: true)
+                                    .layoutPriority(1)
+                            } else if record.byteCount > 0 {
                                 MacMetadataPill(text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file), symbol: "doc")
                                     .layoutPriority(1)
                             }
