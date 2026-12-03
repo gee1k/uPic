@@ -1,9 +1,9 @@
 {
   "name": "@upic/plugin-sdk",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "license": "Apache-2.0",
   "description": "Provider-neutral ESM helpers, documented ABI types and portable uPic plugin build tools",
-  "homepage": "https://upic.svend.cc/plugins/",
+  "homepage": "https://upic.svend.cc/en/plugins/",
   "repository": {
     "type": "git",
     "url": "https://github.com/gee1k/uPic.git",

@@ -11,14 +11,13 @@ Each plugin owns its provider request, signing, and response logic. At build tim
 Requires **Node.js 22.13+ or 24+**.
 
 ```sh
-# 1. Copy the starter template
-cp -R node_modules/@upic/plugin-sdk/template my-plugin
-cd my-plugin
-
-# 2. Install dependencies
+# 1. Create a directory, fetch @upic/plugin-sdk, and copy the starter template
+mkdir my-plugin && cd my-plugin
+npm install --no-save @upic/plugin-sdk
+cp -R node_modules/@upic/plugin-sdk/template/. .
 npm install
 
-# 3. Build, verify, and package into a deterministic .upicplugin archive
+# 2. Build, verify, and package into a deterministic .upicplugin archive
 npx --no-install upic-plugin-build --plugin .
 npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
@@ -114,7 +113,7 @@ export function finishUpload(ctx) {
 - **Request bodies (`body.kind`)**:
   - `'file'`: stream raw file bytes directly (`PUT` / `POST`).
   - `'multipart'`: host builds streaming `multipart/form-data` with `fileField` and `fields`.
-  - `'json-base64'`: host Base64-encodes file bytes into the specified JSON key alongside `fields` (sets `Content-Type: application/json` if omitted).
+  - `'json-base64'`: host Base64-encodes file bytes into `fileField` alongside `fields` (sets `Content-Type: application/json` if omitted).
 - **Preflight (`preflight`)**: optional array of up to 16 `MKCOL` requests run before the upload (e.g. WebDAV nested directories).
 - **Remote delete**: declare `"object.delete"` in `requiredCapabilities` and export synchronous `prepareDelete(ctx)` / `finishDelete(ctx)` ([docs/OBJECT-DELETE.md](docs/OBJECT-DELETE.md)).
 - **Sandbox constraints**: static local `.mjs` imports and `@upic/plugin-sdk` only. Dynamic `import()`, `require`, Node/browser globals (`fetch`, `Buffer`, `URL`, `process`, timers), `eval`, `Function`, `globalThis`, and `Promise` are rejected at build time. Never log or throw raw server bodies or credentials.

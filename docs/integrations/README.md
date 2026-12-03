@@ -183,7 +183,7 @@ uPic ships four native App Intents that sync across macOS, iOS, and iPadOS:
 | --- | --- | --- |
 | **Upload with uPic** | `Files`, `Destination`, `Destination Name`, `Output Format` | Uploads files in input order and returns formatted links (`[String]`) |
 | **Upload Clipboard with uPic** | `Destination`, `Destination Name`, `Output Format` | Uploads clipboard image/file/URL/text, copies formatted link, and returns it |
-| **Upload Latest Screenshot with uPic** | `Destination`, `Destination Name`, `Output Format` | Grabs the most recent screenshot from Photos (iOS/iPadOS), uploads, copies & returns the link |
+| **Upload Latest Screenshot with uPic** | `Destination`, `Destination Name`, `Output Format` | Grabs the most recent screenshot from Photos, uploads, copies & returns the link |
 | **Re-host URL with uPic** | `URL`, `Destination`, `Destination Name`, `Output Format` | Downloads a remote HTTP/HTTPS URL, uploads it to your storage, copies & returns the link |
 
 `Output Format` options: **App Default**, **URL**, **Markdown**, **HTML**, **Custom Template**.

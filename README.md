@@ -22,13 +22,13 @@ A native image and file uploader for **macOS, iOS, and iPadOS** (OS 26+). One Xc
 
 ## Highlights
 
-- **Direct to Your Storage**: Ten built-in plugins — S3-compatible (Cloudflare R2, Amazon S3, MinIO), Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, S.EE, Imgur, GitHub, Lsky Pro, WebDAV, and Custom HTTP — plus installable third-party `.upicplugin` packages via **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)**. Files go straight from your device to your storage with zero relay servers, and 7 built-in plugins support optional remote file deletion.
+- **Direct to Your Storage**: Ten built-in plugins — S3-compatible (Cloudflare R2, Amazon S3, MinIO), Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, GitHub, Imgur, Lsky Pro, S.EE, WebDAV, and Custom HTTP — plus installable third-party `.upicplugin` packages via **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)**. Files go straight from your device to your storage with zero relay servers, and 7 built-in plugins support optional remote file deletion.
 - **Native System Integration**:
   - **macOS**: Menu bar cloud-icon drag-and-drop with live progress, recent uploads with cached thumbnails & `⌥ Option` alternate-format copy, built-in area/window screenshots, CleanShot X / Shottr / Longshot / ScreenFloat 2 support, Finder right-click upload, Share sheet, global hotkeys, and sandbox-safe automation for **Typora, Obsidian, Raycast, and Alfred** ([Integrations Guide](docs/integrations/README.md)).
   - **iOS & iPadOS**: Photos, Files, clipboard, drag-and-drop, remote URL re-hosting, Share sheet, Home Screen Widgets, Control Center actions, Live Activities, and Apple Shortcuts.
 - **History Gallery & Batch Actions**: Switch between grid and table views, filter by name, destination, or file type, batch copy/share links, re-upload any item to another destination, optionally delete remote files, and preview full-resolution images with keyboard navigation on macOS.
 - **Image Processing & Flexible Links**: Per-destination folder and filename templates (`{shortid}`, `{timestamp}`, `{md5}`), WebP / AVIF / JPEG / PNG conversion and compression with savings stats, EXIF stripping, URL path encoding, per-destination CDN suffixes, and custom output template presets.
-- **Automatic iCloud Sync**: Destinations (with optional encrypted cloud credentials), preferences, and history sync via SwiftData + CloudKit private database. Local files and active upload queues stay on device.
+- **Automatic iCloud Sync**: Destinations (stored using Apple's CloudKit encryption option), preferences, and history sync via SwiftData + CloudKit private database. Local files and active upload queues stay on device.
 - **Bilingual UI**: Full English and Simplified Chinese interfaces across apps, extensions, and all ten built-in plugins.
 
 ## Repository Structure

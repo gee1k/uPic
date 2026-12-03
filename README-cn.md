@@ -22,13 +22,13 @@
 
 ## 核心特性
 
-- **直传自有存储**：内置 10 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur、GitHub、兰空图床 Lsky Pro、WebDAV、自定义 HTTP），并支持通过 **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)** 安装第三方 `.upicplugin` 插件。文件直接上传到你的存储，无中转服务器，其中 7 个官方插件支持可选远端删除。
+- **直传自有存储**：内置 10 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、GitHub、Imgur、兰空图床 Lsky Pro、S.EE、WebDAV、自定义 HTTP），并支持通过 **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)** 安装第三方 `.upicplugin` 插件。文件直接上传到你的存储，无中转服务器，其中 7 个官方插件支持可选远端删除。
 - **深度原生系统集成**：
   - **macOS**：菜单栏云朵图标拖拽上传与实时进度、最近上传缩略图及按住 `⌥ Option` 复制备用格式、内置截图及 CleanShot X / Shottr / Longshot / ScreenFloat 2 接入、访达右键上传、系统分享、全局快捷键，以及符合沙盒规范的 **Typora、Obsidian、Raycast 与 Alfred** 自动化集成（[生态集成指南](docs/integrations/README-cn.md)）。
   - **iOS / iPadOS**：相册、文件、剪贴板、拖拽、网络 URL 转存、系统分享、主屏幕小组件、控制中心、灵动岛/锁屏实时活动与 Apple 快捷指令。
 - **历史画廊与批量操作**：宫格/表格双视图切换，按文件名、目标与文件类型筛选，支持多选批量复制/分享、一键转存到其他目标、可选同步删除远端文件及 macOS 方向键快捷预览。
 - **图片处理与链接定制**：按目标独立设置目录与命名模板（`{shortid}`、`{timestamp}`、`{md5}`）、WebP / AVIF / JPEG / PNG 转换压缩与省流统计、去除敏感元数据、URL 路径编码、CDN 后缀与自定义输出模板预设。
-- **iCloud 自动同步**：上传目标（可选凭据云端加密）、偏好设置与历史记录通过 SwiftData + CloudKit 私有数据库自动同步；原文件与上传队列仅留本机。
+- **iCloud 自动同步**：上传目标（使用 Apple 提供的 CloudKit 加密选项）、偏好设置与历史记录通过 SwiftData + CloudKit 私有数据库自动同步；原文件与上传队列仅留本机。
 - **完整中英文双语**：宿主应用、系统扩展与十个内置插件均提供完整简体中文与英文界面。
 
 ## 仓库结构

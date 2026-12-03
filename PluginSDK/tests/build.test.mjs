@@ -312,7 +312,8 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     assert.deepEqual(installedPkg.publishConfig, { access: 'public' });
     assert.equal(installedPkg.repository?.url, 'https://github.com/gee1k/uPic.git');
     assert.equal(installedPkg.repository?.directory, 'PluginSDK');
-    assert.equal(installedPkg.version, '0.15.1');
+    const sourcePkg = JSON.parse(await readFile(join(sdkRoot, 'package.json'), 'utf8'));
+    assert.equal(installedPkg.version, sourcePkg.version);
     assert.equal(installedPkg.bin?.['upic-plugin-update'], './scripts/update-metadata.mjs');
     assert.equal(installedPkg.bin?.['upic-plugin-sign'], undefined);
     for (const binScript of ['scripts/build.mjs', 'scripts/package.mjs', 'scripts/update-metadata.mjs']) {

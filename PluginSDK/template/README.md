@@ -7,16 +7,16 @@ A minimal starter template for building a third-party **uPic** upload plugin wit
 Requires **Node.js 22.13+ or 24+**.
 
 ```sh
-# 1. Copy this template into a new directory
-cp -R template my-plugin
-cd my-plugin
-
-# 2. Install @upic/plugin-sdk
+# 1. Scaffold a new plugin folder from npm
+mkdir my-plugin && cd my-plugin
+npm install --no-save @upic/plugin-sdk
+cp -R node_modules/@upic/plugin-sdk/template/. .
 npm install
+# (If you already copied this template folder, run `npm install` inside it.)
 
-# 3. Edit manifest.json, locales/{en,zh-Hans}.json, and plugin.mjs for your service
+# 2. Edit manifest.json, locales/{en,zh-Hans}.json, and plugin.mjs for your service
 
-# 4. Build plugin.js and package a deterministic .upicplugin archive
+# 3. Build plugin.js and package a deterministic .upicplugin archive
 npx --no-install upic-plugin-build --plugin .
 npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
