@@ -22,7 +22,6 @@
 | `PluginSDK/` | 零 Node 运行时依赖的插件 JavaScript ABI、加密与编码工具、ESM 构建及打包工具 |
 | `OfficialPlugins/` | S3 兼容、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur 六个官方插件源码与多语言资源 |
 | `Brand/` | 品牌设计源文件（`Sources/`）、全平台图标母版、macOS 菜单栏矢量路径及 5 张跨平台宣传视觉图（`Promo/`），详见 [品牌资产说明](Brand/README.md) |
-| `Store/2.0.0/` | 2.0.0 App Store Connect 交付资料：48 张官方尺寸商店图、4 张内购审核图、5 张宣传图、双语文案、预览画廊与全自动校验脚本，详见 [商店材料说明](Store/2.0.0/README.md)（独立官网与隐私政策由 `uPic-Website` 仓库维护） |
 | `Config/`、`project.yml` | XcodeGen 工程声明、Info.plist、本地化配置、隐私清单与沙盒权限 |
 | `Scripts/`、`Tests/` | 工程/图标/本地化检查脚本、本机测试服务、StoreKit / Finder / Share / UI 与商店截图采集测试 |
 | `docs/` | 架构决策（ADR）、产品与界面设计文档、开发指南、发行配置与当前工程状态 |
@@ -50,7 +49,7 @@ open uPic.xcodeproj
 
 ## 文档索引
 
-- **当前状态与发行**：[工程与发行状态](docs/STATUS.md) · [App Store Connect 配置](docs/release/app-store-connect.md) · [商店材料与预览画廊](Store/2.0.0/README.md)
+- **当前状态与发行**：[工程与发行状态](docs/STATUS.md) · [App Store Connect 配置](docs/release/app-store-connect.md) · [官方网站](https://upic.svend.cc/)
 - **品牌与视觉**：[品牌设计源与宣传视觉图](Brand/README.md) · [第三方云服务图标声明](Packages/UPicKit/BrandAssets/NOTICE.md)
 - **架构与设计**：[领域词汇表](GLOSSARY.md) · [产品规格](docs/design/product-spec.md) · [文件保存规则](docs/design/file-saving-rules.md) · [脚本插件 ADR](docs/adr/0001-portable-script-plugins.md) · [宿主/插件职责 ADR](docs/adr/0002-host-capabilities-plugin-protocols.md) · [原生持久化与自动同步 ADR](docs/adr/0005-native-persistence-and-automatic-sync.md)
 - **前期调研**：[旧项目调查](docs/research/legacy-audit.md) · [Bob 与插件职责参考](docs/research/bob-and-plugin-responsibilities.md) · [Magpie 插件研究](docs/research/magpie-plugin-study.md) · [收费模式研究](docs/research/monetization-study.md)

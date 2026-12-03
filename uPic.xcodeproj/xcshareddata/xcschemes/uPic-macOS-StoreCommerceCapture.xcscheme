@@ -5,6 +5,7 @@
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
+      buildArchitectures = "Automatic"
       runPostActionsOnFailure = "NO">
       <BuildActionEntries>
          <BuildActionEntry
@@ -106,7 +107,7 @@
          </EnvironmentVariable>
       </EnvironmentVariables>
       <StoreKitConfigurationFileReference
-         identifier = "../../Store/2.0.0/sources/commerce-macos.storekit">
+         identifier = "../../Tests/PresentationHost/Resources/commerce-macos.storekit">
       </StoreKitConfigurationFileReference>
    </LaunchAction>
    <ProfileAction

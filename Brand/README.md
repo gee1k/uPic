@@ -10,7 +10,7 @@
 | `Brand/Sources/uPic.sketch` | 原版 Sketch 矢量设计稿，作为菜单栏单色云朵矢量路径的权威设计源 |
 | `Brand/AppIcon-Master.png` | 由 `Scripts/generate-icons.swift` 基于原始母版确定性生成的 1024 × 1024 纯白底母版 |
 | `Brand/MacUploadGlyph.swift` | 直接提取自 `Brand/Sources/uPic.sketch` `statusIcon` 的矢量贝塞尔路径，供 macOS 顶部菜单栏模板图与上传进度环渲染 |
-| `Brand/Promo/` | 跨平台品牌宣传视觉图（与 `Store/2.0.0/promo/` 同步） |
+| `Brand/Promo/` | 跨平台品牌宣传视觉图 |
 
 ## 平台图标产物
 
@@ -20,11 +20,10 @@
 - `Apps/Shared/Assets.xcassets/AppIcon.appiconset/`：全尺寸回退应用图标集。
 - `Extensions/macOSFinder/Assets.xcassets/FinderMenuIcon.imageset/`：macOS 访达右键菜单彩色蓝云图标（16pt @1x/@2x/@3x）。
 - `Packages/UPicKit/Sources/UPicUI/Resources/UPicBrandCloud.png`：应用内欢迎页、uPic Pro、分享面板与设置页品牌标识。
-- `Store/2.0.0/assets/app-icon-1024.png`：App Store 交付材料用 1024 × 1024 纯 RGB 图标。
 
 ## 品牌宣传视觉图（`Brand/Promo/`）
 
-由 `Store/2.0.0/sources/render_promo.cjs` 基于最新原生截图采用 2× 超采样 Lanczos3 渲染生成：
+基于最新原生截图采用 2× 超采样 Lanczos3 渲染生成：
 
 | 文件 | 尺寸 | 用途 |
 | --- | --- | --- |

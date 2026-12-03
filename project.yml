@@ -146,7 +146,7 @@ targets:
     sources:
       - Tests/PresentationHost/UITests
       - Tests/PresentationHost/Shared
-      - path: Store/2.0.0/sources/commerce-macos.storekit
+      - path: Tests/PresentationHost/Resources/commerce-macos.storekit
         buildPhase: resources
     dependencies:
       - target: uPic-macOS-ComponentReview
@@ -161,7 +161,7 @@ targets:
     platform: macOS
     sources:
       - Tests/PresentationHost/StoreCaptureTests
-      - path: Store/2.0.0/sources/commerce-macos.storekit
+      - path: Tests/PresentationHost/Resources/commerce-macos.storekit
         buildPhase: resources
     dependencies:
       - target: uPic-macOS-ComponentReview
@@ -181,7 +181,7 @@ targets:
     sources:
       - Tests/PresentationHost/UITests
       - Tests/PresentationHost/Shared
-      - path: Store/2.0.0/sources/commerce-ios.storekit
+      - path: Tests/PresentationHost/Resources/commerce-ios.storekit
         buildPhase: resources
     dependencies:
       - target: uPic-iOS-ComponentReview
@@ -607,7 +607,7 @@ schemes:
         uPic-macOS-StoreCaptureTests: [test]
     run:
       config: Debug-ShareTesting
-      storeKitConfiguration: Store/2.0.0/sources/commerce-macos.storekit
+      storeKitConfiguration: Tests/PresentationHost/Resources/commerce-macos.storekit
       commandLineArguments:
         "--store-screenshots": true
         "--store-commerce": true
@@ -634,7 +634,7 @@ schemes:
         uPic-macOS-PresentationUITests: [test]
     run:
       config: Debug-ShareTesting
-      storeKitConfiguration: Store/2.0.0/sources/commerce-macos.storekit
+      storeKitConfiguration: Tests/PresentationHost/Resources/commerce-macos.storekit
     test:
       config: Debug-ShareTesting
       targets:
@@ -647,7 +647,7 @@ schemes:
         uPic-iOS-PresentationUITests: [test]
     run:
       config: Debug-ShareTesting
-      storeKitConfiguration: Store/2.0.0/sources/commerce-ios.storekit
+      storeKitConfiguration: Tests/PresentationHost/Resources/commerce-ios.storekit
     test:
       config: Debug-ShareTesting
       targets:

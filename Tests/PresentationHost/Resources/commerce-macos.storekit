@@ -1,0 +1,49 @@
+{
+  "identifier": "9b3800ae-07b1-4752-935c-410a345f887e",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "7.99",
+      "familyShareable": false,
+      "internalID": "9234000001",
+      "localizations": [
+        {
+          "description": "Local capture only. No purchase is performed.",
+          "displayName": "uPic Pro",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.svend.uPic.macos.pro",
+      "referenceName": "LOCAL STORE SCREENSHOT ONLY - pro",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0",
+      "familyShareable": false,
+      "internalID": "9234000002",
+      "localizations": [
+        {
+          "description": "Local capture only. No purchase is performed.",
+          "displayName": "7-day Free Trial",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.svend.uPic.macos.trial7",
+      "referenceName": "LOCAL STORE SCREENSHOT ONLY - trial7",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_applicationInternalID": "0",
+    "_developerTeamID": "",
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}
