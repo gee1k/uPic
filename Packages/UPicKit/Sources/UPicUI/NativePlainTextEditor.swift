@@ -132,7 +132,9 @@ extension NativePlainTextEditor: UIViewRepresentable {
         view.smartInsertDeleteType = .no
         view.inlinePredictionType = .no
         view.mathExpressionCompletionType = .no
+        #if compiler(>=6.4)
         if #available(iOS 27, *) { view.grammarCheckingType = .no }
+        #endif
         view.dataDetectorTypes = []
         view.writingToolsBehavior = .none
         view.textContentType = nil

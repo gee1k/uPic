@@ -516,7 +516,9 @@ import Observation
         result.keyEquivalentModifierMask = isAlternate ? [.option] : []
         result.isAlternate = isAlternate
         result.isEnabled = enabled
+        #if compiler(>=6.4)
         if #available(macOS 27, *) { result.preferredImageVisibility = .visible }
+        #endif
         return result
     }
 
@@ -530,7 +532,9 @@ import Observation
         // macOS 27 normally hides NSMenuItem.image even when it is populated.
         // This public preference retains native menu rendering on both 26 and 27.
         // https://developer.apple.com/documentation/appkit/nsmenuitem/preferredimagevisibility
+        #if compiler(>=6.4)
         if #available(macOS 27, *) { result.preferredImageVisibility = .visible }
+        #endif
         return result
     }
 }

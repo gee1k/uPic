@@ -33,7 +33,9 @@ final class FinderSync: FIFinderSync {
         } else {
             item.image = MainActor.assumeIsolated { MacUploadGlyph.image(size: 16, template: false) }
         }
+        #if compiler(>=6.4)
         if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }
+        #endif
         item.identifier = NSUserInterfaceItemIdentifier("upic.finder.upload")
         menu.addItem(item)
         return menu
