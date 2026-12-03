@@ -130,16 +130,31 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("history.detail.filename")
-                        HStack(spacing: 6) {
-                            MacMetadataPill(text: L10n.tr("已完成"), symbol: "checkmark.circle.fill", tint: .green, prominent: true)
-                                .layoutPriority(1)
-                            MacMetadataPill(text: record.destinationName, symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
-                            if let compressionSummary {
-                                MacMetadataPill(text: compressionSummary, symbol: "arrow.down.right.and.arrow.up.left", tint: .green, prominent: true)
-                                    .layoutPriority(1)
-                            } else if record.byteCount > 0 {
-                                MacMetadataPill(text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file), symbol: "doc")
-                                    .layoutPriority(1)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                MacMetadataPill(text: L10n.tr("已完成"), symbol: "checkmark.circle.fill", tint: .green, prominent: true)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                MacMetadataPill(text: record.destinationName, symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                if let compressionSummary {
+                                    MacMetadataPill(text: compressionSummary, symbol: "arrow.down.right.and.arrow.up.left", tint: .green, prominent: true)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                } else if record.byteCount > 0 {
+                                    MacMetadataPill(text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file), symbol: "doc")
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    MacMetadataPill(text: L10n.tr("已完成"), symbol: "checkmark.circle.fill", tint: .green, prominent: true)
+                                        .layoutPriority(1)
+                                    MacMetadataPill(text: record.destinationName, symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
+                                }
+                                if let compressionSummary {
+                                    MacMetadataPill(text: compressionSummary, symbol: "arrow.down.right.and.arrow.up.left", tint: .green, prominent: true)
+                                } else if record.byteCount > 0 {
+                                    MacMetadataPill(text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file), symbol: "doc")
+                                }
                             }
                         }
                     }

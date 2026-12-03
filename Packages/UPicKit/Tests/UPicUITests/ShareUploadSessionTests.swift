@@ -216,6 +216,67 @@ struct ShareUploadSessionTests {
         #expect(!FileManager.default.fileExists(atPath: renamed[0].path))
     }
 
+    @Test func compressionToggleHandlesOriginalLossyAndLosslessPNGDestinationsPredictably() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let base = try await fixture.destination()
+        let screenshot = try fixture.file("Screenshot.png")
+        let context = ShareSessionContext([shareItem([provider(screenshot)])])
+        let session = ShareUploadSession(model: fixture.model, context: context)
+        await session.prepare()
+        #expect(session.phase == .ready)
+        #expect(session.hasImageFiles)
+
+        // 1. Default (.original) destination: toggle is visible, starts off, and enabling
+        // forces lossy JPEG conversion + 0.80 quality so PNG/HEIC screenshots actually compress.
+        #expect(session.supportsCompressionToggle)
+        #expect(!session.isCompressionEnabled)
+        session.isCompressionEnabled = true
+        let compressedFromOriginal = session.effectiveDestination(from: base)
+        #expect(compressedFromOriginal.imageOptions.outputFormat == .jpeg)
+        #expect(compressedFromOriginal.imageOptions.jpegQuality == 0.80)
+
+        // 2. WebP destination (lossy format even without explicit jpegQuality):
+        // toggle starts ON; turning it OFF overrides to .original + nil quality + no HEIC conversion.
+        session.resetCompressionOverride()
+        var webpTarget = base
+        webpTarget.imageOptions = ImageOptions(jpegQuality: nil, convertHEICToJPEG: true, removeLocation: true, outputFormat: .webp)
+        let generation = try #require(fixture.model.snapshotGeneration)
+        let savedWebp = try await fixture.model.store.saveDestination(webpTarget, intent: .update(expectedRevision: base.revision), expectedGeneration: generation)
+        await fixture.model.refresh()
+        fixture.model.selectedDestinationID = savedWebp.id
+        #expect(session.supportsCompressionToggle)
+        #expect(session.isCompressionEnabled)
+
+        session.isCompressionEnabled = false
+        let disabledWebp = session.effectiveDestination(from: savedWebp)
+        #expect(disabledWebp.imageOptions.outputFormat == .original)
+        #expect(disabledWebp.imageOptions.jpegQuality == nil)
+        #expect(disabledWebp.imageOptions.convertHEICToJPEG == false)
+        #expect(disabledWebp.imageOptions.removeLocation == true)
+
+        // Enabling while already WebP preserves WebP and applies default 0.80 quality.
+        session.isCompressionEnabled = true
+        let enabledWebp = session.effectiveDestination(from: savedWebp)
+        #expect(enabledWebp.imageOptions.outputFormat == .webp)
+        #expect(enabledWebp.imageOptions.jpegQuality == 0.80)
+
+        // 3. Lossless PNG destination: toggle is hidden and effectiveDestination leaves PNG untouched.
+        session.resetCompressionOverride()
+        var pngTarget = savedWebp
+        pngTarget.imageOptions = ImageOptions(outputFormat: .png)
+        let savedPNG = try await fixture.model.store.saveDestination(pngTarget, intent: .update(expectedRevision: savedWebp.revision), expectedGeneration: generation)
+        await fixture.model.refresh()
+        fixture.model.selectedDestinationID = savedPNG.id
+        #expect(!session.supportsCompressionToggle)
+        #expect(!session.isCompressionEnabled)
+        session.isCompressionEnabled = true
+        let unchangedPNG = session.effectiveDestination(from: savedPNG)
+        #expect(unchangedPNG.imageOptions.outputFormat == .png)
+        #expect(unchangedPNG.imageOptions.jpegQuality == nil)
+
+        await session.close()
+    }
+
     private func provider(_ file: URL) -> NSItemProvider {
         NSItemProvider(item: file as NSURL, typeIdentifier: UTType.fileURL.identifier)
     }

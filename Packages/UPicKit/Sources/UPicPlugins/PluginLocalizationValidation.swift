@@ -58,6 +58,6 @@ enum PluginLocalizationValidation {
                                                options: .regularExpression) == (locale.startIndex..<locale.endIndex)
     }
     private static var invalidDeclarations: PluginFailure {
-        .invalidPackage(L10n.tr("插件语言声明无效，语言资源需要协议 2 和 metadata.localization 能力"))
+        .invalidPackage(L10n.tr("插件语言声明无效，需要声明 metadata.localization 能力"))
     }
 }

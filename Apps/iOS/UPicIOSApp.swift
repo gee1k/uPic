@@ -36,7 +36,11 @@ private struct IOSAppRootContainer: View {
     var body: some View {
         RootView(model: model)
             .onOpenURL { url in
-                UPicIOSQuickActions.handle(url: url, model: model)
+                if url.isFileURL {
+                    _ = model.requestExternalOpen([url])
+                } else {
+                    UPicIOSQuickActions.handle(url: url, model: model)
+                }
             }
             .onChange(of: model.records) { _, _ in
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)

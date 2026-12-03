@@ -19,11 +19,8 @@ struct FileSaveOptionsEditor: View {
         } header: {
             Text(L10n.tr("文件保存"))
         } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                if capability == .serverAssigned {
-                    Text(L10n.tr("文件地址由此服务生成，不支持自定义目录和文件名。"))
-                        .accessibilityIdentifier("destination.fileSave.serverAssigned")
-                } else {
+            if capability != .serverAssigned {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.tr("以“旅行照片.jpg”为例"))
                     if options.nameMode == .custom {
                         Text(L10n.tr("扩展名会按实际上传格式自动补齐。"))
@@ -33,8 +30,8 @@ struct FileSaveOptionsEditor: View {
                             .accessibilityIdentifier("destination.fileSave.overwriteHint")
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         #else
         fields
@@ -43,14 +40,12 @@ struct FileSaveOptionsEditor: View {
 
     @ViewBuilder private var fields: some View {
         if capability == .serverAssigned {
-            #if os(macOS)
             Text(L10n.tr("文件地址由此服务生成，不支持自定义目录和文件名。"))
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(L10n.tr("文件地址由此服务生成，不支持自定义目录和文件名。"))
                 .accessibilityIdentifier("destination.fileSave.serverAssigned")
-            #endif
         } else {
             if capability == .objectKey {
                 #if os(macOS)

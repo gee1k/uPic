@@ -59,12 +59,7 @@ struct UploadView: View {
             }
             #if os(iOS)
             .sheet(isPresented: $showingPlugins) {
-                NavigationStack {
-                    PluginsView(model: model, isModalSheet: true)
-                        .navigationTitle(L10n.tr("插件"))
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) { showingPlugins = false } } }
-                }
+                PluginManagementSheet(model: model)
             }
             .sheet(item: $previewRecord) { record in
                 HistoryPreviewView(
@@ -516,7 +511,7 @@ struct UploadView: View {
         Button { pasteClipboard() } label: {
             iosSecondaryActionTile(
                 title: L10n.tr("粘贴并上传"),
-                subtitle: L10n.tr("剪贴板图片或文本"),
+                subtitle: L10n.tr("剪贴板中的图片"),
                 symbol: "doc.on.clipboard.fill",
                 tint: .teal
             )
@@ -548,7 +543,7 @@ struct UploadView: View {
                     Text(L10n.tr("输入公开链接，下载并转存到所选目标"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
@@ -687,6 +682,7 @@ struct UploadView: View {
             .buttonStyle(.plain)
         }
         .frame(width: fullWidth ? nil : 178)
+        .frame(maxHeight: fullWidth ? .infinity : nil, alignment: .top)
         .clipShape(RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
         .iosFlagshipCard(radius: UPicTheme.tileRadius)
     }
@@ -825,7 +821,7 @@ struct UploadView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
-                        .frame(width: 248)
+                        .frame(minWidth: 248, maxWidth: 320)
                         .macFlagshipCard(radius: 10)
                         .macHoverHighlight(radius: 10, tint: .orange)
                     }
@@ -860,7 +856,7 @@ struct UploadView: View {
         })
         return VStack(alignment: .leading, spacing: 10) {
             Menu {
-                Picker(L10n.tr("上传目标"), selection: selection) {
+                Picker(L10n.tr("目标"), selection: selection) {
                     Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
                     ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
                 }.pickerStyle(.inline)
@@ -1935,9 +1931,9 @@ struct RemoteURLUploadSheet: View {
                 if readyDestinations.count > 1 {
                     DesktopPanelGroup {
                         HStack(spacing: 12) {
-                            Text(L10n.tr("上传目标")).foregroundStyle(.secondary)
+                            Text(L10n.tr("目标")).foregroundStyle(.secondary)
                             Spacer()
-                            Picker(L10n.tr("上传目标"), selection: Binding(
+                            Picker(L10n.tr("目标"), selection: Binding(
                                 get: { chosenDestination?.id },
                                 set: { selectedTargetID = $0 }
                             )) {
@@ -2019,7 +2015,7 @@ struct RemoteURLUploadSheet: View {
 
                 if readyDestinations.count > 1 {
                     Section {
-                        Picker(L10n.tr("上传目标"), selection: Binding(
+                        Picker(L10n.tr("目标"), selection: Binding(
                             get: { chosenDestination?.id },
                             set: { selectedTargetID = $0 }
                         )) {

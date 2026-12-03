@@ -25,14 +25,14 @@ public enum PluginHostCompatibility {
         guard required.count <= 32, Set(required).count == required.count,
               required.allSatisfy({ $0.utf8.count <= 64 &&
                   $0.range(of: "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)+$", options: .regularExpression) != nil }) else {
-            throw PluginFailure.invalidPackage(L10n.tr("运行时能力声明无效"))
+            throw PluginFailure.invalidPackage(L10n.tr("插件能力声明无效"))
         }
         guard manifest.sdkVersion == 2 || required.isEmpty else {
-            throw PluginFailure.invalidPackage(L10n.tr("运行时能力声明要求插件协议版本 2"))
+            throw PluginFailure.invalidPackage(L10n.tr("当前插件格式不支持声明扩展能力"))
         }
         if manifest.effectiveFileSaveCapability != .serverAssigned {
             guard manifest.sdkVersion == 2, required.contains("upload.naming") else {
-                throw PluginFailure.invalidPackage(L10n.tr("自定义文件保存需要插件协议 2 并声明 upload.naming 能力"))
+                throw PluginFailure.invalidPackage(L10n.tr("自定义文件保存需要声明 upload.naming 能力"))
             }
         }
         let missing = Set(required).subtracting(availableCapabilities).sorted()

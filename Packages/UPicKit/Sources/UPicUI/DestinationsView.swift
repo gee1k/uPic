@@ -153,7 +153,7 @@ struct DestinationsView: View {
                 }
             }
             .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .iosFlagshipCard()
             .contentShape(Rectangle())
         }
@@ -179,7 +179,7 @@ struct DestinationsView: View {
                     Text(L10n.tr("添加新的存储服务"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text(L10n.tr("支持 S3、R2、OSS、COS、七牛云、S.EE 等"))
+                    Text(L10n.tr("支持 S3、OSS、COS、七牛云、GitHub、S.EE 等"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -231,8 +231,7 @@ struct DestinationsView: View {
             }
             tags.append(CapabilityTag(text: nameLabel, symbol: "tag"))
         }
-        let img = destination.imageOptions
-        if img.maximumDimension != nil || img.jpegQuality != nil || img.convertHEICToJPEG || img.removeLocation {
+        if destination.imageOptions.isActive {
             tags.append(CapabilityTag(text: L10n.tr("图片处理"), symbol: "wand.and.stars", tint: .purple, prominent: true))
         }
         return tags

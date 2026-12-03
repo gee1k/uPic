@@ -58,19 +58,19 @@ public enum MacScreenshotTool: String, CaseIterable, Identifiable, Sendable {
     public var setupHint: String {
         switch self {
         case .area:
-            L10n.tr("拖动画布自由框选任意区域，松开后自动上传；首次使用需在系统设置中授予屏幕录制权限。")
+            L10n.tr("拖动框选区域后自动上传；首次使用需授予屏幕录制权限。")
         case .systemPicker:
-            L10n.tr("使用 macOS 原生窗口或屏幕选择器截取整窗或整屏，无需提前授予常驻屏幕录制权限。")
+            L10n.tr("使用系统原生选择器截取窗口或屏幕，无需常驻屏幕录制权限。")
         case .cleanShotX:
-            L10n.tr("通过 CleanShot X 官方 URL Scheme 启动区域截图并自动复制，uPic 检测到剪贴板新截图后自动上传。")
+            L10n.tr("调用 CleanShot X 截图并自动复制，检测到剪贴板图片后自动上传。")
         case .shottr:
-            L10n.tr("需先在 Shottr 的 Settings → Advanced 中开启 URL Scheme API；截图复制后 uPic 自动上传。")
+            L10n.tr("请先在 Shottr 的 Settings → Advanced 开启 URL Scheme API；截图复制后自动上传。")
         case .longshot:
-            L10n.tr("通过 Longshot 官方 x-callback-url 启动截图与标注，完成后自动回调 uPic 读取剪贴板并上传。")
+            L10n.tr("调用 Longshot 截图与标注，完成后自动回调 uPic 上传。")
         case .screenFloat:
-            L10n.tr("通过 ScreenFloat 2 官方 URL Scheme 启动截图；请在 ScreenFloat 中开启自动复制到剪贴板，uPic 将自动检测上传。")
+            L10n.tr("调用 ScreenFloat 2 截图；请开启自动复制到剪贴板，uPic 将自动上传。")
         case .customURL:
-            L10n.tr("填写任意截图工具或系统快捷指令的 URL Scheme；支持 {success} 与 {error} 回调占位符，也自动监听截图后的剪贴板图片。")
+            L10n.tr("支持任意截图工具或快捷指令的 URL Scheme，可用 {success}、{error} 回调并监听剪贴板图片。")
         }
     }
 
@@ -313,7 +313,7 @@ struct MacScreenshotSettingsControl: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 210, alignment: .trailing)
+                .frame(minWidth: 210, maxWidth: 260, alignment: .trailing)
                 .accessibilityIdentifier("settings.screenshot.tool")
             }
             .padding(.horizontal, 16)

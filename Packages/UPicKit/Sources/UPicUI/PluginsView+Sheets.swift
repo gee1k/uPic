@@ -169,7 +169,7 @@ extension PluginsView {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) { selectedPlugin = nil } } }
             .confirmationDialog(L10n.tr("停用这个插件？"), isPresented: deactivationBinding(inDetails: true)) {
                 deactivationActions
-            } message: { Text(L10n.tr("配置、历史和已入队任务会保留；停用后不能发起新的上传。")) }
+            } message: { Text(L10n.tr("停用后无法发起新上传，已有配置、历史和进行中的任务会保留。")) }
         }
         #endif
     }
@@ -299,7 +299,7 @@ extension PluginsView {
                     HStack(alignment: .top, spacing: 14) {
                         IOSTintedSymbolBadge(symbol: "checkmark.shield.fill", color: .orange, size: 44)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(L10n.tr("请逐个核对以下插件。勾选表示同意该版本的权限与所展示的更新来源；未启用的版本可能需要稍后单独确认来源。"))
+                            Text(L10n.tr("请逐个核对权限与更新来源，勾选即表示信任对应版本。"))
                                 .font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(L10n.tr("同一插件一次选择一个版本，未勾选的版本保持待确认。"))
@@ -341,7 +341,7 @@ extension PluginsView {
                     }
                 }
                 Section {
-                    Text(L10n.tr("发布者名称由插件提供。已授权插件可读取其上传目标的凭据，并向声明的地址发送上传内容。"))
+                    Text(L10n.tr("发布者名称由插件声明。已授权插件可读取对应目标的凭据，并向所列地址发送上传请求。"))
                         .font(.caption).foregroundStyle(.secondary)
                     if approvingBatch {
                         HStack(spacing: 10) {
@@ -466,7 +466,7 @@ extension PluginsView {
         .labeledContentStyle(DesktopPluginDetailRowStyle())
         .confirmationDialog(L10n.tr("停用这个插件？"), isPresented: deactivationBinding(inDetails: true)) {
             deactivationActions
-        } message: { Text(L10n.tr("配置、历史和已入队任务会保留；停用后不能发起新的上传。")) }
+        } message: { Text(L10n.tr("停用后无法发起新上传，已有配置、历史和进行中的任务会保留。")) }
     }
 
     private func desktopVersionPicker(_ plugin: PluginPackage) -> some View {
@@ -601,7 +601,7 @@ extension PluginsView {
                             )).toggleStyle(.checkbox).disabled(approvingBatch || unavailableVersions.contains(versionKey(plugin)))
                         }
                     }
-                    Text(L10n.tr("发布者名称由插件提供。已授权插件可读取其上传目标的凭据，并向声明的地址发送上传内容。"))
+                    Text(L10n.tr("发布者名称由插件声明。已授权插件可读取对应目标的凭据，并向所列地址发送上传请求。"))
                         .font(.caption).foregroundStyle(.secondary)
                     if approvingBatch {
                         HStack(spacing: 8) {

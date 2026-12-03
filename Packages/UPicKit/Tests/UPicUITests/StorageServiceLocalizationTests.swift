@@ -37,7 +37,12 @@ struct StorageServiceLocalizationTests {
         #expect(services.first { $0.id == "minio" }?.name == "MinIO")
         #expect(services.first { $0.id == "s3" }?.name == "Catalog-owned S3")
         #expect(services.first { $0.id == "s3" }?.subtitle == "Catalog-owned S3 description")
-        #expect(StorageService.identify(plugin).brand == nil)
+        #expect(services.first { $0.id == "s3" }?.brand == "s3")
+        let identifiedPlugin = StorageService.identify(plugin)
+        #expect(identifiedPlugin.brand == "s3")
+        #expect(identifiedPlugin.badgeVisual != nil)
+        let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        #expect(StorageBrandAssets.png["s3"]?.prefix(8) == pngSignature)
     }
 
     @Test func newOfficialPluginBrandsHavePresetsArtworkAndVisualBadges() {

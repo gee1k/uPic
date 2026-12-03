@@ -58,6 +58,8 @@ struct HistoryView: View {
     @State private var recordToDelete: HistoryRecordDeletionIntent?
     @State private var exportDocument: HistoryExportDocument?
     @State private var exporting = false
+    @State private var copyToast: String?
+    @State private var copyToastTask: Task<Void, Never>?
     private var query: HistoryQuery {
         HistoryQuery(search: search, destinationID: historyDestinationID, fileType: historyFileType, order: historyOrder)
     }
@@ -215,7 +217,34 @@ struct HistoryView: View {
             if case .failure(let error) = result { model.error = error.localizedDescription }
             exportDocument = nil
         }
+        .overlay(alignment: .bottom) {
+            if let copyToast {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text(copyToast)
+                        .font(.callout.weight(.medium))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule(style: .continuous))
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+                .padding(.bottom, 14)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .accessibilityIdentifier("history.copyToast")
+            }
+        }
+        .onDisappear {
+            copyToastTask?.cancel()
+            copyToastTask = nil
+            copyToast = nil
+        }
         .onChange(of: model.snapshotGeneration) { _, _ in
+            copyToastTask?.cancel(); copyToastTask = nil; copyToast = nil
             exporting = false; exportDocument = nil; presentation = nil; selectedRecordID = nil; recordToDelete = nil
             batchSelection.exit()
             Task { await HistoryPreviewLoader.shared.clear() }
@@ -232,6 +261,20 @@ struct HistoryView: View {
         }
         .onChange(of: model.records) { _, _ in
             batchSelection.reconcile(with: filtered)
+        }
+    }
+
+    private func showCopyToast(_ message: String) {
+        copyToastTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            copyToast = message
+        }
+        copyToastTask = Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                copyToast = nil
+            }
         }
     }
 
@@ -492,7 +535,7 @@ struct HistoryView: View {
                     ) {
                         guard !batchOutput.isEmpty else { return false }
                         let ok = model.copy(batchOutput)
-                        if ok { model.uploadNotice = L10n.tr("已复制 \(selectedCount) 个链接") }
+                        if ok { showCopyToast(L10n.tr("已复制 \(selectedCount) 个链接")) }
                         return ok
                     }
                     .disabled(selectedCount == 0)
@@ -913,7 +956,7 @@ struct HistoryView: View {
             ) {
                 guard !batchOutput.isEmpty else { return false }
                 let ok = model.copy(batchOutput)
-                if ok { model.uploadNotice = L10n.tr("已复制 \(selectedCount) 个链接") }
+                if ok { showCopyToast(L10n.tr("已复制 \(selectedCount) 个链接")) }
                 return ok
             }
             .controlSize(.small)
@@ -1245,7 +1288,7 @@ struct HistoryView: View {
             Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
-        }.width(124)
+        }.width(min: 136, ideal: 148)
         TableColumn("") { record in
             CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
         }.width(42)
@@ -1262,7 +1305,7 @@ struct HistoryView: View {
             }
             let targets = HistoryQuery.targets(in: model.records)
             if targets.count > 1 || historyDestinationID != nil {
-                Picker(L10n.tr("上传目标"), selection: $historyDestinationID) {
+                Picker(L10n.tr("目标"), selection: $historyDestinationID) {
                     Text(L10n.tr("全部上传目标")).tag(nil as UUID?)
                     ForEach(targets, id: \.id) { target in Text(target.name).tag(Optional(target.id)) }
                 }
@@ -1497,18 +1540,26 @@ struct HistoryDetailView: View {
             .accessibilityIdentifier("history.detail.copy")
 
             Group {
-                if dynamicTypeSize.isAccessibilitySize || publicURL == nil {
-                    VStack(spacing: 10) {
-                        iosShareTile(output: output)
-                        if let publicURL {
+                if let publicURL {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 10) {
+                            iosShareTile(output: output)
                             iosOpenLinkTile(url: publicURL)
                         }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                iosShareTile(output: output, fixedLabel: true)
+                                iosOpenLinkTile(url: publicURL, fixedLabel: true)
+                            }
+                            VStack(spacing: 10) {
+                                iosShareTile(output: output)
+                                iosOpenLinkTile(url: publicURL)
+                            }
+                        }
                     }
-                } else if let publicURL {
-                    HStack(spacing: 12) {
-                        iosShareTile(output: output)
-                        iosOpenLinkTile(url: publicURL)
-                    }
+                } else {
+                    iosShareTile(output: output)
                 }
             }
 
@@ -1544,7 +1595,7 @@ struct HistoryDetailView: View {
         }
     }
 
-    private func iosShareTile(output: String) -> some View {
+    private func iosShareTile(output: String, fixedLabel: Bool = false) -> some View {
         ShareLink(item: output) {
             HStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.up")
@@ -1554,7 +1605,8 @@ struct HistoryDetailView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+                    .minimumScaleFactor(fixedLabel ? 1 : 0.85)
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 50)
@@ -1564,7 +1616,7 @@ struct HistoryDetailView: View {
         .accessibilityIdentifier("history.detail.share")
     }
 
-    private func iosOpenLinkTile(url: URL) -> some View {
+    private func iosOpenLinkTile(url: URL, fixedLabel: Bool = false) -> some View {
         Link(destination: url) {
             HStack(spacing: 8) {
                 Image(systemName: "safari")
@@ -1574,7 +1626,8 @@ struct HistoryDetailView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+                    .minimumScaleFactor(fixedLabel ? 1 : 0.85)
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 50)

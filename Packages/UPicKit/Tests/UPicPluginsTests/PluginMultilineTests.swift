@@ -57,7 +57,7 @@ import UPicDomain
                 availableCapabilities: PluginHostCompatibility.supportedCapabilities.subtracting(["config.multiline"]))
         }
         var undeclared = current; undeclared.requiredCapabilities = nil
-        #expect(throws: PluginFailure.invalidPackage(L10n.tr("多行字段需要插件协议 2 并声明 config.multiline 能力"))) {
+        #expect(throws: PluginFailure.invalidPackage(L10n.tr("多行字段需要声明 config.multiline 能力"))) {
             try PackageValidation.manifest(undeclared)
         }
         var sameProtocol = current; sameProtocol.fields[0].multiline = false
@@ -97,7 +97,7 @@ import UPicDomain
         #expect(prepared.headers["x-key"] == SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined())
         manifest.requiredCapabilities = nil
         try JSONEncoder().encode(manifest).write(to: plugin.directory.appendingPathComponent("manifest.json"))
-        let failure = PluginFailure.invalidPackage(L10n.tr("多行字段需要插件协议 2 并声明 config.multiline 能力"))
+        let failure = PluginFailure.invalidPackage(L10n.tr("多行字段需要声明 config.multiline 能力"))
         await #expect(throws: failure) { try await catalog.requireExecutionAuthorization(for: plugin) }
         await #expect(throws: failure) { try await runtime.prepare(plugin: plugin, context: context) }
         #expect(try await catalog.inventory().issues.first?.reason == failure)

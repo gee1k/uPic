@@ -19,7 +19,7 @@ public enum PluginFailure: LocalizedError, Equatable, Sendable {
         case .alreadyInstalled: L10n.tr("此版本已安装，但内容不同。请发布新版本。")
         case .networkDenied: L10n.tr("插件请求的网络目标不在已授权范围内。")
         case .invalidRequest: L10n.tr("插件生成的上传请求不符合安全要求。")
-        case .executionFailed: L10n.tr("插件执行失败，或未返回 SDK 要求的结果。")
+        case .executionFailed: L10n.tr("插件执行失败，或返回结果无效。")
         case .interrupted: L10n.tr("插件执行已取消或超过时限。")
         case .resourceLimit: L10n.tr("插件超过内存或数据大小限制。")
         case .unsupportedArchive: L10n.tr("插件包（.upicplugin）格式不受支持或已损坏。")
@@ -27,8 +27,8 @@ public enum PluginFailure: LocalizedError, Equatable, Sendable {
         case .disabled: L10n.tr("此插件已停用，请先在插件设置中重新启用。")
         case .unexpectedPlugin: L10n.tr("所选安装包不是需要的插件，请重新选择。")
         case .unexpectedVersion: L10n.tr("所选安装包的版本不符合要求，请重新选择。")
-        case .unsupportedProtocol(let version): L10n.tr("此插件需要 uPic 插件协议 \(version)，请更新 uPic 后重试。")
-        case .unsupportedCapabilities(let capabilities): L10n.tr("此插件需要当前 uPic 尚未提供的运行时能力（\(capabilities.joined(separator: L10n.tr("、")))），请更新 uPic 后重试。")
+        case .unsupportedProtocol(let version): L10n.tr("此插件需要更新版本的 uPic（格式版本 \(version)），请更新后重试。")
+        case .unsupportedCapabilities(let capabilities): L10n.tr("此插件需要当前 uPic 尚未支持的功能（\(capabilities.joined(separator: L10n.tr("、")))），请更新 uPic 后重试。")
         }
     }
 }
@@ -65,7 +65,7 @@ enum PackageValidation {
               !manifest.publisher.isEmpty, manifest.publisher.count <= 100,
               manifest.description.count <= 4000,
               manifest.fields.count <= 64, manifest.allowedHosts.count <= 64,
-              manifest.endpointFields.count <= 16 else { throw PluginFailure.invalidPackage(L10n.tr("不支持的 manifest 或 SDK 版本")) }
+              manifest.endpointFields.count <= 16 else { throw PluginFailure.invalidPackage(L10n.tr("插件清单无效或版本不受支持")) }
         try PluginHostCompatibility.validate(manifest)
         try PluginLocalizationValidation.declarations(manifest)
         _ = try PluginVersion(manifest.version)
@@ -86,7 +86,7 @@ enum PackageValidation {
             }
             if field.multiline == true {
                 guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.multiline") == true else {
-                    throw PluginFailure.invalidPackage(L10n.tr("多行字段需要插件协议 2 并声明 config.multiline 能力"))
+                    throw PluginFailure.invalidPackage(L10n.tr("多行字段需要声明 config.multiline 能力"))
                 }
             }
         }

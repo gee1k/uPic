@@ -51,8 +51,23 @@ import UPicDomain
             return type.conforms(to: .image)
         }
     }
+    var supportsCompressionToggle: Bool {
+        guard phase == .ready, hasImageFiles, let destination = selectedDestination else { return false }
+        return destination.imageOptions.outputFormat != .png
+    }
     var isCompressionEnabled: Bool {
-        get { compressionOverride ?? (selectedDestination?.imageOptions.jpegQuality != nil) }
+        get {
+            if let compressionOverride { return compressionOverride }
+            guard let options = selectedDestination?.imageOptions else { return false }
+            switch options.outputFormat {
+            case .original:
+                return options.jpegQuality != nil
+            case .jpeg, .webp, .avif:
+                return true
+            case .png:
+                return false
+            }
+        }
         set { compressionOverride = newValue }
     }
     func resetCompressionOverride() {
@@ -60,13 +75,19 @@ import UPicDomain
     }
     func effectiveDestination(from base: Destination) -> Destination {
         guard let override = compressionOverride else { return base }
+        guard base.imageOptions.outputFormat != .png else { return base }
         var copy = base
         if override {
+            if copy.imageOptions.outputFormat == .original {
+                copy.imageOptions.outputFormat = .jpeg
+            }
             if copy.imageOptions.jpegQuality == nil {
                 copy.imageOptions.jpegQuality = 0.80
             }
         } else {
+            copy.imageOptions.outputFormat = .original
             copy.imageOptions.jpegQuality = nil
+            copy.imageOptions.convertHEICToJPEG = false
         }
         return copy
     }

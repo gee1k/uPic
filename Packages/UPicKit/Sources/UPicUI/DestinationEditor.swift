@@ -416,7 +416,7 @@ struct DestinationEditor: View {
                             Text(service.subtitle)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .lineLimit(2)
                         }
                     }
                     Spacer(minLength: 8)
@@ -426,6 +426,7 @@ struct DestinationEditor: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .iosFlagshipCard(radius: UPicTheme.tileRadius)
                 .contentShape(Rectangle())
             }
@@ -454,7 +455,7 @@ struct DestinationEditor: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
-                .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 62, maxHeight: .infinity, alignment: .leading)
                 .macFlagshipCard(radius: MacTheme.cardRadius)
                 .macHoverHighlight(radius: MacTheme.cardRadius)
                 .contentShape(Rectangle())

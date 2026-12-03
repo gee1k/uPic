@@ -22,6 +22,6 @@
 "链接地址" = "URL";
 "转存链接" = "Re-host URL";
 "请提供有效的 HTTP 或 HTTPS 链接。" = "Provide a valid HTTP or HTTPS URL.";
-"需要相册访问权限才能读取最新截图，请在系统设置中允许 uPic 访问照片。" = "Photo Library permission is required to read your latest screenshot. Allow Photos access for uPic in Settings.";
+"需要相册访问权限才能读取最新截图，请在系统设置中允许 uPic 访问照片。" = "Photo Library permission is required to read your latest screenshot. Allow Photos access for uPic in System Settings.";
 "相册中没有找到可用的截图。" = "No screenshots were found in your Photo Library.";
 "无法读取最新截图数据，请重试。" = "Unable to read the latest screenshot data. Try again.";

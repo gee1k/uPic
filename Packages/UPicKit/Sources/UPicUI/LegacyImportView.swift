@@ -206,7 +206,7 @@ struct LegacyImportView: View {
                             MacTintedBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 42)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(L10n.tr("带回旧版配置与历史")).font(.headline)
-                                Text(L10n.tr("选择旧版导出的 JSON 文件，确认预览后再导入。原位升级时会自动检测本机旧版数据，已有项目会自动跳过。"))
+                                Text(L10n.tr("选择旧版导出的 JSON 备份，预览后再导入；已有项目会自动跳过。"))
                                     .font(.callout).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -408,7 +408,7 @@ struct LegacyImportView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L10n.tr("带回旧版配置与历史"))
                             .font(.headline)
-                        Text(L10n.tr("选择旧版导出的 JSON 文件，确认预览后再导入。原位升级时会自动检测本机旧版数据，已有项目会自动跳过。"))
+                        Text(L10n.tr("选择旧版导出的 JSON 备份，预览后再导入；已有项目会自动跳过。"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -573,9 +573,9 @@ struct LegacyImportView: View {
 
     private func cleanupConfirmationMessage(for summary: LegacyOnDeviceSummary) -> String {
         if summary.unsupportedHostCount > 0 {
-            return L10n.tr("将删除本机残留的旧版 uPic 数据并释放存储空间，不影响 2.0 中已导入的目标、历史记录与云端文件。旧版中还包含 \(summary.unsupportedHostCount) 个未自动转换的存储服务，清理后将无法再次读取，此操作无法撤销。")
+            return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和云端文件。旧版中还有 \(summary.unsupportedHostCount) 个未转换的存储服务，清理后将无法恢复。")
         }
-        return L10n.tr("将删除本机残留的旧版 uPic 数据并释放存储空间，不影响 2.0 中已导入的目标、历史记录与云端文件。此操作无法撤销。")
+        return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和云端文件。此操作无法撤销。")
     }
 
     private var importLifecycle: ImportLifecycle {

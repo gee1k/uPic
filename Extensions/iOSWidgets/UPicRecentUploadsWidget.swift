@@ -74,7 +74,7 @@ struct UPicRecentUploadsProvider: TimelineProvider {
                 UPicWidgetSnapshot.Item(
                     id: UUID(),
                     filename: "demo-capture.jpg",
-                    destinationName: "Aliyun OSS",
+                    destinationName: "Alibaba Cloud OSS",
                     pluginID: "app.upic.oss",
                     mimeType: "image/jpeg",
                     byteCount: 412_000,
