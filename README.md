@@ -1,34 +1,49 @@
 # uPic
 
 <p align="center">
-  <img src="Brand/Promo/hero-showcase-zh-Hans.png" alt="uPic 2.0 — 面向 Mac、iPhone 与 iPad 的原生文件上传工具" width="100%">
+  <strong>English</strong> · <a href="README-cn.md">简体中文</a>
 </p>
 
-面向 **macOS 26+、iOS 26+ 和 iPadOS 26+** 的全新原生文件与图片上传客户端。官方网站：[upic.svend.cc](https://upic.svend.cc/)（[使用与支持](https://upic.svend.cc/support/) · [隐私政策](https://upic.svend.cc/privacy/)）。单一 Xcode 工程统一构建全端 App、macOS 菜单栏/访达扩展与系统分享扩展；核心引擎、插件运行时与 SwiftUI 界面位于本地 Swift Package `UPicKit`，两端保留各自的 App Store 身份。
+<p align="center">
+  <img src="Brand/Promo/hero-showcase-en-US.png" alt="uPic — Native file & image uploader for Mac, iPhone, and iPad" width="100%">
+</p>
 
-- **文件直传自有存储**：内置 6 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur），支持安装第三方 `.upicplugin` 插件；文件直接上传到你自己的存储，无中转服务器。
-- **深度融入原生系统工作流**：macOS 提供统一 Liquid Glass 标题栏导航、顶部菜单栏云朵图标拖拽上传与实时进度、内置自由框选/窗口截图及第三方截图工具接入（CleanShot X / Shottr / Longshot / ScreenFloat 2 / 自定义 URL 与快捷指令）、访达右键菜单（一次性安全回执 + 文件夹只读授权）、系统分享与全局快捷键；iOS / iPadOS 支持照片/文件选择、拖拽导入、剪贴板粘贴、系统分享与快捷指令。
-- **历史画廊、高清预览与键盘导航**：支持宫格/表格双视图与搜索筛选；macOS 支持方向键切换选中与回车预览；点击缩略图先呈本机缓存再拉取公开链接高清原图并支持缩放与一键复制。
-- **灵活的保存规则与图片处理**：按上传目标独立配置保存目录、命名模板与实时路径预览，可选按目标开启尺寸限制、JPEG 压缩、HEIC 转 JPEG 与位置/描述元数据移除。
-- **SwiftData + CloudKit 自动同步**：完整上传目标配置（含凭据云端加密选项）、偏好设置与上传历史在登录同一 Apple 账户的设备间自动同步；原文件、上传队列与恢复凭据仅保留在本机。
-- **完整中英文双语**：宿主应用、系统扩展与全部六个官方插件均提供完整简体中文与英文体验，跟随系统语言自动切换；插件本地化规范见 [插件语言资源](PluginSDK/docs/LOCALIZATION.md)。
+<p align="center">
+  <a href="https://upic.svend.cc/en/">Website</a> ·
+  <a href="https://upic.svend.cc/en/support/">Support</a> ·
+  <a href="https://upic.svend.cc/en/privacy/">Privacy Policy</a> ·
+  <a href="PluginSDK/README.md">Plugin SDK</a>
+</p>
 
-## 仓库结构
+A native image and file uploader built for **macOS, iOS, and iPadOS** (OS 26+). A single Xcode project builds the Mac, iPhone, and iPad apps alongside the macOS menu bar item, Finder Sync extension, and system Share extensions. Core upload logic, the sandboxed QuickJS plugin runtime, SwiftData/CloudKit persistence, and SwiftUI interfaces live in the shared local Swift package `UPicKit`.
 
-| 目录 / 文件 | 内容 |
+> Looking for the legacy 1.x macOS codebase? See the [`v1`](https://github.com/gee1k/uPic/tree/v1) branch (tagged [`v1.4.9`](https://github.com/gee1k/uPic/tree/v1.4.9)).
+
+## Highlights
+
+- **Direct to Your Own Storage**: Six built-in official plugins — S3-compatible (Cloudflare R2, Amazon S3, MinIO), Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, S.EE, and Imgur — plus support for third-party `.upicplugin` packages. Files go straight from your device to your storage with zero relay servers.
+- **Native System Workflows**: On macOS, uPic integrates a unified Liquid Glass titlebar navigation, menu bar cloud-icon drag-and-drop with live progress, built-in freeform area/window screenshots, third-party screenshot integrations (CleanShot X, Shottr, Longshot, ScreenFloat 2, Custom URL / Shortcuts), Finder contextual uploads (one-time App Group receipts + read-only folder bookmarks), Share extension, and global shortcuts. On iOS & iPadOS, upload from Photos, Files, clipboard, drag-and-drop, Share sheet, and Shortcuts.
+- **Visual History & High-Res Preview**: Switch between grid and table views, filter by filename or destination, navigate with arrow keys and Return on macOS, and zoom into full-resolution previews fetched from public links without attaching storage credentials.
+- **Per-Destination Saving Rules & Image Processing**: Configure directory paths, filename templates with live preview, optional image resizing, JPEG compression, HEIC-to-JPEG conversion, and metadata stripping independently for each storage destination.
+- **Automatic iCloud Sync**: Destinations (with encrypted cloud credential storage), preferences, and upload history stay in sync across Apple devices via SwiftData + CloudKit private database. Original files, active queues, and staging files remain local.
+- **Full Bilingual Support**: Complete English and Simplified Chinese interfaces across host apps, system extensions, and all six official plugins (see [Plugin Localization](PluginSDK/docs/LOCALIZATION.md)).
+
+## Repository Structure
+
+| Path | Description |
 | --- | --- |
-| `Apps/`、`Extensions/` | macOS / iOS 主应用、菜单栏状态项、Finder Sync 扩展、系统分享扩展与快捷指令入口 |
-| `Packages/UPicKit/` | 共享 Swift Package：`UPicDomain`、`UPicPlugins`（QuickJS）、`UPicData`（SwiftData / CloudKit）、`UPicEngine`、`UPicUI`、`UPicLocalization` |
-| `PluginSDK/` | 零 Node 运行时依赖的插件 JavaScript ABI、加密与编码工具、ESM 构建及打包工具 |
-| `OfficialPlugins/` | S3 兼容、阿里云 OSS、腾讯云 COS、七牛云 Kodo、S.EE、Imgur 六个官方插件源码与多语言资源 |
-| `Brand/` | 品牌设计源文件（`Sources/`）、全平台图标母版、macOS 菜单栏矢量路径及 5 张跨平台宣传视觉图（`Promo/`），详见 [品牌资产说明](Brand/README.md) |
-| `Config/`、`project.yml` | XcodeGen 工程声明、Info.plist、本地化配置、隐私清单与沙盒权限 |
-| `Scripts/`、`Tests/` | 工程/图标/本地化检查脚本、本机测试服务、StoreKit / Finder / Share / UI 与商店截图采集测试 |
-| `docs/` | 架构决策（ADR）、产品与界面设计文档、开发指南、发行配置与当前工程状态 |
+| `Apps/`, `Extensions/` | macOS & iOS apps, macOS menu bar status item, Finder Sync extension, Share extensions, and Shortcuts |
+| `Packages/UPicKit/` | Shared Swift package: `UPicDomain`, `UPicPlugins` (QuickJS), `UPicData` (SwiftData / CloudKit), `UPicEngine`, `UPicUI`, `UPicLocalization` |
+| `PluginSDK/` | Zero-runtime-dependency JavaScript plugin ABI, signing/encoding helpers, ESM bundler, and packager |
+| `OfficialPlugins/` | Source code and bilingual resources for the six official storage plugins |
+| `Brand/` | Master brand artwork (`Sources/`), cross-platform icon master, macOS menu bar glyph, and promotional visuals (`Promo/`). See [Brand Assets](Brand/README.md) |
+| `Config/`, `project.yml` | XcodeGen project definition, `Info.plist`, localization config, privacy manifests, and sandbox entitlements |
+| `Scripts/`, `Tests/` | Project/icon/localization scripts, local test servers, and StoreKit / Finder / Share / UI test suites |
+| `docs/` | Architecture Decision Records (ADRs), design specs, development guides, release docs, and project status |
 
-## 本地开发与验证
+## Local Development & Verification
 
-需要 macOS 26+、**Xcode 26+ / Swift 6.2+**、XcodeGen、Node.js 22+（CI 使用 Node.js 24）与 Python 3。
+Requires **macOS 26+**, **Xcode 26+ / Swift 6.2+**, **XcodeGen**, **Node.js 22+** (CI uses Node.js 24), and **Python 3**.
 
 ```sh
 brew install xcodegen
@@ -43,18 +58,18 @@ swift test --package-path Packages/UPicKit
 open uPic.xcodeproj
 ```
 
-在 Xcode 中选择 `uPic-macOS` 或 `uPic-iOS` scheme 即可运行。完整构建、签名权限配置、测试命令与访达扩展联调见 [开发指南](docs/development.md) 与 [macOS 访达扩展说明](docs/development/finder-extension.md)。
+Select the `uPic-macOS` or `uPic-iOS` scheme in Xcode to build and run. See the [Development Guide](docs/development.md) and [macOS Finder Extension Guide](docs/development/finder-extension.md) for signing, permissions, and testing workflows.
 
-插件协议、开发规范与官方插件说明见 [PluginSDK](PluginSDK/README.md)、[协议与测试向量](PluginSDK/docs/PROTOCOLS.md)、[文件保存与命名合同](PluginSDK/docs/FILE-SAVING.md) 与 [官方插件](OfficialPlugins/README.md)。
+For plugin authoring, see [PluginSDK](PluginSDK/README.md), [Protocols & Test Vectors](PluginSDK/docs/PROTOCOLS.md), [File Saving Contract](PluginSDK/docs/FILE-SAVING.md), and [Official Plugins](OfficialPlugins/README.md).
 
-## 文档索引
+## Documentation
 
-- **当前状态与发行**：[工程与发行状态](docs/STATUS.md) · [App Store Connect 配置](docs/release/app-store-connect.md) · [官方网站](https://upic.svend.cc/)
-- **品牌与视觉**：[品牌设计源与宣传视觉图](Brand/README.md) · [第三方云服务图标声明](Packages/UPicKit/BrandAssets/NOTICE.md)
-- **架构与设计**：[领域词汇表](GLOSSARY.md) · [产品规格](docs/design/product-spec.md) · [文件保存规则](docs/design/file-saving-rules.md) · [脚本插件 ADR](docs/adr/0001-portable-script-plugins.md) · [宿主/插件职责 ADR](docs/adr/0002-host-capabilities-plugin-protocols.md) · [原生持久化与自动同步 ADR](docs/adr/0005-native-persistence-and-automatic-sync.md)
-- **前期调研**：[旧项目调查](docs/research/legacy-audit.md) · [Bob 与插件职责参考](docs/research/bob-and-plugin-responsibilities.md) · [Magpie 插件研究](docs/research/magpie-plugin-study.md) · [收费模式研究](docs/research/monetization-study.md)
+- **Status & Release**: [Project Status](docs/STATUS.md) · [App Store Connect Configuration](docs/release/app-store-connect.md) · [Official Website](https://upic.svend.cc/en/)
+- **Brand & Assets**: [Brand Sources & Promo Visuals](Brand/README.md) · [Third-Party Cloud Icon Notices](Packages/UPicKit/BrandAssets/NOTICE.md)
+- **Architecture & Design**: [Domain Glossary](GLOSSARY.md) · [Product Spec](docs/design/product-spec.md) · [File Saving Rules](docs/design/file-saving-rules.md) · [Portable Script Plugins ADR](docs/adr/0001-portable-script-plugins.md) · [Host & Plugin Responsibilities ADR](docs/adr/0002-host-capabilities-plugin-protocols.md) · [Native Persistence & Sync ADR](docs/adr/0005-native-persistence-and-automatic-sync.md)
+- **Research Notes**: [Legacy Audit](docs/research/legacy-audit.md) · [Bob & Plugin Responsibilities](docs/research/bob-and-plugin-responsibilities.md) · [Magpie Plugin Study](docs/research/magpie-plugin-study.md) · [Monetization Study](docs/research/monetization-study.md)
 
-## 商业化与许可证
+## Pricing Model & License
 
-- **商业化模式**：App Store 主动领取的 7 天完整免费体验（非消耗型零价格商品，不自动续费），随后可按平台一次性买断永久 Pro；到期后仍可查看、复制与导出历史记录。
-- **开源协议**：源码采用 [Apache License 2.0](LICENSE)。内嵌 QuickJS 遵循 [MIT 许可证](Packages/UPicKit/Vendor/CQuickJS/LICENSE)（版本与上游信息见 [UPSTREAM.md](Packages/UPicKit/Vendor/CQuickJS/UPSTREAM.md)）。品牌图标与第三方服务标识不统一适用源码许可证。
+- **App Store Distribution**: Free to download with an explicit, zero-price non-consumable **7-day free trial** (no subscription, never auto-renews or auto-charges), followed by an optional **one-time permanent Pro unlock** per platform. After trial expiry, existing settings and history remain viewable, copyable, and exportable.
+- **License**: Source code is licensed under the [Apache License 2.0](LICENSE). Embedded QuickJS is licensed under the [MIT License](Packages/UPicKit/Vendor/CQuickJS/LICENSE) (see [UPSTREAM.md](Packages/UPicKit/Vendor/CQuickJS/UPSTREAM.md)). Brand icons and third-party service marks are not covered by the source code license.
