@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "1.0.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -27,7 +27,7 @@
   "name": "S.EE",
   "description": "上传到 S.EE，获取图片与文件的分享链接。",
   "homepage": "https://s.ee/docs/api/UploadFile/",
-  "updateURL": "https://upic.svend.cc/plugins/updates/app.upic.see.json",
+  "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.see.json",
   "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "defaultLocale": "zh-Hans",
   "localizations": {

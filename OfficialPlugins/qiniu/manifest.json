@@ -1,5 +1,5 @@
 {
-  "version": "0.1.9",
+  "version": "1.0.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -51,7 +51,7 @@
   "name": "七牛云 Kodo",
   "description": "连接七牛云存储空间，生成可直接访问的分享链接。",
   "homepage": "https://developer.qiniu.com/kodo/manual/upload-token",
-  "updateURL": "https://upic.svend.cc/plugins/updates/app.upic.qiniu.json",
+  "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.qiniu.json",
   "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "requiredCapabilities": [
     "upload.naming",

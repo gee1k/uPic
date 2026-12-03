@@ -5,20 +5,20 @@ import UPicDomain
 @testable import UPicPlugins
 
 @Suite struct OfficialPluginSignedUpdateTests {
-    private static let officialUpdateBaseURL = "https://upic.svend.cc/plugins/updates/"
-    private static let officialPackageBaseURL = "https://upic.svend.cc/plugins/updates/packages/"
+    private static let officialUpdateBaseURL = "https://plugins.upic.svend.cc/updates/"
+    private static let officialPackageBaseURL = "https://plugins.upic.svend.cc/updates/packages/"
     private static let officialPublicKey = "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4="
     private static let expectedSlugs: [(slug: String, id: String, version: String)] = [
-        ("cos", "app.upic.cos", "0.1.9"),
-        ("custom-http", "app.upic.custom-http", "0.1.1"),
-        ("github", "app.upic.github", "0.1.1"),
-        ("imgur", "app.upic.imgur", "0.1.7"),
-        ("lsky", "app.upic.lsky", "0.1.1"),
-        ("oss", "app.upic.oss", "0.1.9"),
-        ("qiniu", "app.upic.qiniu", "0.1.9"),
-        ("s3", "app.upic.s3", "0.1.10"),
-        ("see", "app.upic.see", "0.1.7"),
-        ("webdav", "app.upic.webdav", "0.1.1"),
+        ("cos", "app.upic.cos", "1.0.0"),
+        ("custom-http", "app.upic.custom-http", "1.0.0"),
+        ("github", "app.upic.github", "1.0.0"),
+        ("imgur", "app.upic.imgur", "1.0.0"),
+        ("lsky", "app.upic.lsky", "1.0.0"),
+        ("oss", "app.upic.oss", "1.0.0"),
+        ("qiniu", "app.upic.qiniu", "1.0.0"),
+        ("s3", "app.upic.s3", "1.0.0"),
+        ("see", "app.upic.see", "1.0.0"),
+        ("webdav", "app.upic.webdav", "1.0.0"),
     ]
 
     private var repository: URL {
@@ -62,6 +62,9 @@ import UPicDomain
 
             #expect(manifest.id == entry.id)
             #expect(manifest.version == entry.version)
+            #expect(try PluginVersion(manifest.version) > PluginVersion("0.1.4"))
+            #expect(try PluginVersion(manifest.version) > PluginVersion("0.1.5"))
+            #expect(try PluginVersion(manifest.version) > PluginVersion("0.1.6"))
 
             let expectedUpdateURL = "\(Self.officialUpdateBaseURL)\(entry.id).json"
             #expect(manifest.updateURL == expectedUpdateURL)
@@ -69,8 +72,8 @@ import UPicDomain
 
             let validatedURL = try PluginNetworkPolicy.securePackageURL(try #require(manifest.updateURL))
             #expect(validatedURL.scheme == "https")
-            #expect(validatedURL.host == "upic.svend.cc")
-            #expect(validatedURL.path == "/plugins/updates/\(entry.id).json")
+            #expect(validatedURL.host == "plugins.upic.svend.cc")
+            #expect(validatedURL.path == "/updates/\(entry.id).json")
             #expect(validatedURL.user == nil && validatedURL.password == nil && validatedURL.fragment == nil)
 
             // Ensure insecure http:// scheme is rejected for the same endpoint.
@@ -217,7 +220,7 @@ import UPicDomain
         let insecurePackageEnvelope = try signOffer(
             manifest: upgradedManifest,
             archive: upgradedArchive,
-            packageURL: "http://upic.svend.cc/plugins/updates/packages/\(upgradedManifest.id)-\(nextVersion).upicplugin"
+            packageURL: "http://plugins.upic.svend.cc/updates/packages/\(upgradedManifest.id)-\(nextVersion).upicplugin"
         ).envelopeData
         #expect(throws: PluginFailure.networkDenied) {
             try PluginCatalog.verifySignedOffer(insecurePackageEnvelope, source: source)
@@ -287,8 +290,17 @@ import UPicDomain
             ) == nil
         )
 
+        let downgradeVersion: String
+        if baselineParts[2] > 0 {
+            downgradeVersion = "\(baselineParts[0]).\(baselineParts[1]).\(baselineParts[2] - 1)"
+        } else if baselineParts[1] > 0 {
+            downgradeVersion = "\(baselineParts[0]).\(baselineParts[1] - 1).9"
+        } else {
+            downgradeVersion = "\(max(0, baselineParts[0] - 1)).9.9"
+        }
         var downgradeManifest = baselineManifest
-        downgradeManifest.version = "\(baselineParts[0]).\(baselineParts[1]).\(max(0, baselineParts[2] - 1))"
+        downgradeManifest.version = downgradeVersion
+        #expect(try PluginVersion(downgradeManifest.version) < PluginVersion(baselineManifest.version))
         let downgradeArchive = try buildPackage(manifest: downgradeManifest)
         let downgradeEnvelope = try signOffer(manifest: downgradeManifest, archive: downgradeArchive).envelopeData
         // Offer signature itself is cryptographically valid, but catalog rejects downgrade install.

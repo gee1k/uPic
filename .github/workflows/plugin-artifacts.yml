@@ -1,4 +1,4 @@
-name: Prepare plugin release artifacts (no publish)
+name: Prepare and publish plugin release artifacts
 
 on:
   workflow_dispatch:
@@ -14,27 +14,33 @@ on:
           - oss
           - cos
           - qiniu
-          - see
-          - imgur
           - github
+          - imgur
           - lsky
+          - see
           - webdav
           - custom-http
       package_base_url:
         description: Base HTTPS URL for immutable .upicplugin package files (no redirects)
         type: string
         required: true
-        default: https://upic.svend.cc/plugins/updates/packages
+        default: https://plugins.upic.svend.cc/updates/packages
       sign_updates:
         description: Sign update metadata with UPIC_PLUGIN_SIGNING_KEY secret when configured
         type: boolean
         required: false
         default: true
+      publish_to_r2:
+        description: Publish signed packages and update metadata to Cloudflare R2 (requires sign_updates=true and R2 secrets)
+        type: boolean
+        required: false
+        default: false
 
-# This workflow only prepares downloadable release artifacts (packages/ and
-# updates/). It has no repository write permission, npm credentials, or live
-# deployment step. Optional Ed25519 signing runs only when sign_updates is true
-# and the UPIC_PLUGIN_SIGNING_KEY secret is configured.
+# This workflow prepares downloadable release artifacts (packages/ and updates/)
+# and optionally publishes signed releases directly to Cloudflare R2 when
+# publish_to_r2 is true (default false for safe dry-runs). It has no repository
+# write permission or npm credentials. Optional Ed25519 signing runs when
+# sign_updates is true and the UPIC_PLUGIN_SIGNING_KEY secret is configured.
 permissions:
   contents: read
 
@@ -43,6 +49,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Validate R2 publish prerequisites
+        if: ${{ inputs.publish_to_r2 == true }}
+        shell: bash
+        env:
+          SIGN_UPDATES: ${{ inputs.sign_updates }}
+          UPIC_PLUGIN_SIGNING_KEY: ${{ secrets.UPIC_PLUGIN_SIGNING_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "${SIGN_UPDATES}" != "true" ]; then
+            echo "::error::publish_to_r2=true requires sign_updates=true."
+            exit 1
+          fi
+          missing=()
+          [ -n "${UPIC_PLUGIN_SIGNING_KEY}" ] || missing+=("UPIC_PLUGIN_SIGNING_KEY")
+          [ -n "${R2_ACCOUNT_ID}" ] || missing+=("R2_ACCOUNT_ID")
+          [ -n "${R2_BUCKET}" ] || missing+=("R2_BUCKET")
+          [ -n "${R2_ACCESS_KEY_ID}" ] || missing+=("R2_ACCESS_KEY_ID")
+          [ -n "${R2_SECRET_ACCESS_KEY}" ] || missing+=("R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required secret(s) for R2 publishing: ${missing[*]}"
+            exit 1
+          fi
+          if [[ ! "${R2_ACCOUNT_ID}" =~ ^[A-Za-z0-9-]+$ ]]; then
+            echo "::error::R2_ACCOUNT_ID secret contains invalid characters."
+            exit 1
+          fi
+          if [[ ! "${R2_BUCKET}" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
+            echo "::error::R2_BUCKET secret is not a valid bucket name."
+            exit 1
+          fi
+          echo "Validated R2 publish prerequisites."
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -68,8 +109,8 @@ jobs:
           import { readPackage, secureURL } from './PluginSDK/scripts/update-format.mjs';
 
           const allowedSelections = [
-            'all', 's3', 'oss', 'cos', 'qiniu', 'see',
-            'imgur', 'github', 'lsky', 'webdav', 'custom-http',
+            'all', 's3', 'oss', 'cos', 'qiniu', 'github',
+            'imgur', 'lsky', 'see', 'webdav', 'custom-http',
           ];
           const selection = process.env.PLUGIN_SELECTION;
           if (!allowedSelections.includes(selection)) {
@@ -161,14 +202,23 @@ jobs:
         shell: bash
         env:
           SIGN_UPDATES: ${{ inputs.sign_updates }}
+          PUBLISH_TO_R2: ${{ inputs.publish_to_r2 }}
           UPIC_PLUGIN_SIGNING_KEY: ${{ secrets.UPIC_PLUGIN_SIGNING_KEY }}
         run: |
           set -euo pipefail
           if [ "${SIGN_UPDATES}" != "true" ]; then
+            if [ "${PUBLISH_TO_R2}" = "true" ]; then
+              echo "::error::publish_to_r2=true requires sign_updates=true."
+              exit 1
+            fi
             echo "Signing disabled by sign_updates input; skipping Ed25519 update metadata."
             exit 0
           fi
           if [ -z "${UPIC_PLUGIN_SIGNING_KEY}" ]; then
+            if [ "${PUBLISH_TO_R2}" = "true" ]; then
+              echo "::error::UPIC_PLUGIN_SIGNING_KEY secret is required when publish_to_r2=true."
+              exit 1
+            fi
             echo "::notice::UPIC_PLUGIN_SIGNING_KEY secret is not configured; skipping Ed25519 update signing."
             exit 0
           fi
@@ -239,7 +289,7 @@ jobs:
 
           catalog.signed = true;
           await writeFile(catalogPath, JSON.stringify(catalog, null, 2) + '\n');
-          console.log(`Signed and verified ${catalog.plugins.length} update metadata file(s); nothing was published.`);
+          console.log(`Signed and verified ${catalog.plugins.length} update metadata file(s).`);
           JS
       - name: Scrub temporary signing key
         if: always()
@@ -265,3 +315,117 @@ jobs:
           path: artifacts/plugin-release/
           if-no-files-found: error
           retention-days: 14
+      - name: Publish signed packages and update metadata to Cloudflare R2
+        if: ${{ success() && inputs.publish_to_r2 == true }}
+        shell: bash
+        env:
+          SIGN_UPDATES: ${{ inputs.sign_updates }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          if [ "${SIGN_UPDATES}" != "true" ]; then
+            echo "::error::Refusing to publish unsigned artifacts; sign_updates must be true."
+            exit 1
+          fi
+          for var in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required R2 credential environment variable."
+              exit 1
+            fi
+          done
+          if ! command -v aws >/dev/null 2>&1; then
+            echo "::error::Preinstalled aws CLI not found on runner."
+            exit 1
+          fi
+
+          publish_list="$(node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
+          import { createHash } from 'node:crypto';
+          import { join, basename } from 'node:path';
+
+          const catalogPath = 'artifacts/plugin-release/updates/catalog.json';
+          const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
+          if (catalog.signed !== true) {
+            throw new Error('Refusing to publish: updates/catalog.json is not marked signed.');
+          }
+          if (!Array.isArray(catalog.plugins) || catalog.plugins.length === 0) {
+            throw new Error('Refusing to publish: updates/catalog.json contains no plugins.');
+          }
+
+          for (const plugin of catalog.plugins) {
+            if (!/^app\.upic\.[a-z0-9-]+$/.test(plugin.id)) {
+              throw new Error(`Invalid plugin ID: ${plugin.id}`);
+            }
+            if (basename(plugin.packageFile) !== plugin.packageFile || !plugin.packageFile.endsWith('.upicplugin')) {
+              throw new Error(`Invalid package filename: ${plugin.packageFile}`);
+            }
+            const pkgPath = join('artifacts/plugin-release/packages', plugin.packageFile);
+            const pkgBytes = await readFile(pkgPath);
+            const digest = createHash('sha256').update(pkgBytes).digest('hex');
+            if (digest !== plugin.sha256) {
+              throw new Error(`Package SHA-256 mismatch for ${plugin.id}`);
+            }
+            const metaPath = join('artifacts/plugin-release/updates', `${plugin.id}.json`);
+            const envelope = JSON.parse(await readFile(metaPath, 'utf8'));
+            if (typeof envelope.payload !== 'string' || typeof envelope.signature !== 'string') {
+              throw new Error(`Missing signed update envelope for ${plugin.id}`);
+            }
+            const offer = JSON.parse(Buffer.from(envelope.payload, 'base64').toString('utf8'));
+            if (
+              offer.id !== plugin.id ||
+              offer.version !== plugin.version ||
+              offer.packageURL !== plugin.packageURL ||
+              offer.sha256 !== plugin.sha256
+            ) {
+              throw new Error(`Signed metadata does not match catalog for ${plugin.id}`);
+            }
+            console.log(`${plugin.id}\t${plugin.packageFile}`);
+          }
+          JS
+          )"
+
+          if [ -z "${publish_list}" ]; then
+            echo "::error::No signed plugins found to publish."
+            exit 1
+          fi
+
+          endpoint_url="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          published_count=0
+
+          # Upload immutable .upicplugin packages FIRST so clients never see metadata
+          # pointing to a package URL that has not been uploaded yet.
+          while IFS=$'\t' read -r plugin_id package_file; do
+            [ -n "${plugin_id}" ] || continue
+            aws s3 cp \
+              "artifacts/plugin-release/packages/${package_file}" \
+              "s3://${R2_BUCKET}/updates/packages/${package_file}" \
+              --endpoint-url "${endpoint_url}" \
+              --content-type application/zip \
+              --cache-control "public, max-age=31536000, immutable" \
+              --only-show-errors
+            echo "Uploaded package: ${package_file}"
+          done <<< "${publish_list}"
+
+          # Upload signed per-plugin update metadata (excluding catalog.json) AFTER
+          # all corresponding .upicplugin packages exist in R2.
+          while IFS=$'\t' read -r plugin_id package_file; do
+            [ -n "${plugin_id}" ] || continue
+            aws s3 cp \
+              "artifacts/plugin-release/updates/${plugin_id}.json" \
+              "s3://${R2_BUCKET}/updates/${plugin_id}.json" \
+              --endpoint-url "${endpoint_url}" \
+              --content-type "application/json; charset=utf-8" \
+              --cache-control "public, max-age=300" \
+              --only-show-errors
+            echo "Uploaded update metadata: ${plugin_id}.json"
+            published_count=$((published_count + 1))
+          done <<< "${publish_list}"
+
+          echo "Published ${published_count} signed plugin package(s) and update metadata file(s) to Cloudflare R2."

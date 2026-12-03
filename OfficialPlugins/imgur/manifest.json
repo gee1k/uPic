@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "1.0.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -46,7 +46,7 @@
   "name": "Imgur",
   "description": "匿名上传，或使用已有访问令牌上传到你的 Imgur 账户。",
   "homepage": "https://apidocs.imgur.com/",
-  "updateURL": "https://upic.svend.cc/plugins/updates/app.upic.imgur.json",
+  "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.imgur.json",
   "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "defaultLocale": "zh-Hans",
   "localizations": {
