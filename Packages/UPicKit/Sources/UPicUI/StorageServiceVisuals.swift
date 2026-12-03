@@ -20,17 +20,17 @@ struct StorageService: Identifiable, Hashable {
     static var presets: [StorageService] { [
         .init(id: "r2", pluginID: "app.upic.s3", name: "Cloudflare R2", subtitle: L10n.tr("连接 R2 存储桶与自定义域名"), brand: "cloudflare"),
         .init(id: "amazon", pluginID: "app.upic.s3", name: "Amazon S3", subtitle: L10n.tr("AWS 对象存储"), brand: "amazon"),
+        .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
+        .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: nil),
         .init(id: "oss", pluginID: "app.upic.oss", name: "Alibaba Cloud OSS", subtitle: "", brand: "alibabacloud"),
         .init(id: "cos", pluginID: "app.upic.cos", name: "Tencent Cloud COS", subtitle: "", brand: "tencent"),
         .init(id: "qiniu", pluginID: "app.upic.qiniu", name: "Qiniu Kodo", subtitle: "", brand: "qiniu"),
-        .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
         .init(id: "github", pluginID: "app.upic.github", name: "GitHub", subtitle: "", brand: "github"),
-        .init(id: "lsky", pluginID: "app.upic.lsky", name: "Lsky Pro", subtitle: "", brand: "lsky"),
-        .init(id: "webdav", pluginID: "app.upic.webdav", name: "WebDAV", subtitle: "", brand: "webdav"),
-        .init(id: "see", pluginID: "app.upic.see", name: "S.EE", subtitle: "", brand: "see"),
         .init(id: "imgur", pluginID: "app.upic.imgur", name: "Imgur", subtitle: "", brand: "imgur"),
-        .init(id: "custom-http", pluginID: "app.upic.custom-http", name: L10n.tr("自定义 HTTP"), subtitle: "", brand: "custom-http"),
-        .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: nil)
+        .init(id: "lsky", pluginID: "app.upic.lsky", name: "Lsky Pro", subtitle: "", brand: "lsky"),
+        .init(id: "see", pluginID: "app.upic.see", name: "S.EE", subtitle: "", brand: "see"),
+        .init(id: "webdav", pluginID: "app.upic.webdav", name: "WebDAV", subtitle: "", brand: "webdav"),
+        .init(id: "custom-http", pluginID: "app.upic.custom-http", name: L10n.tr("自定义 HTTP"), subtitle: "", brand: "custom-http")
     ] }
     var badgeVisual: StorageBrandAssets.BadgeVisual? {
         brand.flatMap { StorageBrandAssets.badges[$0] }
@@ -54,12 +54,18 @@ struct StorageService: Identifiable, Hashable {
         return .init(id: id, pluginID: pluginID, name: manifest.name, subtitle: manifest.description, brand: brand)
     }
     static func available(in plugins: [PluginPackage]) -> [StorageService] {
-        let installed = Dictionary(plugins.map { ($0.manifest.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let official = presets.compactMap { service in
-            installed[service.pluginID].map { service.displayed(using: $0) }
+        let orderedPlugins = PluginDisplayOrder.sorted(plugins)
+        let presetsByPluginID = Dictionary(grouping: presets, by: \.pluginID)
+        var result: [StorageService] = []
+        var seenPluginIDs = Set<String>()
+        for plugin in orderedPlugins where seenPluginIDs.insert(plugin.manifest.id).inserted {
+            if let pluginPresets = presetsByPluginID[plugin.manifest.id], !pluginPresets.isEmpty {
+                result += pluginPresets.map { $0.displayed(using: plugin) }
+            } else {
+                result.append(identify(plugin))
+            }
         }
-        let known = Set(presets.map(\.pluginID))
-        return official + plugins.filter { !known.contains($0.manifest.id) }.map { identify($0) }
+        return result
     }
     static func identify(_ destination: Destination, pluginName: String? = nil, plugin: PluginPackage? = nil) -> StorageService {
         if let saved = destination.configuration[presentationKey],

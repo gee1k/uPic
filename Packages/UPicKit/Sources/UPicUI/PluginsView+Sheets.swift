@@ -190,7 +190,7 @@ extension PluginsView {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(repairTarget == nil ? L10n.tr("通过 HTTPS 安装插件") : L10n.tr("恢复指定版本插件"))
                                 .font(.headline)
-                            Text(L10n.tr("下载后需核对来源与访问权限，确认后才会启用。"))
+                            Text(L10n.tr("下载 .upicplugin 插件包后需核对来源与访问权限，确认后才会启用。"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -198,7 +198,7 @@ extension PluginsView {
                     }
                     .padding(.vertical, 4)
 
-                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.zip"))
+                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.upicplugin"))
                         .font(.callout.monospaced())
                         .accessibilityIdentifier("plugin.install.url")
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -494,12 +494,12 @@ extension PluginsView {
             VStack(alignment: .leading, spacing: 12) {
                 DesktopPanelGroup {
                     Text(L10n.tr("插件包地址")).font(.callout.weight(.medium))
-                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.zip"))
+                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.upicplugin"))
                         .font(.callout.monospaced())
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel(L10n.tr("HTTPS 插件包地址")).accessibilityIdentifier("plugin.install.url")
                         .disabled(installing)
-                    Text(urlValidationMessage ?? repairTarget?.instruction ?? L10n.tr("从发布者提供的 HTTPS 地址安装，随后核对来源和访问权限。"))
+                    Text(urlValidationMessage ?? repairTarget?.instruction ?? L10n.tr("从发布者提供的 HTTPS .upicplugin 地址安装，随后核对来源和访问权限。"))
                         .font(.caption).foregroundStyle(urlValidationMessage == nil ? Color.secondary : .red)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("plugin.install.url.validation")

@@ -10,6 +10,18 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>uPic Plugin Package</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.upic.plugin-package</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Upload Files</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
@@ -85,5 +97,30 @@
 	</array>
 	<key>UPicKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)com.svend.uPic.shared</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>uPic Plugin Package</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.upic.plugin-package</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>upicplugin</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.upic.plugin+zip</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

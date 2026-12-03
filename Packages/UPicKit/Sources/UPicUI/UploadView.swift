@@ -60,7 +60,7 @@ struct UploadView: View {
             #if os(iOS)
             .sheet(isPresented: $showingPlugins) {
                 NavigationStack {
-                    PluginsView(model: model)
+                    PluginsView(model: model, isModalSheet: true)
                         .navigationTitle(L10n.tr("插件"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) { showingPlugins = false } } }
@@ -481,6 +481,7 @@ struct UploadView: View {
                             iosFileTile
                             iosPasteTile
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         iosRemoteURLBar
                     }
                 }
@@ -578,7 +579,7 @@ struct UploadView: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .iosFlagshipCard(radius: UPicTheme.tileRadius)
     }
 

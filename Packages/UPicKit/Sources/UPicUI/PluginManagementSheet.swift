@@ -10,11 +10,11 @@ struct PluginManagementSheet: View {
     var body: some View {
         Group {
             #if os(macOS)
-            PluginsView(model: model, onClose: { dismiss() })
+            PluginsView(model: model, isModalSheet: true, onClose: { dismiss() })
                 .frame(width: 660, height: 540)
             #else
             NavigationStack {
-                PluginsView(model: model)
+                PluginsView(model: model, isModalSheet: true)
                     .navigationTitle(L10n.tr("插件"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

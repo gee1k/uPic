@@ -6,12 +6,14 @@ import UPicPlugins
 
 struct PluginsView: View {
     let model: AppModel
+    let isModalSheet: Bool
     let onClose: (() -> Void)?
 
-    init(model: AppModel, onClose: (() -> Void)? = nil) {
-        self.model = model; self.onClose = onClose
+    init(model: AppModel, isModalSheet: Bool = false, onClose: (() -> Void)? = nil) {
+        self.model = model; self.isModalSheet = isModalSheet; self.onClose = onClose
     }
 
+    @State private var viewID = UUID()
     @State var importing = false
     @State var remoteURL = ""
     @State var installing = false
@@ -57,21 +59,23 @@ struct PluginsView: View {
     private var reviewCandidates: [PluginPackage] {
         guard trustStateLoaded else { return [] }
         var seen = Set<String>()
-        return (model.plugins + model.pendingPlugins).filter {
+        return PluginDisplayOrder.sorted((model.plugins + model.pendingPlugins).filter {
             !unavailableVersions.contains(versionKey($0)) && !trusted.contains(versionKey($0))
                 && seen.insert(versionKey($0)).inserted
-        }.sorted {
-            $0.manifest.id == $1.manifest.id
-                ? $0.manifest.version.compare($1.manifest.version, options: .numeric) == .orderedDescending
-                : $0.manifest.id < $1.manifest.id
-        }
+        })
     }
 
     var body: some View {
         pageContent
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, .folder, .package, .data]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.upicPlugin]) { result in
             switch result {
-            case .success(let url): install(url, repair: repairTarget)
+            case .success(let url):
+                guard AppModel.isPluginPackageFileURL(url) else {
+                    model.error = L10n.tr("仅支持安装 .upicplugin 格式的插件包。")
+                    repairTarget = nil
+                    return
+                }
+                install(url, repair: repairTarget)
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled { model.error = error.localizedDescription }
                 repairTarget = nil
@@ -85,6 +89,30 @@ struct PluginsView: View {
             else { urlInstall }
         }
         .task(id: versions) { await loadState() }
+        .onAppear {
+            model.registerPluginsView(viewID, isModalSheet: isModalSheet)
+            consumePendingExternalPluginInstallIfReady()
+        }
+        .onDisappear {
+            model.unregisterPluginsView(viewID)
+        }
+        .onChange(of: model.pendingExternalPluginInstall) { _, _ in
+            consumePendingExternalPluginInstallIfReady()
+        }
+        #if os(macOS)
+        .onChange(of: model.isPluginsTabSelected) { _, _ in
+            consumePendingExternalPluginInstallIfReady()
+        }
+        #endif
+        .onChange(of: installing) { _, isInstalling in
+            if !isInstalling { consumePendingExternalPluginInstallIfReady() }
+        }
+        .onChange(of: pending) { _, current in
+            if current == nil { consumePendingExternalPluginInstallIfReady() }
+        }
+        .onChange(of: batchReview.isEmpty) { _, isEmpty in
+            if isEmpty { consumePendingExternalPluginInstallIfReady() }
+        }
         .confirmationDialog(L10n.tr("停用这个插件？"), isPresented: deactivationBinding(inDetails: false)) {
             deactivationActions
         } message: { Text(L10n.tr("停用后不能发起新的上传。配置、历史和已入队任务会保留；已有任务仍使用原先信任的固定版本。")) }
@@ -244,7 +272,7 @@ struct PluginsView: View {
                         .accessibilityIdentifier("plugin.issue.\(issue.id)")
                     }
                     Divider()
-                    Text(L10n.tr("请从原发布者重新下载所列版本的原始安装包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
+                    Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -400,7 +428,7 @@ struct PluginsView: View {
                     .padding(.vertical, 4)
                     .accessibilityIdentifier("plugin.issue.\(issue.id)")
                 }
-                Text(L10n.tr("请从原发布者重新下载所列版本的原始安装包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
+                Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
                     .font(.caption).foregroundStyle(.secondary)
                 installMenu
             } header: { Text(L10n.tr("需要修复")) }
@@ -630,7 +658,7 @@ struct PluginsView: View {
                 Button(L10n.tr("从已保存的来源安装")) { install(url, expectedID: destination.pluginID) }.disabled(installing)
                 Text(url.host ?? "").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(L10n.tr("没有可恢复的 HTTPS 来源，请从插件包或发布者提供的地址安装。"))
+                Text(L10n.tr("没有可恢复的 HTTPS 来源，请从 .upicplugin 插件包或发布者提供的地址安装。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let message = model.pluginUpdateMessages[destination.pluginID] {
@@ -833,11 +861,11 @@ struct PluginsView: View {
 
     var urlValidationMessage: String? {
         guard !remoteURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, packageURL(remoteURL) == nil else { return nil }
-        return L10n.tr("请填写完整的 HTTPS 插件包地址，不包含账号、密码或片段。")
+        return L10n.tr("请填写完整的 HTTPS .upicplugin 插件包地址，不包含账号、密码或片段。")
     }
 
     func packageURL(_ value: String) -> URL? {
-        try? PluginNetworkPolicy.securePackageURL(value.trimmingCharacters(in: .whitespacesAndNewlines))
+        PluginPackageFormat.validatedRemotePackageURL(value)
     }
 
     private func loadState() async {
@@ -974,6 +1002,35 @@ struct PluginsView: View {
         }
     }
 
+    private func consumePendingExternalPluginInstallIfReady() {
+        guard !installing, pending == nil, batchReview.isEmpty,
+              model.canReceiveExternalPluginInstall(in: viewID, isModalSheet: isModalSheet),
+              let request = model.pendingExternalPluginInstall,
+              let consumed = model.consumeExternalPluginInstall(id: request.id) else {
+            return
+        }
+        selectedPlugin = nil
+        showingURLInstall = false
+        repairTarget = nil
+        installationNotice = nil
+        install(consumed.url)
+    }
+
+    private static func isIOSInboxCopy(_ url: URL) -> Bool {
+        #if os(iOS)
+        guard url.isFileURL,
+              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return false
+        }
+        let inbox = documents.appendingPathComponent("Inbox", isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+        let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
+        let prefix = inbox.path.hasSuffix("/") ? inbox.path : inbox.path + "/"
+        return resolved.path.hasPrefix(prefix)
+        #else
+        return false
+        #endif
+    }
+
     func install(_ url: URL, expectedID: String? = nil, repair: PluginRepairTarget? = nil) {
         guard !installing else { return }
         let revision = UUID()
@@ -983,6 +1040,7 @@ struct PluginsView: View {
             let scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
             defer {
                 if scoped { url.stopAccessingSecurityScopedResource() }
+                if Self.isIOSInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
                 if installationRevision == revision { installing = false; installationTask = nil }
             }
             do {
