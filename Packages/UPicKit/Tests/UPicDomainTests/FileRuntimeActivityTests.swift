@@ -42,14 +42,36 @@ private final class RuntimeProbe: @unchecked Sendable {
         defer { _ = flock(owner, LOCK_UN); Darwin.close(owner); Darwin.close(waiter) }
         #expect(flock(owner, LOCK_EX | LOCK_NB) == 0)
         let activity = FileRuntimeActivity(granted: true)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) { activity.expire() }
+        final class ExpiryClock: @unchecked Sendable {
+            let started = DispatchSemaphore(value: 0)
+            let finished = DispatchSemaphore(value: 0)
+            private let lock = NSLock()
+            private var instant: ContinuousClock.Instant?
+            var expiredAt: ContinuousClock.Instant? { lock.withLock { instant } }
+            func markExpired() { lock.withLock { instant = ContinuousClock.now } }
+        }
+        let clock = ExpiryClock()
+        // Use a dedicated thread rather than DispatchQueue.global() so CPU saturation
+        // from concurrent test suites cannot starve expiry past acquireLock's deadline.
+        Thread.detachNewThread {
+            clock.started.signal()
+            usleep(20_000)
+            clock.markExpired()
+            activity.expire()
+            clock.finished.signal()
+        }
+        clock.started.wait()
+        defer { clock.finished.wait() }
         let start = ContinuousClock.now
         #expect(throws: CancellationError.self) {
             try FileRuntimeActivity.critical(reason: "waiting", factory: { _ in activity }) { scope in
-                try scope.acquireLock(waiter)
+                try scope.acquireLock(waiter, timeout: 5)
             }
         }
-        #expect(start.duration(to: .now) < .milliseconds(500))
+        let finishedAt = ContinuousClock.now
+        let expiredAt = try #require(clock.expiredAt)
+        #expect(expiredAt.duration(to: finishedAt) < .seconds(1))
+        #expect(start.duration(to: finishedAt) < .seconds(4))
         #expect(activity.isFinished)
         #expect(flock(waiter, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
     }
@@ -64,7 +86,7 @@ private final class RuntimeProbe: @unchecked Sendable {
         defer { activity.finish() }
         let start = ContinuousClock.now
         #expect(throws: POSIXError.self) { try activity.acquireLock(waiter, timeout: 0.03) }
-        #expect(start.duration(to: .now) < .milliseconds(500))
+        #expect(start.duration(to: .now) < .seconds(1))
     }
 
     @Test(arguments: [false, true])

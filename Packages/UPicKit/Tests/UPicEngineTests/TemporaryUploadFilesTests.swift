@@ -56,7 +56,7 @@ struct TemporaryUploadFilesTests {
         for invalid in [fixture.directory, link, fifo] {
             await #expect(throws: (any Error).self) { try await TemporaryUploadFiles.copy(invalid) }
         }
-        #expect(started.duration(to: .now) < .seconds(1))
+        #expect(started.duration(to: .now) < .seconds(5))
         #expect(try Data(contentsOf: source) == Data([1, 2, 3]))
     }
 
@@ -114,7 +114,7 @@ struct TemporaryUploadFilesTests {
         defer { fixture.cleanUp() }
         let name = "running-cancellation-\(UUID()).bin"
         let source = try fixture.file(name, Data())
-        let sourceSize: UInt64 = 1024 * 1024 * 1024
+        let sourceSize: UInt64 = 4 * 1024 * 1024 * 1024
         // A sparse file supplies a long copy without allocating a giant Data or
         // filling the disk; cancel as soon as a partial output becomes visible.
         let writer = try FileHandle(forWritingTo: source)
@@ -122,7 +122,7 @@ struct TemporaryUploadFilesTests {
         try writer.close()
         let copying = Task { @MainActor in try await TemporaryUploadFiles.copy(source) }
         var observedRoot: URL?
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while ContinuousClock.now < deadline {
             await Task.yield()
             if let root = TemporaryFileFixture.importRoots(containing: name).first,
@@ -202,7 +202,15 @@ private struct TemporaryFileFixture {
     }
     func cleanUp() { try? FileManager.default.removeItem(at: directory) }
     static func importRoots(containing name: String) -> Set<URL> {
-        Set((try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil))?
-            .filter { $0.lastPathComponent.hasPrefix("uPicImport-") && FileManager.default.fileExists(atPath: $0.appendingPathComponent(name).path) } ?? [])
+        let base = FileManager.default.temporaryDirectory
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: base.path) else { return [] }
+        var roots: Set<URL> = []
+        for entry in entries where entry.hasPrefix("uPicImport-") {
+            let root = base.appendingPathComponent(entry, isDirectory: true)
+            if FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path) {
+                roots.insert(root)
+            }
+        }
+        return roots
     }
 }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import UPicDomain
@@ -271,10 +272,10 @@ struct UploadFilesTests {
         let copying = Task.detached {
             try UploadFiles.stage(source, directory: staging, id: id, options: .init())
         }
-        let observedPartialWrite = await waitForPartialWrite(output)
-        copying.cancel()
+        let watcher = PartialWriteCanceller(output: output, maxSize: Self.sparseFileSize) { copying.cancel() }
         await #expect(throws: CancellationError.self) { try await copying.value }
-        #expect(observedPartialWrite, "The test must cancel a real in-progress copy, not merely a task before it starts.")
+        watcher.finish()
+        #expect(watcher.observedPartialWrite, "The test must cancel a real in-progress copy, not merely a task before it starts.")
         #expect(!FileManager.default.fileExists(atPath: output.path))
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.path).isEmpty)
         try assertSparseSourcePreserved(source)
@@ -288,10 +289,10 @@ struct UploadFilesTests {
             try UploadFiles.multipart(file: source, info: info, body: .init(kind: .multipart, fileField: "file"),
                                       to: output, boundary: "fixture")
         }
-        let observedPartialWrite = await waitForPartialWrite(output)
-        composing.cancel()
+        let watcher = PartialWriteCanceller(output: output, maxSize: Self.sparseFileSize) { composing.cancel() }
         await #expect(throws: CancellationError.self) { try await composing.value }
-        #expect(observedPartialWrite)
+        watcher.finish()
+        #expect(watcher.observedPartialWrite)
         #expect(!FileManager.default.fileExists(atPath: output.path))
         try assertSparseSourcePreserved(source)
     }
@@ -479,7 +480,7 @@ struct UploadFilesTests {
         #expect(px[0] > 240 && px[1] > 240 && px[2] > 240)
     }
 
-    private static let sparseFileSize: Int64 = 256 * 1024 * 1024
+    private static let sparseFileSize: Int64 = 1024 * 1024 * 1024
     private static let sparseMarker = Data("uPic-cancellation-fixture".utf8)
 
     private func largeSparseFile(in root: URL) throws -> URL {
@@ -503,14 +504,41 @@ struct UploadFilesTests {
         #expect(try handle.read(upToCount: Self.sparseMarker.count) == Self.sparseMarker)
     }
 
-    private func waitForPartialWrite(_ output: URL) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while ContinuousClock.now < deadline {
-            if let attributes = try? FileManager.default.attributesOfItem(atPath: output.path),
-               let size = attributes[.size] as? NSNumber,
-               size.int64Value >= 1024 * 1024, size.int64Value < Self.sparseFileSize { return true }
-            try? await Task.sleep(for: .milliseconds(1))
+    /// Watches the output file from a dedicated thread and cancels the task the
+    /// moment a partial write is visible, avoiding Swift cooperative-pool starvation
+    /// under constrained CI CPUs.
+    private final class PartialWriteCanceller: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stopRequested = false
+        private var observed = false
+        private let finished = DispatchSemaphore(value: 0)
+
+        var observedPartialWrite: Bool { lock.withLock { observed } }
+
+        init(output: URL, maxSize: Int64, cancel: @escaping @Sendable () -> Void) {
+            let path = output.path
+            let started = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                started.signal()
+                let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+                while ContinuousClock.now < deadline {
+                    if self.lock.withLock({ self.stopRequested }) { break }
+                    var info = stat()
+                    if stat(path, &info) == 0, info.st_size >= 1024 * 1024, info.st_size < maxSize {
+                        self.lock.withLock { self.observed = true }
+                        cancel()
+                        break
+                    }
+                    usleep(1_000)
+                }
+                self.finished.signal()
+            }
+            started.wait()
         }
-        return false
+
+        func finish() {
+            lock.withLock { stopRequested = true }
+            finished.wait()
+        }
     }
 }

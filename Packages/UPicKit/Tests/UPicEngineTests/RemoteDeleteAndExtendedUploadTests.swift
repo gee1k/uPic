@@ -28,7 +28,7 @@ private final class InlineLoopbackServer: @unchecked Sendable {
         let ready = root.appendingPathComponent("ready.json")
         let stderrLog = root.appendingPathComponent("stderr.log")
         let pythonCode = #"""
-import argparse, json
+import argparse, json, socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -37,9 +37,17 @@ class Server(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
         self.events = []
+    def server_bind(self):
+        # Skip HTTPServer.server_bind()'s socket.getfqdn("127.0.0.1") reverse DNS lookup,
+        # which can stall for 10-35s on macOS CI runners.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    def address_string(self): return self.client_address[0]
     def log_message(self, *_): pass
 
     def reply(self, status, obj):
@@ -117,6 +125,17 @@ server.serve_forever(poll_interval=0.05)
         posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
         posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, stderrLog.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
 
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        var defaultSignals = sigset_t()
+        sigfillset(&defaultSignals)
+        var emptyMask = sigset_t()
+        sigemptyset(&emptyMask)
+        posix_spawnattr_setsigdefault(&attributes, &defaultSignals)
+        posix_spawnattr_setsigmask(&attributes, &emptyMask)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT))
+
         var arguments: [UnsafeMutablePointer<CChar>?] = []
         for argument in ["/usr/bin/env", "python3", script.path, "--ready-file", ready.path] {
             arguments.append(strdup(argument))
@@ -124,26 +143,39 @@ server.serve_forever(poll_interval=0.05)
         arguments.append(nil)
         defer { for argument in arguments { free(argument) } }
 
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/opt/homebrew/bin"
+        let inherited = ProcessInfo.processInfo.environment
+        let path = inherited["PATH"] ?? "/usr/bin:/bin:/opt/homebrew/bin"
+        var environmentValues = ["PATH=" + path, "PYTHONIOENCODING=utf-8", "PYTHONDONTWRITEBYTECODE=1"]
+        for key in ["HOME", "TMPDIR", "DEVELOPER_DIR"] {
+            if let value = inherited[key] { environmentValues.append("\(key)=\(value)") }
+        }
         var environment: [UnsafeMutablePointer<CChar>?] = []
-        for value in ["PATH=" + path, "PYTHONIOENCODING=utf-8"] {
+        for value in environmentValues {
             environment.append(strdup(value))
         }
         environment.append(nil)
         defer { for value in environment { free(value) } }
 
         var child: pid_t = 0
-        let status = posix_spawn(&child, "/usr/bin/env", &actions, nil, &arguments, &environment)
+        let status = posix_spawn(&child, "/usr/bin/env", &actions, &attributes, &arguments, &environment)
         guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: status) ?? .EIO) }
         self.pid = child
 
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         while !FileManager.default.fileExists(atPath: ready.path) {
+            var waitStatus: Int32 = 0
+            if waitpid(child, &waitStatus, WNOHANG) == child {
+                reaped = true
+                let stderr = ((try? String(contentsOf: stderrLog, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                throw UPicError.message("Loopback server exited early (\(waitStatus)): \(stderr)")
+            }
             guard ContinuousClock.now < deadline else {
                 kill(child, SIGKILL)
-                var waitStatus: Int32 = 0
                 _ = waitpid(child, &waitStatus, 0)
-                throw UPicError.message("Loopback server startup timeout")
+                reaped = true
+                let stderr = ((try? String(contentsOf: stderrLog, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let message = stderr.isEmpty ? "Loopback server startup timeout" : "Loopback server startup timeout: \(stderr)"
+                throw UPicError.message(message)
             }
             try await Task.sleep(for: .milliseconds(20))
         }

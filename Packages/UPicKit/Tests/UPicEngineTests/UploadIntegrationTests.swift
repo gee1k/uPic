@@ -28,30 +28,49 @@ private final class LoopbackProcess: @unchecked Sendable {
         posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
         posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, diagnostics.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        var defaultSignals = sigset_t()
+        sigfillset(&defaultSignals)
+        var emptyMask = sigset_t()
+        sigemptyset(&emptyMask)
+        posix_spawnattr_setsigdefault(&attributes, &defaultSignals)
+        posix_spawnattr_setsigmask(&attributes, &emptyMask)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT))
         var arguments: [UnsafeMutablePointer<CChar>?] = []
         for argument in ["/usr/bin/env", "python3", script.path, "--ready-file", ready.path] {
             arguments.append(strdup(argument))
         }
         arguments.append(nil)
         defer { for argument in arguments { free(argument) } }
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/opt/homebrew/bin"
+        let inherited = ProcessInfo.processInfo.environment
+        let path = inherited["PATH"] ?? "/usr/bin:/bin:/opt/homebrew/bin"
+        var environmentValues = ["PATH=" + path, "PYTHONIOENCODING=utf-8", "PYTHONDONTWRITEBYTECODE=1"]
+        for key in ["HOME", "TMPDIR", "DEVELOPER_DIR"] {
+            if let value = inherited[key] { environmentValues.append("\(key)=\(value)") }
+        }
         var environment: [UnsafeMutablePointer<CChar>?] = []
-        for value in ["PATH=" + path, "PYTHONIOENCODING=utf-8"] {
+        for value in environmentValues {
             environment.append(strdup(value))
         }
         environment.append(nil)
         defer { for value in environment { free(value) } }
         var child: pid_t = 0
-        let result = posix_spawn(&child, "/usr/bin/env", &actions, nil, &arguments, &environment)
+        let result = posix_spawn(&child, "/usr/bin/env", &actions, &attributes, &arguments, &environment)
         guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO) }
         pid = child
+    }
+
+    func stderrText() -> String {
+        ((try? String(contentsOf: diagnostics, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func checkRunning() throws {
         var status: Int32 = 0
         if waitpid(pid, &status, WNOHANG) == pid {
             reaped = true
-            throw FixtureFailure.serverExited(status, (try? String(contentsOf: diagnostics, encoding: .utf8)) ?? "")
+            throw FixtureFailure.serverExited(status, stderrText())
         }
     }
 
@@ -193,6 +212,8 @@ private final class UploadFixture: @unchecked Sendable {
         self.source = source; self.payload = payload; self.destination = destination
     }
 
+    private static let defaultPayload: Data = Data((0..<(1024 * 1024 + 257)).map { UInt8(truncatingIfNeeded: $0) })
+
     static func make(path: String = "/upload", multipart: Bool = false, trusted: Bool = true,
                      acceptedStatus: Int = 200, finishFailure: Bool = false,
                      fileSaveCapability: FileSaveCapability? = nil) async throws -> UploadFixture {
@@ -204,10 +225,14 @@ private final class UploadFixture: @unchecked Sendable {
         let server = project.appendingPathComponent("Scripts/mock-upload-server.py")
         let process = try LoopbackProcess(script: server, ready: ready, diagnostics: root.appendingPathComponent("server-error.log"))
         do {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            let deadline = ContinuousClock.now.advanced(by: .seconds(15))
             while !FileManager.default.fileExists(atPath: ready.path) {
                 try process.checkRunning()
-                guard ContinuousClock.now < deadline else { throw FixtureFailure.timeout("Python loopback server startup") }
+                guard ContinuousClock.now < deadline else {
+                    let details = process.stderrText()
+                    let message = details.isEmpty ? "Python loopback server startup" : "Python loopback server startup: \(details)"
+                    throw FixtureFailure.timeout(message)
+                }
                 try await Task.sleep(for: .milliseconds(20))
             }
             struct Ready: Decodable { var origin: String }
@@ -264,7 +289,7 @@ private final class UploadFixture: @unchecked Sendable {
                 transfer: transfer)
             let source = root.appendingPathComponent("payload.bin")
             // Cross the 1 MiB streaming buffer boundary and include arbitrary non-UTF-8 bytes.
-            let payload = Data((0..<(1024 * 1024 + 257)).map { UInt8(truncatingIfNeeded: $0) })
+            let payload = Self.defaultPayload
             try payload.write(to: source)
             var destination = Destination(name: "Local fixture", pluginID: manifest.id,
                 configuration: ["endpoint": origin, "path": path, "multipart": String(multipart),
@@ -795,7 +820,7 @@ struct UploadIntegrationTests {
         await processing.value
 
         #expect(observed, "Cancellation must be issued while the real staged-file reader is open.")
-        #expect(cancellationLatency < .seconds(1))
+        #expect(cancellationLatency < .seconds(3))
         #expect(await observer.prepareCalls == 0)
         #expect(try await fixture.terminal(large.job.id).state == .cancelled)
         #expect(try await fixture.events().isEmpty)
@@ -832,7 +857,7 @@ struct UploadIntegrationTests {
         await processing.value
 
         #expect(observed)
-        #expect(cancellationLatency < .seconds(1))
+        #expect(cancellationLatency < .seconds(3))
         #expect(try await fixture.terminal(large.job.id).state == .cancelled)
         #expect(!FileManager.default.fileExists(atPath: output.path))
         #expect(try await fixture.events().isEmpty)

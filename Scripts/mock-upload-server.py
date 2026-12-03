@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import socket
+import socketserver
 import threading
 import time
 from email.parser import BytesParser
@@ -30,9 +31,20 @@ class Server(ThreadingHTTPServer):
         self.release = threading.Event()
         self.read_delay = read_delay
 
+    def server_bind(self):
+        # Skip HTTPServer.server_bind()'s socket.getfqdn("127.0.0.1") reverse DNS lookup,
+        # which can stall for 10-35s on macOS CI runners.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def address_string(self):
+        return self.client_address[0]
 
     def log_message(self, *_):
         pass

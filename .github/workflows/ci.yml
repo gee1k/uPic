@@ -124,7 +124,7 @@ jobs:
       - name: Run all Swift Package tests
         run: |
           set -o pipefail
-          swift test --package-path Packages/UPicKit 2>&1 | tee artifacts/logs/swift-tests.log
+          swift test --package-path Packages/UPicKit --no-parallel 2>&1 | tee artifacts/logs/swift-tests.log
       - name: Build macOS App and share extension without signing
         run: |
           set -o pipefail
