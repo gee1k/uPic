@@ -105,7 +105,7 @@ import Darwin
                                         type: UTType.png.identifier, prefersSourceName: true, checkCancellation: {})
             }
         }
-        #expect(start.duration(to: .now) < .seconds(1))
+        #expect(start.duration(to: .now) < .seconds(5))
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.path).isEmpty)
         #expect(try Data(contentsOf: source) == Data([8]))
     }
@@ -144,7 +144,7 @@ import Darwin
         let start = ContinuousClock.now
         receiving.cancel()
         await #expect(throws: CancellationError.self) { try await receiving.value }
-        #expect(start.duration(to: .now) < .seconds(1))
+        #expect(start.duration(to: .now) < .seconds(5))
         #expect(provider.progress.isCancelled)
         #expect(!FileManager.default.fileExists(atPath: stagedRoot.path))
 

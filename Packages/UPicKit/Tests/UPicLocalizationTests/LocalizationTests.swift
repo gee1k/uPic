@@ -4,7 +4,14 @@ import Testing
 
 struct LocalizationTests {
     private func bundle(_ language: String) throws -> Bundle {
-        let url = try #require(L10n.resourceBundle.url(forResource: language, withExtension: "lproj"))
+        // SwiftPM's native/llbuild resource processor lowercases .lproj directory names
+        // (zh-hans.lproj), while Xcode and Swift Build preserve BCP-47 casing (zh-Hans.lproj).
+        // Resolve through the bundle's localization list while still requiring an exact
+        // case-insensitive match so a missing localization cannot silently fall back to English.
+        let localization = try #require(
+            L10n.resourceBundle.localizations.first { $0.caseInsensitiveCompare(language) == .orderedSame }
+        )
+        let url = try #require(L10n.resourceBundle.url(forResource: localization, withExtension: "lproj"))
         return try #require(Bundle(url: url))
     }
 
