@@ -1,6 +1,7 @@
 import UPicLocalization
 import SwiftUI
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 import UPicUI
 import UPicDomain
@@ -67,6 +68,13 @@ import Observation
 /// AppKit owns menu layout, keyboard navigation, checkmarks, and highlighting.
 /// SwiftUI's Label does not expose macOS 27's explicit menu-image visibility.
 @MainActor private final class MacStatusMenuController: NSObject, NSMenuDelegate {
+    private struct ThumbnailCacheKey: Hashable {
+        let generation: UUID
+        let recordID: UUID
+        let thumbnailName: String
+        let updatedAt: Date
+    }
+
     private let statusItem: NSStatusItem
     private weak var appDelegate: MacAppDelegate?
     private var progressItem: NSMenuItem?
@@ -76,6 +84,10 @@ import Observation
     private var tracker = UploadStatusTracker()
     private var summary = UploadStatusSummary()
     private var feedbackTimer: Timer?
+    private var thumbnailCache: [ThumbnailCacheKey: NSImage] = [:]
+    private var thumbnailCacheGeneration: UUID?
+    private var pendingThumbnailTasks: [ThumbnailCacheKey: Task<Void, Never>] = [:]
+    private var activeRecentMenuItems: [ThumbnailCacheKey: [NSMenuItem]] = [:]
 
     init(delegate: MacAppDelegate) {
         appDelegate = delegate
@@ -130,9 +142,95 @@ import Observation
         withObservationTracking {
             _ = AppEnvironment.model?.snapshotGeneration
             _ = AppEnvironment.model?.snapshot.jobs
+            _ = AppEnvironment.model?.snapshot.records
             refreshProgress()
+            prewarmRecentThumbnails()
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeModel() }
+        }
+    }
+
+    private func resetThumbnailCache(for generation: UUID?) {
+        thumbnailCacheGeneration = generation
+        for task in pendingThumbnailTasks.values { task.cancel() }
+        pendingThumbnailTasks.removeAll()
+        thumbnailCache.removeAll()
+        activeRecentMenuItems.removeAll()
+    }
+
+    private func thumbnailCacheKey(for record: UploadRecord, generation: UUID) -> ThumbnailCacheKey? {
+        guard record.thumbnailPurgedAt == nil, let name = record.thumbnailName else { return nil }
+        return ThumbnailCacheKey(
+            generation: generation,
+            recordID: record.id,
+            thumbnailName: name,
+            updatedAt: record.updatedAt
+        )
+    }
+
+    /// Preloads local-only thumbnails for the most recent uploads so opening the
+    /// status menu displays crisp 28×28 @2x previews immediately without network I/O.
+    private func prewarmRecentThumbnails() {
+        guard let model = AppEnvironment.model, let generation = model.snapshotGeneration else {
+            resetThumbnailCache(for: nil)
+            return
+        }
+        if thumbnailCacheGeneration != generation {
+            resetThumbnailCache(for: generation)
+        }
+        let recentRecords = Array(model.records.prefix(MacRecentUploadMenuSupport.recentLimit))
+        var validKeys = Set<ThumbnailCacheKey>()
+        for record in recentRecords {
+            guard let key = thumbnailCacheKey(for: record, generation: generation) else { continue }
+            validKeys.insert(key)
+            loadThumbnailIfNeeded(for: record, key: key, model: model)
+        }
+        thumbnailCache = thumbnailCache.filter { validKeys.contains($0.key) }
+        for (key, task) in pendingThumbnailTasks where !validKeys.contains(key) {
+            task.cancel()
+            pendingThumbnailTasks.removeValue(forKey: key)
+        }
+    }
+
+    private func resolveCachedThumbnail(for record: UploadRecord, key: ThumbnailCacheKey?, model: AppModel) -> NSImage? {
+        guard let key else { return nil }
+        if let cached = thumbnailCache[key] { return cached }
+        // Fast local-disk cache hit: never touches the network or blocks on SwiftData.
+        guard let fileURL = try? model.store.thumbnailURL(named: key.thumbnailName, expectedGeneration: key.generation),
+              let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true,
+              values.isSymbolicLink != true,
+              let fileSize = values.fileSize,
+              fileSize > 0, fileSize <= MacRecentUploadMenuSupport.maximumThumbnailBytes,
+              let data = try? Data(contentsOf: fileURL, options: [.mappedIfSafe]),
+              let rendered = MacRecentUploadMenuSupport.renderThumbnailCGImage(from: data) else {
+            return nil
+        }
+        let image = MacRecentUploadMenuSupport.makeNSImage(from: rendered.cgImage)
+        thumbnailCache[key] = image
+        return image
+    }
+
+    private func loadThumbnailIfNeeded(for record: UploadRecord, key: ThumbnailCacheKey, model: AppModel) {
+        guard thumbnailCache[key] == nil, pendingThumbnailTasks[key] == nil else { return }
+        pendingThumbnailTasks[key] = Task { @MainActor [weak self] in
+            defer { self?.pendingThumbnailTasks.removeValue(forKey: key) }
+            guard let data = try? await model.store.thumbnailData(for: record, expectedGeneration: key.generation),
+                  !Task.isCancelled else { return }
+            let rendered = await Task.detached(priority: .utility) {
+                MacRecentUploadMenuSupport.renderThumbnailCGImage(from: data)
+            }.value
+            guard !Task.isCancelled, let self,
+                  self.thumbnailCacheGeneration == key.generation,
+                  AppEnvironment.model?.snapshotGeneration == key.generation,
+                  let cgImage = rendered?.cgImage else { return }
+            let image = MacRecentUploadMenuSupport.makeNSImage(from: cgImage)
+            self.thumbnailCache[key] = image
+            if let items = self.activeRecentMenuItems[key] {
+                for menuItem in items {
+                    menuItem.image = image
+                }
+            }
         }
     }
 
@@ -204,6 +302,11 @@ import Observation
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusItem.menu else { return }
         rebuild(menu)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        activeRecentMenuItems.removeAll()
     }
 
     private func rebuild(_ menu: NSMenu) {
@@ -286,15 +389,75 @@ import Observation
             let recent = NSMenu(title: L10n.tr("最近上传"))
             recent.autoenablesItems = false
             recent.showsStateColumn = false
-            for record in model.records.prefix(5) {
-                let recordItem = item(record.filename, symbol: "doc.on.doc") { [weak model] in
+            activeRecentMenuItems.removeAll()
+            let currentFormat = model.snapshot.preferences.outputFormat
+            let alternateFormat = MacRecentUploadMenuSupport.alternateFormat(for: currentFormat)
+            let now = Date.now
+            for record in model.records.prefix(MacRecentUploadMenuSupport.recentLimit) {
+                let key = generation.flatMap { thumbnailCacheKey(for: record, generation: $0) }
+                let resolvedThumbnail = resolveCachedThumbnail(for: record, key: key, model: model)
+                let itemImage = resolvedThumbnail ?? MacRecentUploadMenuSupport.placeholderImage(for: record)
+                let title = MacRecentUploadMenuSupport.displayFilename(record.filename)
+                let relativeTime = MacRecentUploadMenuSupport.relativeTimeString(for: record.createdAt, relativeTo: now)
+                let primarySubtitle = MacRecentUploadMenuSupport.primarySubtitle(
+                    destinationName: record.destinationName,
+                    relativeTime: relativeTime
+                )
+                let primaryTooltip = MacRecentUploadMenuSupport.primaryTooltip(
+                    filename: record.filename,
+                    displayFilename: title,
+                    destinationName: record.destinationName,
+                    relativeTime: relativeTime,
+                    currentFormat: currentFormat,
+                    alternateFormat: alternateFormat
+                )
+                let recordItem = recentMenuItem(
+                    title: title,
+                    subtitle: primarySubtitle,
+                    toolTip: primaryTooltip,
+                    image: itemImage,
+                    isAlternate: false,
+                    enabled: libraryReady
+                ) { [weak model] in
                     guard let model, generation == model.snapshotGeneration,
                           let current = model.records.first(where: { $0.id == record.id }) else { return }
-                    model.copy(model.output(url: current.url, filename: current.filename))
+                    let activeFormat = model.snapshot.preferences.outputFormat
+                    let chosenFormat = NSEvent.modifierFlags.contains(.option)
+                        ? MacRecentUploadMenuSupport.alternateFormat(for: activeFormat)
+                        : activeFormat
+                    model.copy(model.output(for: current, format: chosenFormat))
                 }
-                recordItem.toolTip = L10n.tr("复制链接")
-                recordItem.isEnabled = libraryReady
                 recent.addItem(recordItem)
+
+                let alternateSubtitle = MacRecentUploadMenuSupport.alternateSubtitle(
+                    alternateFormat: alternateFormat,
+                    destinationName: record.destinationName
+                )
+                let alternateTooltip = MacRecentUploadMenuSupport.alternateTooltip(
+                    filename: record.filename,
+                    displayFilename: title,
+                    alternateFormat: alternateFormat
+                )
+                let alternateItem = recentMenuItem(
+                    title: title,
+                    subtitle: alternateSubtitle,
+                    toolTip: alternateTooltip,
+                    image: itemImage,
+                    isAlternate: true,
+                    enabled: libraryReady
+                ) { [weak model] in
+                    guard let model, generation == model.snapshotGeneration,
+                          let current = model.records.first(where: { $0.id == record.id }) else { return }
+                    let activeFormat = model.snapshot.preferences.outputFormat
+                    let altFormat = MacRecentUploadMenuSupport.alternateFormat(for: activeFormat)
+                    model.copy(model.output(for: current, format: altFormat))
+                }
+                recent.addItem(alternateItem)
+
+                if resolvedThumbnail == nil, let key {
+                    activeRecentMenuItems[key] = [recordItem, alternateItem]
+                    loadThumbnailIfNeeded(for: record, key: key, model: model)
+                }
             }
             if recent.items.isEmpty { recent.addItem(placeholder(L10n.tr("还没有上传记录"), symbol: "clock")) }
             let recentItem = item(L10n.tr("最近上传"), symbol: "clock")
@@ -336,6 +499,27 @@ import Observation
         return result
     }
 
+    private func recentMenuItem(
+        title: String,
+        subtitle: String,
+        toolTip: String,
+        image: NSImage,
+        isAlternate: Bool,
+        enabled: Bool,
+        action: @escaping @MainActor () -> Void
+    ) -> NSMenuItem {
+        let result = StatusActionMenuItem(title: title, action: action)
+        result.subtitle = subtitle
+        result.toolTip = toolTip
+        result.image = image
+        result.keyEquivalent = ""
+        result.keyEquivalentModifierMask = isAlternate ? [.option] : []
+        result.isAlternate = isAlternate
+        result.isEnabled = enabled
+        if #available(macOS 27, *) { result.preferredImageVisibility = .visible }
+        return result
+    }
+
     private func item(_ title: String, symbol: String, key: String = "", modifiers: NSEvent.ModifierFlags = [.command], action: (@MainActor () -> Void)? = nil) -> NSMenuItem {
         let result: NSMenuItem
         if let action { result = StatusActionMenuItem(title: title, action: action) }
@@ -360,6 +544,217 @@ import Observation
     }
     required init(coder: NSCoder) { fatalError("Status menu items are created in code.") }
     @objc private func performAction() { handler() }
+}
+
+/// Pure formatting and local-only thumbnail rendering helpers for the macOS
+/// status bar's "Recent Uploads" submenu.
+enum MacRecentUploadMenuSupport {
+    struct RenderedThumbnail: @unchecked Sendable {
+        let cgImage: CGImage
+    }
+
+    static let recentLimit = 8
+    static let thumbnailPointSize: CGFloat = 28
+    static let thumbnailScale: CGFloat = 2
+    static let thumbnailPixelSize = Int(thumbnailPointSize * thumbnailScale)
+    static let thumbnailCornerRadiusPoints: CGFloat = 6
+    static let maximumThumbnailBytes = 2 * 1024 * 1024
+
+    /// Raw URL when the active format is Markdown/HTML/Custom; Markdown when active is URL.
+    static func alternateFormat(for current: OutputFormat) -> OutputFormat {
+        current == .url ? .markdown : .url
+    }
+
+    static func displayFilename(_ filename: String, maxLength: Int = 44) -> String {
+        guard filename.count > maxLength, maxLength >= 12 else { return filename }
+        let suffixCount = min(18, maxLength / 2 - 1)
+        let prefixCount = maxLength - suffixCount - 1
+        return "\(filename.prefix(prefixCount))…\(filename.suffix(suffixCount))"
+    }
+
+    static func relativeTimeString(for date: Date, relativeTo now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale
+        formatter.unitsStyle = .short
+        formatter.dateTimeStyle = .named
+        return formatter.localizedString(for: min(date, now), relativeTo: now)
+    }
+
+    static func primarySubtitle(destinationName: String, relativeTime: String) -> String {
+        L10n.tr("\(destinationName) · \(relativeTime)")
+    }
+
+    static func alternateSubtitle(alternateFormat: OutputFormat, destinationName: String) -> String {
+        let copyAction = L10n.tr("复制 \(alternateFormat.label)")
+        return L10n.tr("\(copyAction) · \(destinationName)")
+    }
+
+    static func primaryTooltip(
+        filename: String,
+        displayFilename: String,
+        destinationName: String,
+        relativeTime: String,
+        currentFormat: OutputFormat,
+        alternateFormat: OutputFormat
+    ) -> String {
+        let meta = primarySubtitle(destinationName: destinationName, relativeTime: relativeTime)
+        let copyNow = L10n.tr("复制 \(currentFormat.label)")
+        let copyAlt = L10n.tr("按住 ⌥ 复制 \(alternateFormat.label)")
+        let hint = L10n.tr("\(copyNow) · \(copyAlt)")
+        if filename != displayFilename {
+            return "\(filename)\n\(meta)\n\(hint)"
+        }
+        return "\(meta)\n\(hint)"
+    }
+
+    static func alternateTooltip(
+        filename: String,
+        displayFilename: String,
+        alternateFormat: OutputFormat
+    ) -> String {
+        let action = L10n.tr("复制 \(alternateFormat.label)")
+        return filename != displayFilename ? "\(filename)\n\(action)" : action
+    }
+
+    /// Renders a crisp 56×56 px (`28×28` pt @2x) center-cropped rounded thumbnail
+    /// from local cached bytes without touching the network or MainActor.
+    static func renderThumbnailCGImage(from data: Data) -> RenderedThumbnail? {
+        guard !data.isEmpty, data.count <= maximumThumbnailBytes else { return nil }
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary),
+              CGImageSourceGetStatus(source) == .statusComplete,
+              let typeIdentifier = CGImageSourceGetType(source) as String?,
+              UTType(typeIdentifier)?.conforms(to: .image) == true,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.int64Value,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.int64Value,
+              width > 0, height > 0, width <= 30_000, height <= 30_000,
+              width <= 100_000_000 / height else {
+            return nil
+        }
+
+        let aspect = max(Double(width) / Double(height), Double(height) / Double(width))
+        let maxDecodePixels = min(512, max(thumbnailPixelSize, Int(ceil(Double(thumbnailPixelSize) * aspect))))
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxDecodePixels,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary),
+              decoded.width > 0, decoded.height > 0 else {
+            return nil
+        }
+
+        let pixelExtent = CGFloat(thumbnailPixelSize)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: thumbnailPixelSize,
+            height: thumbnailPixelSize,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        context.interpolationQuality = .high
+        let bounds = CGRect(x: 0, y: 0, width: pixelExtent, height: pixelExtent)
+        let cornerRadius = thumbnailCornerRadiusPoints * thumbnailScale
+        let clipPath = CGPath(
+            roundedRect: bounds,
+            cornerWidth: cornerRadius,
+            cornerHeight: cornerRadius,
+            transform: nil
+        )
+
+        context.saveGState()
+        context.addPath(clipPath)
+        context.clip()
+        let sourceWidth = CGFloat(decoded.width)
+        let sourceHeight = CGFloat(decoded.height)
+        let scale = max(pixelExtent / sourceWidth, pixelExtent / sourceHeight)
+        let drawWidth = sourceWidth * scale
+        let drawHeight = sourceHeight * scale
+        let drawRect = CGRect(
+            x: (pixelExtent - drawWidth) / 2,
+            y: (pixelExtent - drawHeight) / 2,
+            width: drawWidth,
+            height: drawHeight
+        )
+        context.draw(decoded, in: drawRect)
+        context.restoreGState()
+
+        let borderRect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let borderRadius = max(1, cornerRadius - 0.5)
+        let borderPath = CGPath(
+            roundedRect: borderRect,
+            cornerWidth: borderRadius,
+            cornerHeight: borderRadius,
+            transform: nil
+        )
+        context.setStrokeColor(CGColor(gray: 0.5, alpha: 0.28))
+        context.setLineWidth(1.0)
+        context.addPath(borderPath)
+        context.strokePath()
+
+        guard let output = context.makeImage() else { return nil }
+        return RenderedThumbnail(cgImage: output)
+    }
+
+    @MainActor static func makeNSImage(from cgImage: CGImage) -> NSImage {
+        let image = NSImage(
+            cgImage: cgImage,
+            size: NSSize(width: thumbnailPointSize, height: thumbnailPointSize)
+        )
+        image.isTemplate = false
+        return image
+    }
+
+    @MainActor static func placeholderImage(for record: UploadRecord) -> NSImage {
+        let symbolName = placeholderSymbolName(for: record)
+        let size = NSSize(width: thumbnailPointSize, height: thumbnailPointSize)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let badgeRect = rect.insetBy(dx: 0.5, dy: 0.5)
+            let path = NSBezierPath(
+                roundedRect: badgeRect,
+                xRadius: thumbnailCornerRadiusPoints,
+                yRadius: thumbnailCornerRadiusPoints
+            )
+            NSColor.black.withAlphaComponent(0.06).setFill()
+            path.fill()
+            NSColor.black.withAlphaComponent(0.24).setStroke()
+            path.lineWidth = 0.75
+            path.stroke()
+
+            if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 13, weight: .medium)) {
+                let symbolSize = symbol.size
+                let origin = NSPoint(
+                    x: (rect.width - symbolSize.width) / 2,
+                    y: (rect.height - symbolSize.height) / 2
+                )
+                symbol.draw(in: NSRect(origin: origin, size: symbolSize))
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    static func placeholderSymbolName(for record: UploadRecord) -> String {
+        let mime = record.mimeType.lowercased()
+        if mime.hasPrefix("image/") { return "photo" }
+        if mime.hasPrefix("video/") { return "film" }
+        let ext = (record.filename as NSString).pathExtension.lowercased()
+        if let type = UTType(filenameExtension: ext) {
+            if type.conforms(to: .image) { return "photo" }
+            if type.conforms(to: .movie) || type.conforms(to: .video) { return "film" }
+        }
+        return "doc"
+    }
 }
 
 private struct MacMainContent: View {
