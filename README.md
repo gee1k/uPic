@@ -15,31 +15,31 @@
   <a href="PluginSDK/README.md">Plugin SDK</a>
 </p>
 
-A native image and file uploader built for **macOS, iOS, and iPadOS** (OS 26+). A single Xcode project builds the Mac, iPhone, and iPad apps alongside the macOS menu bar item, Finder Sync extension, and system Share extensions. Core upload logic, the sandboxed QuickJS plugin runtime, SwiftData/CloudKit persistence, and SwiftUI interfaces live in the shared local Swift package `UPicKit`.
+A native image and file uploader built for **macOS, iOS, and iPadOS** (OS 26+). A single Xcode project builds the Mac, iPhone, and iPad apps alongside the macOS menu bar item, Finder Sync extension, system Share extensions, and iOS Widgets / Control Center / Live Activity extension. Core upload logic, the sandboxed QuickJS plugin runtime, SwiftData/CloudKit persistence, and SwiftUI interfaces live in the shared local Swift package `UPicKit`.
 
 > Looking for the legacy 1.x macOS codebase? See the [`v1`](https://github.com/gee1k/uPic/tree/v1) branch (tagged [`v1.4.9`](https://github.com/gee1k/uPic/tree/v1.4.9)).
 
 ## Highlights
 
-- **Direct to Your Own Storage**: Six built-in official plugins — S3-compatible (Cloudflare R2, Amazon S3, MinIO), Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, S.EE, and Imgur — plus support for third-party `.upicplugin` packages. Files go straight from your device to your storage with zero relay servers.
-- **Native System Workflows**: On macOS, uPic integrates a unified Liquid Glass titlebar navigation, menu bar cloud-icon drag-and-drop with live progress, built-in freeform area/window screenshots, third-party screenshot integrations (CleanShot X, Shottr, Longshot, ScreenFloat 2, Custom URL / Shortcuts), Finder contextual uploads (one-time App Group receipts + read-only folder bookmarks), Share extension, and global shortcuts. On iOS & iPadOS, upload from Photos, Files, clipboard, drag-and-drop, Share sheet, and Shortcuts.
-- **Visual History & High-Res Preview**: Switch between grid and table views, filter by filename or destination, navigate with arrow keys and Return on macOS, and zoom into full-resolution previews fetched from public links without attaching storage credentials.
-- **Per-Destination Saving Rules & Image Processing**: Configure directory paths, filename templates with live preview, optional image resizing, JPEG compression, HEIC-to-JPEG conversion, and metadata stripping independently for each storage destination.
+- **Direct to Your Own Storage**: Ten built-in official plugins — S3-compatible (Cloudflare R2, Amazon S3, MinIO), Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, S.EE, Imgur, GitHub, Lsky Pro, WebDAV, and Custom HTTP — plus support for third-party `.upicplugin` packages. Files go straight from your device to your storage with zero relay servers, and 7 official plugins support optional remote file deletion (`object.delete`) alongside local history removal.
+- **Native System Workflows & Ecosystem Integrations**: On macOS, uPic integrates unified Liquid Glass titlebar navigation, menu bar cloud-icon drag-and-drop with live progress, recent uploads with local cached thumbnails & `⌥ Option` alternate-format copy, built-in freeform area/window screenshots, third-party screenshot integrations (CleanShot X, Shottr, Longshot, ScreenFloat 2, Custom URL / Shortcuts), Finder contextual uploads (one-time App Group receipts + read-only folder bookmarks), Share extension (with optional pre-upload rename & quick compression toggle), global shortcuts, and sandbox-safe `upic://` automation + `Scripts/upic-upload.sh` for **Typora, Obsidian, Raycast, and Alfred** (see [Ecosystem Integrations](docs/integrations/README.md)). On iOS & iPadOS, upload from Photos, Files, clipboard, drag-and-drop, remote URLs, Share sheet, Home Screen **Widgets** (with tap-to-copy), **Control Center** triggers, Dynamic Island & Lock Screen **Live Activities**, and expanded **Apple Shortcuts** (Upload Files with format selector, Upload Clipboard, Upload Latest Screenshot, and Re-host URL).
+- **Visual History, Batch Actions & Re-Upload**: Switch between grid and table views, filter by filename, destination, or file type (Images / Videos / Files), multi-select records for batch link copy or sharing, re-upload any record to another destination, optionally delete the remote file when supported, navigate with arrow keys and Return on macOS, and zoom into full-resolution previews fetched from public links without attaching storage credentials.
+- **Modern Image Processing, Naming Rules & Link Formatting**: Configure per-destination directory paths and filename templates with `{shortid}`, `{timestamp}`, and `{md5}` tokens and live path preview; convert or compress images to **WebP, AVIF, JPEG, or PNG** (plus resizing, HEIC-to-JPEG conversion, and metadata stripping) with real-time **compression savings** indicators; re-host public HTTP/HTTPS remote URLs directly to your own storage; and customize link output with **URL path encoding**, per-destination **CDN/processing URL suffixes**, and named **output template presets**.
 - **Automatic iCloud Sync**: Destinations (with encrypted cloud credential storage), preferences, and upload history stay in sync across Apple devices via SwiftData + CloudKit private database. Original files, active queues, and staging files remain local.
-- **Full Bilingual Support**: Complete English and Simplified Chinese interfaces across host apps, system extensions, and all six official plugins (see [Plugin Localization](PluginSDK/docs/LOCALIZATION.md)).
+- **Full Bilingual Support**: Complete English and Simplified Chinese interfaces across host apps, system extensions, and all ten official plugins (see [Plugin Localization](PluginSDK/docs/LOCALIZATION.md)).
 
 ## Repository Structure
 
 | Path | Description |
 | --- | --- |
-| `Apps/`, `Extensions/` | macOS & iOS apps, macOS menu bar status item, Finder Sync extension, Share extensions, and Shortcuts |
+| `Apps/`, `Extensions/` | macOS & iOS apps, macOS menu bar status item, Finder Sync extension, Share extensions, iOS Widgets / Control Center / Live Activity extension, and App Intents / Shortcuts |
 | `Packages/UPicKit/` | Shared Swift package: `UPicDomain`, `UPicPlugins` (QuickJS), `UPicData` (SwiftData / CloudKit), `UPicEngine`, `UPicUI`, `UPicLocalization` |
-| `PluginSDK/` | Zero-runtime-dependency JavaScript plugin ABI, signing/encoding helpers, ESM bundler, and packager |
-| `OfficialPlugins/` | Source code and bilingual resources for the six official storage plugins |
+| `PluginSDK/` | Zero-runtime-dependency JavaScript plugin ABI (`upload.naming`, `object.delete`, `metadata.localization`), signing/encoding helpers, ESM bundler, and packager |
+| `OfficialPlugins/` | Source code and bilingual resources for the ten official storage plugins (S3, OSS, COS, Qiniu, S.EE, Imgur, GitHub, Lsky Pro, WebDAV, Custom HTTP) |
 | `Brand/` | Master brand artwork (`Sources/`), cross-platform icon master, macOS menu bar glyph, and promotional visuals (`Promo/`). See [Brand Assets](Brand/README.md) |
 | `Config/`, `project.yml` | XcodeGen project definition, `Info.plist`, localization config, privacy manifests, and sandbox entitlements |
-| `Scripts/`, `Tests/` | Project/icon/localization scripts, local test servers, and StoreKit / Finder / Share / UI test suites |
-| `docs/` | Architecture Decision Records (ADRs), design specs, development guides, release docs, and project status |
+| `Scripts/`, `Tests/` | Project/icon/localization scripts, `upic-upload.sh` CLI helper, local test servers, and StoreKit / Finder / Share / UI test suites |
+| `docs/` | Architecture Decision Records (ADRs), design specs, integration & development guides, release docs, and project status |
 
 ## Local Development & Verification
 
@@ -60,11 +60,11 @@ open uPic.xcodeproj
 
 Select the `uPic-macOS` or `uPic-iOS` scheme in Xcode to build and run. See the [Development Guide](docs/development.md) and [macOS Finder Extension Guide](docs/development/finder-extension.md) for signing, permissions, and testing workflows.
 
-For plugin authoring, see [PluginSDK](PluginSDK/README.md), [Protocols & Test Vectors](PluginSDK/docs/PROTOCOLS.md), [File Saving Contract](PluginSDK/docs/FILE-SAVING.md), and [Official Plugins](OfficialPlugins/README.md).
+For plugin authoring, see [PluginSDK](PluginSDK/README.md), [Protocols & Test Vectors](PluginSDK/docs/PROTOCOLS.md), [File Saving Contract](PluginSDK/docs/FILE-SAVING.md), [Remote Object Delete](PluginSDK/docs/OBJECT-DELETE.md), and [Official Plugins](OfficialPlugins/README.md).
 
 ## Documentation
 
-- **Status & Release**: [Project Status](docs/STATUS.md) · [App Store Connect Configuration](docs/release/app-store-connect.md) · [Official Website](https://upic.svend.cc/en/)
+- **Status, Integrations & Release**: [Project Status](docs/STATUS.md) · [Ecosystem Integrations (Typora / Obsidian / Raycast / Alfred / Shortcuts)](docs/integrations/README.md) · [App Store Connect Configuration](docs/release/app-store-connect.md) · [Official Website](https://upic.svend.cc/en/)
 - **Brand & Assets**: [Brand Sources & Promo Visuals](Brand/README.md) · [Third-Party Cloud Icon Notices](Packages/UPicKit/BrandAssets/NOTICE.md)
 - **Architecture & Design**: [Domain Glossary](GLOSSARY.md) · [Product Spec](docs/design/product-spec.md) · [File Saving Rules](docs/design/file-saving-rules.md) · [Portable Script Plugins ADR](docs/adr/0001-portable-script-plugins.md) · [Host & Plugin Responsibilities ADR](docs/adr/0002-host-capabilities-plugin-protocols.md) · [Native Persistence & Sync ADR](docs/adr/0005-native-persistence-and-automatic-sync.md)
 - **Research Notes**: [Legacy Audit](docs/research/legacy-audit.md) · [Bob & Plugin Responsibilities](docs/research/bob-and-plugin-responsibilities.md) · [Magpie Plugin Study](docs/research/magpie-plugin-study.md) · [Monetization Study](docs/research/monetization-study.md)

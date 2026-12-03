@@ -89,6 +89,38 @@ targetTemplates:
         type: folder
         buildPhase:
           copyFiles: { destination: resources, subpath: OfficialPlugins/imgur }
+      - path: OfficialPlugins/github
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/github }
+      - path: OfficialPlugins/github/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/github }
+      - path: OfficialPlugins/lsky
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/lsky }
+      - path: OfficialPlugins/lsky/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/lsky }
+      - path: OfficialPlugins/webdav
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/webdav }
+      - path: OfficialPlugins/webdav/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/webdav }
+      - path: OfficialPlugins/custom-http
+        includes: [manifest.json, plugin.js]
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/custom-http }
+      - path: OfficialPlugins/custom-http/locales
+        type: folder
+        buildPhase:
+          copyFiles: { destination: resources, subpath: OfficialPlugins/custom-http }
     settings:
       base:
         ENABLE_APP_SANDBOX: YES
