@@ -134,6 +134,7 @@ import UPicUI
             FinderUploadRequest.isRequest($0)
                 || ShareNotificationInbox.receiptID(from: $0) != nil
                 || MacScreenshotCallback.parse($0) != nil
+                || MacPublicURLRoute.parse($0) != nil
         }) {
             receivedBackgroundUpload = true
         }
@@ -143,6 +144,12 @@ import UPicUI
                 receiveFinderRequest(url)
             } else if let callback = MacScreenshotCallback.parse(url) {
                 handleScreenshotCallback(callback)
+            } else if let route = MacPublicURLRoute.parse(url) {
+                handlePublicURLRoute(route)
+            } else if url.scheme?.lowercased() == "upic",
+                      ShareNotificationInbox.receiptID(from: url) == nil {
+                Logger(subsystem: "com.svend.uPic.macos", category: "URLAutomation")
+                    .warning("Ignored unsupported or invalid upic:// URL route (host=\(url.host ?? "", privacy: .public))")
             }
         }
         let files = urls.filter(\.isFileURL)
@@ -156,6 +163,46 @@ import UPicUI
         Task {
             _ = await request.value
             revealPendingInteraction()
+        }
+    }
+
+    /// Handles safe, App Sandbox-compliant public `upic://` automation routes.
+    /// Local filesystem paths are never accepted via public URLs; Finder uploads
+    /// remain gated by single-use private App Group receipts.
+    private func handlePublicURLRoute(_ route: MacPublicURLRoute) {
+        switch route {
+        case .uploadClipboard:
+            guard let model = AppEnvironment.model else { showMainWindow(); return }
+            if model.snapshotGeneration != nil {
+                pasteAndUpload()
+                return
+            }
+            Task { @MainActor [weak self] in
+                await model.prepareAutomaticSync()
+                guard let self, let selection = self.readyUploadSelection(in: model) else { return }
+                await model.paste(selection: selection)
+                self.revealPendingInteraction()
+            }
+        case .screenshot:
+            guard let model = AppEnvironment.model else { showMainWindow(); return }
+            if model.snapshotGeneration != nil {
+                captureScreenshot()
+                return
+            }
+            Task { @MainActor [weak self] in
+                await model.prepareAutomaticSync()
+                self?.captureScreenshot()
+            }
+        case .uploadURL(let remoteURL, let targetName):
+            guard let model = AppEnvironment.model else { showMainWindow(); return }
+            guard let request = model.requestRemoteURLUpload(remoteURL, targetName: targetName) else {
+                revealPendingInteraction()
+                return
+            }
+            Task { @MainActor [weak self] in
+                _ = await request.value
+                self?.revealPendingInteraction()
+            }
         }
     }
     /// Only a single-use receipt created inside our App Group may enqueue a
@@ -604,6 +651,95 @@ import UPicUI
             } catch { AppEnvironment.model?.error = error.localizedDescription }
             self.revealPendingInteraction()
         }
+    }
+}
+
+/// Safe, App Sandbox-compliant public `upic://` automation routes.
+/// Public URLs never accept local file paths (`file://` or filesystem paths);
+/// Finder uploads continue to require single-use private App Group receipts.
+enum MacPublicURLRoute: Equatable, Sendable {
+    case uploadClipboard
+    case screenshot
+    case uploadURL(URL, targetName: String?)
+
+    static let maximumIncomingURLBytes = 4_096
+    static let maximumRemoteURLBytes = 2_048
+    static let maximumTargetNameBytes = 256
+
+    static func parse(_ url: URL) -> Self? {
+        guard url.absoluteString.utf8.count <= maximumIncomingURLBytes,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "upic",
+              components.user == nil,
+              components.password == nil,
+              components.port == nil,
+              components.fragment == nil,
+              components.path.isEmpty || components.path == "/",
+              let host = components.host?.lowercased() else {
+            return nil
+        }
+
+        let items = components.queryItems ?? []
+        switch host {
+        case "upload-clipboard":
+            guard items.isEmpty else { return nil }
+            return .uploadClipboard
+        case "screenshot":
+            guard items.isEmpty else { return nil }
+            return .screenshot
+        case "upload-url":
+            var rawURL: String?
+            var rawTarget: String?
+            for item in items {
+                switch item.name.lowercased() {
+                case "url":
+                    guard rawURL == nil, let value = item.value else { return nil }
+                    rawURL = value
+                case "target":
+                    guard rawTarget == nil else { return nil }
+                    rawTarget = item.value
+                default:
+                    // Reject unknown parameters (such as file/path) strictly.
+                    return nil
+                }
+            }
+            guard let rawURL, let remoteURL = parseRemoteHTTPURL(rawURL) else { return nil }
+            let targetName: String?
+            if let rawTarget {
+                guard !containsControlCharacters(rawTarget) else { return nil }
+                let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.utf8.count <= maximumTargetNameBytes else { return nil }
+                targetName = trimmed.isEmpty ? nil : trimmed
+            } else {
+                targetName = nil
+            }
+            return .uploadURL(remoteURL, targetName: targetName)
+        default:
+            return nil
+        }
+    }
+
+    private static func parseRemoteHTTPURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= maximumRemoteURLBytes else { return nil }
+        guard !containsControlCharacters(trimmed) else { return nil }
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              let url = URL(string: trimmed),
+              let urlScheme = url.scheme?.lowercased(),
+              urlScheme == scheme,
+              let urlHost = url.host, !urlHost.isEmpty,
+              url.user == nil, url.password == nil else {
+            return nil
+        }
+        return url
+    }
+
+    private static func containsControlCharacters(_ value: String) -> Bool {
+        value.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
     }
 }
 
