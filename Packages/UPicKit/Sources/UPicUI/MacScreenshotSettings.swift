@@ -60,7 +60,7 @@ public enum MacScreenshotTool: String, CaseIterable, Identifiable, Sendable {
         case .area:
             L10n.tr("拖动框选区域后自动上传；首次使用需授予屏幕录制权限。")
         case .systemPicker:
-            L10n.tr("使用系统原生选择器截取窗口或屏幕，无需常驻屏幕录制权限。")
+            L10n.tr("使用系统原生选择器截取窗口或屏幕。")
         case .cleanShotX:
             L10n.tr("调用 CleanShot X 截图并自动复制，检测到剪贴板图片后自动上传。")
         case .shottr:

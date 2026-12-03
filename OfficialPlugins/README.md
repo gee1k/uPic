@@ -30,6 +30,6 @@ npm --prefix PluginSDK run package
 | `webdav` | `app.upic.webdav` | `1.0.0` | `objectKey` | 支持 | WebDAV Basic 认证 PUT + 可选 `MKCOL` 建目录 |
 | `custom-http` | `app.upic.custom-http` | `1.0.0` | `serverAssigned` | 不支持 | 自定义 HTTPS 接口（POST/PUT、multipart/binary/json-base64、JSON 路径提取） |
 
-十个插件的在线更新元数据托管在 `https://plugins.upic.svend.cc/updates/<id>.json`（明文 `{ id, version, packageURL, sha256 }`），对应安装包位于 `https://plugins.upic.svend.cc/updates/packages/<id>-1.0.0.upicplugin`。
+十个插件的在线更新元数据托管在 `https://plugins.upic.svend.cc/updates/<id>.json`（`{ id, version, packageURL, sha256 }`），对应安装包位于 `https://plugins.upic.svend.cc/updates/packages/<id>-1.0.0.upicplugin`。
 
 协议细节见 [PROTOCOLS.md](../PluginSDK/docs/PROTOCOLS.md)，第三方插件开发见 [PluginSDK](../PluginSDK/README.md) 与 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)。

@@ -37,7 +37,7 @@ enum FinderFolderAuthorization {
         case rootFolder, wrongFolder, unavailable, invalidFile
         var errorDescription: String? {
             switch self {
-            case .rootFolder: L10n.tr("请将文件移到一个文件夹后再上传，uPic 不请求整个磁盘的访问权限。")
+            case .rootFolder: L10n.tr("请将文件移入子文件夹后再上传。")
             case .wrongFolder: L10n.tr("请选择刚才所选文件所在的文件夹。")
             case .unavailable: L10n.tr("无法读取所选文件夹，请重新允许访问后再试。")
             case .invalidFile: L10n.tr("请选择文件，暂不支持上传文件夹或符号链接。")

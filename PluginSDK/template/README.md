@@ -16,7 +16,7 @@ npm install
 
 # 2. Edit manifest.json, locales/{en,zh-Hans}.json, and plugin.mjs for your service
 
-# 3. Build plugin.js and package a deterministic .upicplugin archive
+# 3. Build plugin.js and package a .upicplugin archive
 npx --no-install upic-plugin-build --plugin .
 npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
@@ -46,7 +46,7 @@ npx --no-install tsc --project tsconfig.json
    npx --no-install upic-plugin-package --plugin . --out ./dist
    ```
 2. Upload `./dist/<id>-<version>.upicplugin` to **GitHub Releases** (or Cloudflare R2 / any HTTPS host). Users can double-click `.upicplugin` or paste its HTTPS URL in uPic's Plugins view.
-3. Optional — to enable in-app updates, add `"updateURL"` in `manifest.json`, repackage, and generate the plain `{ id, version, packageURL, sha256 }` update JSON:
+3. Optional — to enable in-app updates, add `"updateURL"` in `manifest.json`, repackage, and generate the update JSON (`{ id, version, packageURL, sha256 }`):
    ```sh
    npx --no-install upic-plugin-update generate \
      --package ./dist/<id>-<version>.upicplugin \

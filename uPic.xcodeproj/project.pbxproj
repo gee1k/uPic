@@ -468,90 +468,6 @@
 		01F3A5F50A4F481B73A877C0 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
-			dstSubfolderSpec = 7;
-			files = (
-				22FFC0B22B96B0ECF362E707 /* locales in CopyFiles */,
-				572FBE9EEF6F0B977CCBB586 /* manifest.json in CopyFiles */,
-				906956FF6CB01F7332129A71 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		06657F67CB113AA846D1A098 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/qiniu;
-			dstSubfolderSpec = 7;
-			files = (
-				3C79C0201B4AD8DA294E99F1 /* locales in CopyFiles */,
-				592594A29F6ED2799EF028C5 /* manifest.json in CopyFiles */,
-				001C070A9057BD243B8BC6B2 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		18481F5CCDA956A0532EE4AD /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/github;
-			dstSubfolderSpec = 7;
-			files = (
-				CFE85C787E3CBF1DB710CD80 /* locales in CopyFiles */,
-				7FA1751D66396C2813972B25 /* manifest.json in CopyFiles */,
-				EEA286D9B4B1B567FBAF3434 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		18E7FD547F417CD632DA3035 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/webdav;
-			dstSubfolderSpec = 7;
-			files = (
-				069E139C4F8F5A4868D59CEB /* locales in CopyFiles */,
-				10CA5DA15C14F54256317931 /* manifest.json in CopyFiles */,
-				7401BDB3B914D36AF07916EC /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		1B32CAD5F0C06035FDEDFE6B /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "OfficialPlugins/custom-http";
-			dstSubfolderSpec = 7;
-			files = (
-				14A24A451A6F79C43E79A557 /* locales in CopyFiles */,
-				CCF24575CB9841638F0485A8 /* manifest.json in CopyFiles */,
-				EB2D88DDF1F6D154ECADF53C /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		1BAB611AF302145B31138C13 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/qiniu;
-			dstSubfolderSpec = 7;
-			files = (
-				A1A126C4284403AEA106A49A /* locales in CopyFiles */,
-				7160BD54534F7AFE6C80424B /* manifest.json in CopyFiles */,
-				D6B041F9D943DB3F9E8464C7 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		2AD4F97F2EB8C1CBC1AEA146 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
-			dstSubfolderSpec = 7;
-			files = (
-				C1C0C85EC784890AE2FE6F3E /* locales in CopyFiles */,
-				2944ABE068C17EAF7C3FCD62 /* manifest.json in CopyFiles */,
-				D144EC1F0FBA51D9AC99BD0C /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		2B60D2538496970FBA016A6A /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/s3;
 			dstSubfolderSpec = 7;
 			files = (
@@ -561,7 +477,31 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		3C7ABFBDF603F0795A472C25 /* CopyFiles */ = {
+		06657F67CB113AA846D1A098 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/oss;
+			dstSubfolderSpec = 7;
+			files = (
+				4432887E4DF3E6BA3AABE511 /* locales in CopyFiles */,
+				671C8F202C2B9F23DA4AC97D /* manifest.json in CopyFiles */,
+				A273CBA90F92AD380EEB1EBF /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18481F5CCDA956A0532EE4AD /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/see;
+			dstSubfolderSpec = 7;
+			files = (
+				F696E364FCBE990DF6000CB4 /* locales in CopyFiles */,
+				240028468C1A3F1541354D6C /* manifest.json in CopyFiles */,
+				62C712A6DDE60FBBABF01EA6 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18E7FD547F417CD632DA3035 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/cos;
@@ -573,27 +513,87 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		3E972627A7A5A1A85A9D76AC /* CopyFiles */ = {
+		1B32CAD5F0C06035FDEDFE6B /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/cos;
+			dstSubfolderSpec = 7;
+			files = (
+				67E0216BAC523380768E5E88 /* locales in CopyFiles */,
+				4E961266E1488D39EF4C85DB /* manifest.json in CopyFiles */,
+				8A9BA538763E79FD0B69F132 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1BAB611AF302145B31138C13 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/oss;
 			dstSubfolderSpec = 7;
 			files = (
-				DE6C922C28C0A469CAEDEC0C /* locales in CopyFiles */,
-				5DBB2C4799C8D09DE7357F5B /* manifest.json in CopyFiles */,
-				3BD093AFC737B81A4DFB5E68 /* plugin.js in CopyFiles */,
+				D4E9AEADEAC7FD8FDFFBDFA3 /* locales in CopyFiles */,
+				B8D4EEC8CB5258C0C6E70C6B /* manifest.json in CopyFiles */,
+				98FEC1A8FCFF91A8253921E9 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2AD4F97F2EB8C1CBC1AEA146 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/s3;
+			dstSubfolderSpec = 7;
+			files = (
+				07CCB958013D944108264305 /* locales in CopyFiles */,
+				35D2F28F9F5A8F1A4D86D601 /* manifest.json in CopyFiles */,
+				E80167DA08FAD792721AA2AA /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2B60D2538496970FBA016A6A /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "OfficialPlugins/custom-http";
+			dstSubfolderSpec = 7;
+			files = (
+				FA6180EBC0E379989907F7D2 /* locales in CopyFiles */,
+				DE50ADF967A557966C299729 /* manifest.json in CopyFiles */,
+				DFDB2B2E7F3E973723A5716D /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3C7ABFBDF603F0795A472C25 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/imgur;
+			dstSubfolderSpec = 7;
+			files = (
+				22FFC0B22B96B0ECF362E707 /* locales in CopyFiles */,
+				572FBE9EEF6F0B977CCBB586 /* manifest.json in CopyFiles */,
+				906956FF6CB01F7332129A71 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3E972627A7A5A1A85A9D76AC /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "OfficialPlugins/custom-http";
+			dstSubfolderSpec = 7;
+			files = (
+				46D8DCEEDE36521534B2A526 /* locales in CopyFiles */,
+				87A29B4CD1DF383887E5A745 /* manifest.json in CopyFiles */,
+				BC3743A72406A471117029A0 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		43597CBC7468E9615F25D7B9 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/cos;
+			dstPath = OfficialPlugins/imgur;
 			dstSubfolderSpec = 7;
 			files = (
-				8C13A8EDAA9A11F712AF604E /* locales in CopyFiles */,
-				32C859BB93FA2BF1CC6DDD87 /* manifest.json in CopyFiles */,
-				82FCD0092AEAF16459625586 /* plugin.js in CopyFiles */,
+				91501F5EC8225DD12CE8E0B6 /* locales in CopyFiles */,
+				E1FA9887A6C04359D030E0C5 /* manifest.json in CopyFiles */,
+				FD3BC89580C3A16AE06AEB89 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -612,12 +612,12 @@
 		47FD57DC5D9B9EF2ADE47B37 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/lsky;
+			dstPath = OfficialPlugins/oss;
 			dstSubfolderSpec = 7;
 			files = (
-				13FE59A57B4B67987705C88F /* locales in CopyFiles */,
-				064670AB7AEFE57E0F33ABC7 /* manifest.json in CopyFiles */,
-				E29095EEC9140F354265E3A9 /* plugin.js in CopyFiles */,
+				F2644F50DAB131F697F690C0 /* locales in CopyFiles */,
+				9BD466CB6EF8033C4692D60F /* manifest.json in CopyFiles */,
+				A2DDA33B2B426AF658D751C6 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -636,12 +636,12 @@
 		50F7C1ED0EB2053D3982B971 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/s3;
+			dstPath = "OfficialPlugins/custom-http";
 			dstSubfolderSpec = 7;
 			files = (
-				8C6DE99B3EBEFB258BB196C5 /* locales in CopyFiles */,
-				F50F34BDA674EB6CFB0E0F5A /* manifest.json in CopyFiles */,
-				7FD68A006A58B1E8D8C32F32 /* plugin.js in CopyFiles */,
+				EB06D742122BA4C8DAA59598 /* locales in CopyFiles */,
+				FB6FD27BA92EE82E6228CA0B /* manifest.json in CopyFiles */,
+				542C7310CAC685513C932943 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -660,60 +660,60 @@
 		61D3B15A7F8D620068607368 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/s3;
+			dstPath = OfficialPlugins/github;
 			dstSubfolderSpec = 7;
 			files = (
-				8D9B816843F996158BAC2AA9 /* locales in CopyFiles */,
-				8921D189E24C72816AD35A84 /* manifest.json in CopyFiles */,
-				154A1DEB9F9D1B0486377DFC /* plugin.js in CopyFiles */,
+				3D28DDB36B528F30425BEF66 /* locales in CopyFiles */,
+				4CD666F5CCEF6A892339889C /* manifest.json in CopyFiles */,
+				E11FFE72BC62AC4F65ECE865 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		62DF2F624FF7A44EAC917ABC /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/webdav;
+			dstPath = OfficialPlugins/imgur;
 			dstSubfolderSpec = 7;
 			files = (
-				27A5148E326523986F836657 /* locales in CopyFiles */,
-				C03D1BB15A64CC09B6DA4EAB /* manifest.json in CopyFiles */,
-				03E51904078109731E2087A5 /* plugin.js in CopyFiles */,
+				A4A3BB33A8438D6A4D80E2B7 /* locales in CopyFiles */,
+				0707152F7C4518086B23450F /* manifest.json in CopyFiles */,
+				95896D9250FF7481E2A37CD3 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		76D93FE163466DDBABDDB1C2 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/s3;
+			dstPath = OfficialPlugins/github;
 			dstSubfolderSpec = 7;
 			files = (
-				07CCB958013D944108264305 /* locales in CopyFiles */,
-				35D2F28F9F5A8F1A4D86D601 /* manifest.json in CopyFiles */,
-				E80167DA08FAD792721AA2AA /* plugin.js in CopyFiles */,
+				CFE85C787E3CBF1DB710CD80 /* locales in CopyFiles */,
+				7FA1751D66396C2813972B25 /* manifest.json in CopyFiles */,
+				EEA286D9B4B1B567FBAF3434 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		78024C4929C85C470164654C /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/see;
+			dstPath = OfficialPlugins/webdav;
 			dstSubfolderSpec = 7;
 			files = (
-				F696E364FCBE990DF6000CB4 /* locales in CopyFiles */,
-				240028468C1A3F1541354D6C /* manifest.json in CopyFiles */,
-				62C712A6DDE60FBBABF01EA6 /* plugin.js in CopyFiles */,
+				ABDA90F4B8455CE00EDF9B3B /* locales in CopyFiles */,
+				5AC00F5986F53DC1505537DB /* manifest.json in CopyFiles */,
+				3B20063DE332B3F3409EDA61 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		79885BF72D8C0DB923B8182E /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/lsky;
+			dstPath = OfficialPlugins/qiniu;
 			dstSubfolderSpec = 7;
 			files = (
-				118C51B55762FD65A4D484B3 /* locales in CopyFiles */,
-				E9194FBE0EC057F49281F509 /* manifest.json in CopyFiles */,
-				99A7B44E53CB21D1D4A19C08 /* plugin.js in CopyFiles */,
+				3C79C0201B4AD8DA294E99F1 /* locales in CopyFiles */,
+				592594A29F6ED2799EF028C5 /* manifest.json in CopyFiles */,
+				001C070A9057BD243B8BC6B2 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -744,24 +744,24 @@
 		7EBA53DF1E685C11E1F0C329 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/lsky;
+			dstPath = OfficialPlugins/oss;
 			dstSubfolderSpec = 7;
 			files = (
-				0D88A951997AB74955435DEF /* locales in CopyFiles */,
-				F9A53AB911EC4A22C32378CC /* manifest.json in CopyFiles */,
-				8882D7DAC5B39CA3815A1DE1 /* plugin.js in CopyFiles */,
+				DE6C922C28C0A469CAEDEC0C /* locales in CopyFiles */,
+				5DBB2C4799C8D09DE7357F5B /* manifest.json in CopyFiles */,
+				3BD093AFC737B81A4DFB5E68 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7FD4D8FE0F9C866B37A08F82 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
+			dstPath = OfficialPlugins/s3;
 			dstSubfolderSpec = 7;
 			files = (
-				91501F5EC8225DD12CE8E0B6 /* locales in CopyFiles */,
-				E1FA9887A6C04359D030E0C5 /* manifest.json in CopyFiles */,
-				FD3BC89580C3A16AE06AEB89 /* plugin.js in CopyFiles */,
+				8C6DE99B3EBEFB258BB196C5 /* locales in CopyFiles */,
+				F50F34BDA674EB6CFB0E0F5A /* manifest.json in CopyFiles */,
+				7FD68A006A58B1E8D8C32F32 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -780,48 +780,48 @@
 		8B5151802D9BFE944093B9A4 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/cos;
+			dstPath = OfficialPlugins/lsky;
 			dstSubfolderSpec = 7;
 			files = (
-				D03562CF342696E4ADEF8020 /* locales in CopyFiles */,
-				4B1E8FB753CDC5B7A565F7B2 /* manifest.json in CopyFiles */,
-				E0B6BD8D6B208D5268DB4542 /* plugin.js in CopyFiles */,
+				0D88A951997AB74955435DEF /* locales in CopyFiles */,
+				F9A53AB911EC4A22C32378CC /* manifest.json in CopyFiles */,
+				8882D7DAC5B39CA3815A1DE1 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		8B72CC231D2DB16C226F4F16 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/lsky;
+			dstPath = OfficialPlugins/qiniu;
 			dstSubfolderSpec = 7;
 			files = (
-				4D9791D93E83A27C4638D32C /* locales in CopyFiles */,
-				B32D0E257607E3F76D1CB85E /* manifest.json in CopyFiles */,
-				5B724D3974D5E00EFEF02EE2 /* plugin.js in CopyFiles */,
+				A1A126C4284403AEA106A49A /* locales in CopyFiles */,
+				7160BD54534F7AFE6C80424B /* manifest.json in CopyFiles */,
+				D6B041F9D943DB3F9E8464C7 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		9745490F86F09081CC1BCD57 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "OfficialPlugins/custom-http";
+			dstPath = OfficialPlugins/lsky;
 			dstSubfolderSpec = 7;
 			files = (
-				EB06D742122BA4C8DAA59598 /* locales in CopyFiles */,
-				FB6FD27BA92EE82E6228CA0B /* manifest.json in CopyFiles */,
-				542C7310CAC685513C932943 /* plugin.js in CopyFiles */,
+				118C51B55762FD65A4D484B3 /* locales in CopyFiles */,
+				E9194FBE0EC057F49281F509 /* manifest.json in CopyFiles */,
+				99A7B44E53CB21D1D4A19C08 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		9992C63BBBEA36AFCD346B21 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/cos;
+			dstPath = OfficialPlugins/lsky;
 			dstSubfolderSpec = 7;
 			files = (
-				67E0216BAC523380768E5E88 /* locales in CopyFiles */,
-				4E961266E1488D39EF4C85DB /* manifest.json in CopyFiles */,
-				8A9BA538763E79FD0B69F132 /* plugin.js in CopyFiles */,
+				13FE59A57B4B67987705C88F /* locales in CopyFiles */,
+				064670AB7AEFE57E0F33ABC7 /* manifest.json in CopyFiles */,
+				E29095EEC9140F354265E3A9 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -840,28 +840,40 @@
 		BD723E269C5ECB1FB1B66D47 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/imgur;
+			dstPath = OfficialPlugins/s3;
 			dstSubfolderSpec = 7;
 			files = (
-				A4A3BB33A8438D6A4D80E2B7 /* locales in CopyFiles */,
-				0707152F7C4518086B23450F /* manifest.json in CopyFiles */,
-				95896D9250FF7481E2A37CD3 /* plugin.js in CopyFiles */,
+				8D9B816843F996158BAC2AA9 /* locales in CopyFiles */,
+				8921D189E24C72816AD35A84 /* manifest.json in CopyFiles */,
+				154A1DEB9F9D1B0486377DFC /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BE6E7DA2BC51454D92FF59C5 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/webdav;
+			dstPath = OfficialPlugins/imgur;
 			dstSubfolderSpec = 7;
 			files = (
-				ABDA90F4B8455CE00EDF9B3B /* locales in CopyFiles */,
-				5AC00F5986F53DC1505537DB /* manifest.json in CopyFiles */,
-				3B20063DE332B3F3409EDA61 /* plugin.js in CopyFiles */,
+				C1C0C85EC784890AE2FE6F3E /* locales in CopyFiles */,
+				2944ABE068C17EAF7C3FCD62 /* manifest.json in CopyFiles */,
+				D144EC1F0FBA51D9AC99BD0C /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C08A23E0EF5472967AE8EAC0 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/webdav;
+			dstSubfolderSpec = 7;
+			files = (
+				27A5148E326523986F836657 /* locales in CopyFiles */,
+				C03D1BB15A64CC09B6DA4EAB /* manifest.json in CopyFiles */,
+				03E51904078109731E2087A5 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C27AA03FBCE2FBC297EDC696 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/see;
@@ -873,39 +885,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C27AA03FBCE2FBC297EDC696 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/github;
-			dstSubfolderSpec = 7;
-			files = (
-				3D28DDB36B528F30425BEF66 /* locales in CopyFiles */,
-				4CD666F5CCEF6A892339889C /* manifest.json in CopyFiles */,
-				E11FFE72BC62AC4F65ECE865 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		CD57F32041015636669705D4 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "OfficialPlugins/custom-http";
+			dstPath = OfficialPlugins/lsky;
 			dstSubfolderSpec = 7;
 			files = (
-				FA6180EBC0E379989907F7D2 /* locales in CopyFiles */,
-				DE50ADF967A557966C299729 /* manifest.json in CopyFiles */,
-				DFDB2B2E7F3E973723A5716D /* plugin.js in CopyFiles */,
+				4D9791D93E83A27C4638D32C /* locales in CopyFiles */,
+				B32D0E257607E3F76D1CB85E /* manifest.json in CopyFiles */,
+				5B724D3974D5E00EFEF02EE2 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		D288956A121F3947E62CD3AD /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/oss;
+			dstPath = OfficialPlugins/webdav;
 			dstSubfolderSpec = 7;
 			files = (
-				D4E9AEADEAC7FD8FDFFBDFA3 /* locales in CopyFiles */,
-				B8D4EEC8CB5258C0C6E70C6B /* manifest.json in CopyFiles */,
-				98FEC1A8FCFF91A8253921E9 /* plugin.js in CopyFiles */,
+				069E139C4F8F5A4868D59CEB /* locales in CopyFiles */,
+				10CA5DA15C14F54256317931 /* manifest.json in CopyFiles */,
+				7401BDB3B914D36AF07916EC /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -924,40 +924,16 @@
 		DA8A0AB6F28A69AD2A39A903 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/oss;
+			dstPath = "OfficialPlugins/custom-http";
 			dstSubfolderSpec = 7;
 			files = (
-				F2644F50DAB131F697F690C0 /* locales in CopyFiles */,
-				9BD466CB6EF8033C4692D60F /* manifest.json in CopyFiles */,
-				A2DDA33B2B426AF658D751C6 /* plugin.js in CopyFiles */,
+				14A24A451A6F79C43E79A557 /* locales in CopyFiles */,
+				CCF24575CB9841638F0485A8 /* manifest.json in CopyFiles */,
+				EB2D88DDF1F6D154ECADF53C /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E07A500FFD445349DDA64A31 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = OfficialPlugins/oss;
-			dstSubfolderSpec = 7;
-			files = (
-				4432887E4DF3E6BA3AABE511 /* locales in CopyFiles */,
-				671C8F202C2B9F23DA4AC97D /* manifest.json in CopyFiles */,
-				A273CBA90F92AD380EEB1EBF /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		E478F2310718E9591079039B /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "OfficialPlugins/custom-http";
-			dstSubfolderSpec = 7;
-			files = (
-				46D8DCEEDE36521534B2A526 /* locales in CopyFiles */,
-				87A29B4CD1DF383887E5A745 /* manifest.json in CopyFiles */,
-				BC3743A72406A471117029A0 /* plugin.js in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		FB79EC1A6BDE4232DEB776E9 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = OfficialPlugins/webdav;
@@ -966,6 +942,30 @@
 				CBF294A04CD1AE1945A620DE /* locales in CopyFiles */,
 				B7C9BB48ACF0B3C67A56562F /* manifest.json in CopyFiles */,
 				4E19919DF2E3EBD1319939A4 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E478F2310718E9591079039B /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/cos;
+			dstSubfolderSpec = 7;
+			files = (
+				D03562CF342696E4ADEF8020 /* locales in CopyFiles */,
+				4B1E8FB753CDC5B7A565F7B2 /* manifest.json in CopyFiles */,
+				E0B6BD8D6B208D5268DB4542 /* plugin.js in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FB79EC1A6BDE4232DEB776E9 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = OfficialPlugins/cos;
+			dstSubfolderSpec = 7;
+			files = (
+				8C13A8EDAA9A11F712AF604E /* locales in CopyFiles */,
+				32C859BB93FA2BF1CC6DDD87 /* manifest.json in CopyFiles */,
+				82FCD0092AEAF16459625586 /* plugin.js in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3771,7 +3771,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = W863J6W8DZ;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -4255,7 +4255,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = W863J6W8DZ;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -4429,7 +4429,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = W863J6W8DZ;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -4778,7 +4778,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = W863J6W8DZ;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

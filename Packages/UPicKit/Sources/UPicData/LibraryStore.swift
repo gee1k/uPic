@@ -81,7 +81,7 @@ public actor LibraryStore {
     public func syncStatus() -> LibrarySyncStatus {
         var status = persistence.syncStatus()
         if legacyMigrationPending > 0 {
-            let note = L10n.tr("部分旧目标或任务的访问凭据暂不可用，其余数据已迁入。原资料库仍保留；请在原设备打开新版 uPic，等待完整配置自动同步。")
+            let note = L10n.tr("部分旧目标或任务的访问凭据暂不可用，其余数据已迁入。原资料库仍保留；请在原设备打开 uPic，等待配置自动同步。")
             status.message = [status.message, note].compactMap { $0 }.joined(separator: "\n")
         }
         return status

@@ -515,7 +515,7 @@ private enum PageReviewMetadata {
           "type": "text",
           "required": true,
           "placeholder": "https://images.example.com",
-          "help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。"
+          "help": "对应存储桶的公开访问或 CDN HTTPS 地址。"
         },
         {
           "id": "accessKey",
@@ -584,7 +584,7 @@ private enum PageReviewMetadata {
       "fields.region.label": "存储区域",
       "fields.region.help": "R2 填 auto；Amazon S3 填实际区域；MinIO 使用服务端配置的区域。",
       "fields.publicBaseURL.label": "公开访问地址",
-      "fields.publicBaseURL.help": "已配置公开读取或 CDN 的 HTTPS 地址；插件不会改变存储桶权限。",
+      "fields.publicBaseURL.help": "对应存储桶的公开访问或 CDN HTTPS 地址。",
       "fields.publicBaseURL.placeholder": "https://images.example.com",
       "fields.accessKey.label": "Access Key ID",
       "fields.secretKey.label": "Secret Key",

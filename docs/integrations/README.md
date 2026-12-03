@@ -4,14 +4,12 @@
   <strong>English</strong> · <a href="README-cn.md">简体中文</a>
 </p>
 
-Connect App Store sandboxed **uPic** to **Typora**, **Obsidian**, **Raycast**, **Alfred**, and **Apple Shortcuts** on macOS, iPhone, and iPad without disabling App Sandbox or exposing local filesystem paths over public URLs.
+Connect **uPic** with **Typora**, **Obsidian**, **Raycast**, **Alfred**, and **Apple Shortcuts** on macOS, iPhone, and iPad.
 
-## How Automation Works in uPic
+## Two Ways to Integrate
 
-Because uPic is sandboxed for the Mac App Store, public `upic://` URLs **never accept arbitrary local file paths** (Finder contextual uploads use single-use private App Group receipts instead). Automation builds on two native, sandbox-compliant channels:
-
-1. **Apple Shortcuts & App Intents** — Pass local files safely via `IntentFile` and receive formatted links on stdout via [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh). Ideal for **Typora**, **Obsidian**, **Alfred File Actions**, and shell scripts.
-2. **Public `upic://` URL Schemes** — Trigger clipboard uploads, screenshots, or remote HTTP/HTTPS URL re-hosting with zero setup. Ideal for **Raycast**, **Alfred**, **BetterTouchTool**, and **Keyboard Maestro**.
+1. **Apple Shortcuts + [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh)** — Upload local files and print links to stdout. Best for **Typora**, **Obsidian**, **Alfred File Actions**, and shell scripts.
+2. **`upic://` URL Schemes** — Trigger clipboard uploads, screenshots, or remote URL re-hosting with a single URL. Best for **Raycast**, **Alfred**, **BetterTouchTool**, and **Keyboard Maestro**.
 
 > **Menu Bar Tip:** In the macOS menu bar under **Recent Uploads**, each recent item displays its local cached thumbnail, destination, and relative time. Click an item to copy in your active link format, or hold **`⌥ Option`** to copy the alternate format (**URL** when active format is Markdown/HTML/Custom, or **Markdown** when active format is URL).
 
@@ -208,11 +206,7 @@ uPic ships four native App Intents that sync across macOS, iOS, and iPadOS:
 | `upic://upload-url?url=<encoded_http_url>&target=<encoded_name>` | Downloads and uploads a remote `http://` or `https://` resource to a specific named destination |
 | `upic://x-callback-url/acceptSnip?x-source=<app>` | Callback for external screenshot tools (such as Longshot) to hand off a clipboard screenshot |
 
-### Security Boundaries
-
-- Public `upic://` URLs **strictly reject** `file://` URLs, local filesystem paths, embedded URL credentials (`user:pass@host`), unknown query parameters, and oversized payloads.
-- Malformed or unauthorized external URLs are ignored silently without stealing focus or accessing local files.
-- Finder contextual uploads use private, single-use UUID receipts written inside uPic's App Group container (`FinderUploadInbox`) with per-folder security-scoped bookmarks.
+> `upic://` routes handle clipboard, screenshot, and public HTTP/HTTPS URLs only; use `upic-upload.sh` or Shortcuts for local files.
 
 ### `Scripts/upic-upload.sh` Options
 
@@ -221,8 +215,8 @@ upic-upload.sh [options] <file1> [file2 ...]
 ```
 
 - `-s, --shortcut <name>` — Override the Apple Shortcut name (or set `UPIC_SHORTCUT_NAME`).
-- `-o, --output <raw|keep|upic>` — `raw` (default) extracts clean `http(s)://` URLs even if the Shortcut returned Markdown/HTML; `keep` preserves the Shortcut output verbatim; `upic` prefixes `Output URL:` for legacy v1 parsers.
+- `-o, --output <raw|keep|upic>` — `raw` (default) extracts clean `http(s)://` URLs; `keep` preserves the Shortcut output verbatim; `upic` prefixes `Output URL:` for legacy v1 parsers.
 - `-u, --upload` — Accepted for compatibility with legacy uPic CLI arguments.
 - `--batch` — Pass all files in one `shortcuts run` invocation instead of per-file sequential calls.
-- `--clipboard` / `--screenshot` / `--remote-url <url> [--target <name>]` — Trigger safe `upic://` routes directly from scripts.
+- `--clipboard` / `--screenshot` / `--remote-url <url> [--target <name>]` — Trigger `upic://` routes from scripts.
 - `--dry-run` — Validate arguments and print the resolved command to stderr without running it.

@@ -75,7 +75,7 @@ struct LibraryMigrationTests {
         #expect(partial.preferences.defaultDestinationID == nil)
         let persistence = try native(directory)
         #expect(try markerKeys(persistence) == ["legacy-sqlite-v2-ready"])
-        #expect(await store.syncStatus().message?.contains(L10n.tr("部分旧目标或任务的访问凭据暂不可用，其余数据已迁入。原资料库仍保留；请在原设备打开新版 uPic，等待完整配置自动同步。")) == true)
+        #expect(await store.syncStatus().message?.contains(L10n.tr("部分旧目标或任务的访问凭据暂不可用，其余数据已迁入。原资料库仍保留；请在原设备打开 uPic，等待配置自动同步。")) == true)
         let share = try LibraryStore(directory: directory, allowsCloudSync: false)
         #expect(try await share.snapshot().destinations.count == 1)
         // A complete value arriving from another device must win over the old partial source.

@@ -1,6 +1,6 @@
 # 插件发布与在线更新
 
-uPic 采用轻量的明文 **HTTPS + SHA-256** 更新机制，直接兼容 **GitHub Releases**、Cloudflare R2 或任意 HTTPS 静态托管，无需管理签名私钥。
+uPic 插件更新采用 **HTTPS + SHA-256** 校验，直接兼容 **GitHub Releases**、Cloudflare R2 或任意 HTTPS 静态托管。
 
 ## 更新元数据格式
 
@@ -17,7 +17,7 @@ uPic 采用轻量的明文 **HTTPS + SHA-256** 更新机制，直接兼容 **Git
 
 - `id`：必须与已安装插件及新包内 `manifest.id` 一致。
 - `version`：严格 `major.minor.patch`（无前导零、无 prerelease 后缀），升级必须严格高于当前版本。
-- `packageURL`：HTTPS 下载地址，安全跟随最多 5 次 HTTPS→HTTPS 重定向（支持 GitHub Releases），严格拒绝 `http://` 降级、URL 凭据、`#fragment`、回环或私网地址（上限 8192 UTF-8 字节）。
+- `packageURL`：HTTPS 下载地址，支持最多 5 次 HTTPS 重定向（兼容 GitHub Releases），不支持 `http://`、URL 凭据、`#fragment` 或私网地址（上限 8192 UTF-8 字节）。
 - `sha256`：`.upicplugin` ZIP 完整字节的 64 位小写十六进制 SHA-256 摘要。
 
 ## 发布步骤

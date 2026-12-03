@@ -16,20 +16,20 @@
   <a href="https://github.com/gee1k/uPic-Plugins">社区插件库</a>
 </p>
 
-面向 **macOS、iOS 与 iPadOS**（系统版本 26+）的原生图片与文件上传客户端。单一 Xcode 工程统一构建全端 App、macOS 菜单栏与访达扩展、系统分享扩展及 iOS 小组件 / 控制中心 / 实时活动扩展；核心上传引擎、QuickJS 沙盒插件运行时、SwiftData / CloudKit 同步与 SwiftUI 界面均位于共享本地包 `UPicKit`。
+面向 **macOS、iOS 与 iPadOS**（OS 26+）的原生图片与文件上传工具。支持从菜单栏、访达、系统分享、小组件、快捷指令及常用写作工具直接上传到你的云存储。
 
 > 如需查阅早期 1.x macOS 源码，请切换至 [`v1`](https://github.com/gee1k/uPic/tree/v1) 分支（标签 [`v1.4.9`](https://github.com/gee1k/uPic/tree/v1.4.9)）。
 
 ## 核心特性
 
-- **直传自有存储**：内置 10 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、GitHub、Imgur、兰空图床 Lsky Pro、S.EE、WebDAV、自定义 HTTP），并支持通过 **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)** 安装第三方 `.upicplugin` 插件。文件直接上传到你的存储，无中转服务器，其中 7 个官方插件支持可选远端删除。
-- **深度原生系统集成**：
-  - **macOS**：菜单栏云朵图标拖拽上传与实时进度、最近上传缩略图及按住 `⌥ Option` 复制备用格式、内置截图及 CleanShot X / Shottr / Longshot / ScreenFloat 2 接入、访达右键上传、系统分享、全局快捷键，以及符合沙盒规范的 **Typora、Obsidian、Raycast 与 Alfred** 自动化集成（[生态集成指南](docs/integrations/README-cn.md)）。
-  - **iOS / iPadOS**：相册、文件、剪贴板、拖拽、网络 URL 转存、系统分享、主屏幕小组件、控制中心、灵动岛/锁屏实时活动与 Apple 快捷指令。
-- **历史画廊与批量操作**：宫格/表格双视图切换，按文件名、目标与文件类型筛选，支持多选批量复制/分享、一键转存到其他目标、可选同步删除远端文件及 macOS 方向键快捷预览。
-- **图片处理与链接定制**：按目标独立设置目录与命名模板（`{shortid}`、`{timestamp}`、`{md5}`）、WebP / AVIF / JPEG / PNG 转换压缩与省流统计、去除敏感元数据、URL 路径编码、CDN 后缀与自定义输出模板预设。
-- **iCloud 自动同步**：上传目标（使用 Apple 提供的 CloudKit 加密选项）、偏好设置与历史记录通过 SwiftData + CloudKit 私有数据库自动同步；原文件与上传队列仅留本机。
-- **完整中英文双语**：宿主应用、系统扩展与十个内置插件均提供完整简体中文与英文界面。
+- **直传自有存储**：内置 10 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、GitHub、Imgur、兰空图床 Lsky Pro、S.EE、WebDAV、自定义 HTTP），并支持通过 **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)** 安装第三方 `.upicplugin` 插件；其中 7 个支持可选删除远端文件。
+- **全平台原生体验**：
+  - **macOS**：菜单栏拖拽上传与实时进度、最近上传缩略图（按住 `⌥ Option` 复制备用格式）、内置截图及 CleanShot X / Shottr / Longshot / ScreenFloat 2 接入、访达右键上传、系统分享、全局快捷键，以及 **Typora、Obsidian、Raycast、Alfred** 集成（[生态集成指南](docs/integrations/README-cn.md)）。
+  - **iOS / iPadOS**：相册、文件、剪贴板、拖拽、网络链接转存、系统分享、小组件、控制中心、实时活动与 Apple 快捷指令。
+- **历史画廊与批量操作**：宫格/表格切换，按名称、目标与类型筛选，支持批量复制/分享、跨目标转存、可选同步删除远端文件及大图预览。
+- **图片处理与链接模板**：按目标独立设置目录与命名规则（`{shortid}`、`{timestamp}`、`{md5}`）、WebP / AVIF / JPEG / PNG 转换压缩、去除位置与拍摄信息、URL 编码、CDN 后缀与自定义链接格式。
+- **iCloud 同步**：在 Mac、iPhone 与 iPad 之间自动同步上传目标、设置与历史记录；待传文件留在本地。
+- **中英文双语**：应用、系统扩展与内置插件均完整支持简体中文与英文。
 
 ## 仓库结构
 
@@ -71,5 +71,5 @@ open uPic.xcodeproj
 
 ## 商业化与开源协议
 
-- **App Store**：免费下载，支持主动领取的零价格 **7 天免费体验**（非消耗型，绝不自动续费或扣费），随后可按平台一次性买断永久 Pro；到期后仍可查看、复制与导出历史记录。
+- **App Store**：免费下载，提供 **7 天免费试用**（不自动续费），按平台一次性买断永久 Pro；已有配置与历史随时可查看与导出。
 - **开源协议**：源码采用 [Apache License 2.0](LICENSE)。内嵌 QuickJS 采用 [MIT 许可证](Packages/UPicKit/Vendor/CQuickJS/LICENSE)（[UPSTREAM.md](Packages/UPicKit/Vendor/CQuickJS/UPSTREAM.md)）。品牌图标与第三方服务标识不适用源码许可证。

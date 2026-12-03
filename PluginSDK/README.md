@@ -1,8 +1,8 @@
 # @upic/plugin-sdk
 
-Provider-neutral ESM helpers, strict TypeScript/JSDoc types, and zero-runtime-dependency build & packaging tools for **[uPic](https://upic.svend.cc/en/)** plugins on macOS, iOS, and iPadOS.
+ESM helpers, TypeScript/JSDoc types, and build/packaging CLI for **[uPic](https://upic.svend.cc/en/)** plugins on macOS, iOS, and iPadOS.
 
-Each plugin owns its provider request, signing, and response logic. At build time, `esbuild` bundles your ESM modules and only the SDK helpers you import into a standalone `plugin.js` executed by uPic's sandboxed QuickJS runtime — no Node.js or npm is needed on user devices.
+Each plugin implements its provider request, signing, and response parsing. `upic-plugin-build` bundles your modules and imported SDK helpers into a standalone `plugin.js` executed inside uPic.
 
 > Community plugin registry & starter template: **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)**
 
@@ -17,7 +17,7 @@ npm install --no-save @upic/plugin-sdk
 cp -R node_modules/@upic/plugin-sdk/template/. .
 npm install
 
-# 2. Build, verify, and package into a deterministic .upicplugin archive
+# 2. Build, verify, and package into a .upicplugin archive
 npx --no-install upic-plugin-build --plugin .
 npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
@@ -172,8 +172,8 @@ Declare any optional runtime capabilities in `manifest.json` under `requiredCapa
 This package ships three CLI binaries:
 
 - `upic-plugin-build --plugin . [--check]` — Bundle `plugin.mjs` into `plugin.js` and validate `manifest.json` & `locales/*.json`.
-- `upic-plugin-package --plugin . --out ./dist [--overwrite]` — Build and create a deterministic `.upicplugin` archive (refuses changing an existing version's bytes unless `--overwrite` is passed during local development).
-- `upic-plugin-update generate|verify` — Generate and verify plain HTTPS + SHA-256 update JSON (`{ id, version, packageURL, sha256 }`) with zero signing keys to manage.
+- `upic-plugin-package --plugin . --out ./dist [--overwrite]` — Build and create a `.upicplugin` archive (pass `--overwrite` during local development to replace an existing version).
+- `upic-plugin-update generate|verify` — Generate and verify HTTPS + SHA-256 update metadata (`{ id, version, packageURL, sha256 }`).
 
 Upload `dist/<id>-<version>.upicplugin` to **GitHub Releases**, Cloudflare R2, or any HTTPS host. To enable in-app update checks, set `"updateURL"` in `manifest.json` and host the generated JSON:
 

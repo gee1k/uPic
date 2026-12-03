@@ -37,9 +37,9 @@
 - **升级审查**：版本升级若新增 `requiredCapabilities`、修改 `fileSaveCapability` / `allowedHosts` / `endpointFields` / `fields` / `publisher` / `updateURL`，宿主会在生效前提示用户确认。
 - **故障隔离与原包修复**：单个插件包损坏或不受支持时不会影响其他健康插件；重新导入摘要完全一致的原包可原子恢复损坏目录而不改变既有信任与设置（见 [UPDATES.md](UPDATES.md)）。
 
-## 独立工程开发边界
+## 独立工程开发
 
-独立插件工程只需安装 `@upic/plugin-sdk`（Node.js 22.13+ 或 24+），无需克隆 `gee1k/uPic`：
+使用 `@upic/plugin-sdk`（Node.js 22.13+ 或 24+）即可独立开发插件：
 
 ```sh
 npm install --save-dev @upic/plugin-sdk typescript@7.0.2
@@ -49,5 +49,4 @@ npx --no-install upic-plugin-package --plugin . --out ./dist
 ```
 
 - 仅支持同目录静态 `.mjs` 模块与 `@upic/plugin-sdk` 根导入；不支持任意 npm 运行时依赖、动态 `import()`、Node/浏览器全局 API 或 `Promise`。
-- CLI 工具用于开发机构建与打包；实际插件运行于 macOS 26 / iOS 26 及以上版本的 uPic 沙盒 QuickJS 运行时，用户设备无需安装 Node.js。
 - 社区插件可在 **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)** 提交登记。

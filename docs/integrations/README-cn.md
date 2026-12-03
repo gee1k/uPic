@@ -4,14 +4,12 @@
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-本指南介绍如何将 App Store 沙盒版 **uPic** 无缝接入 **Typora**、**Obsidian**、**Raycast**、**Alfred** 与 **Apple 快捷指令**（macOS / iPhone / iPad），全程保持 App Sandbox 安全边界，绝不通过公开 URL 暴露本机文件路径。
+将 **uPic** 接入 **Typora**、**Obsidian**、**Raycast**、**Alfred** 与 **Apple 快捷指令**（macOS / iPhone / iPad）。
 
-## uPic 自动化机制说明
+## 两种接入方式
 
-为了符合 Mac App Store 沙盒安全要求，公开的 `upic://` URL Scheme **绝不接受任意本机文件路径**（访达右键上传通过私有 App Group 一次性回执完成）。第三方工具集成基于以下两种原生安全通道：
-
-1. **Apple 快捷指令与 App Intents**：通过系统 `IntentFile` 安全传入本机文件，并配合 [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh) 在标准输出（stdout）直接返回干净的上传链接，适用于 **Typora**、**Obsidian**、**Alfred 文件操作**与命令行脚本。
-2. **公开 `upic://` URL Scheme**：零配置触发剪贴板上传、截图上传与网络链接转存，适用于 **Raycast**、**Alfred**、**BetterTouchTool** 与 **Keyboard Maestro**。
+1. **Apple 快捷指令 + [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh)**：上传本机文件并在标准输出返回链接，适用于 **Typora**、**Obsidian**、**Alfred 文件操作**与命令行脚本。
+2. **`upic://` URL Scheme**：一行链接触发剪贴板上传、截图上传或网络图片转存，适用于 **Raycast**、**Alfred**、**BetterTouchTool** 与 **Keyboard Maestro**。
 
 > **菜单栏小技巧**：点击 macOS 菜单栏的 **最近上传**，每条记录都会显示本机缓存缩略图、上传目标与相对时间；直接点击可按当前格式复制链接，**按住 `⌥ Option` 键**可即时切换复制备用格式（当前为 Markdown / HTML / 自定义模板时复制原始 **URL**；当前为 URL 时复制 **Markdown**）。
 
@@ -208,11 +206,7 @@ uPic 原生内置 4 项跨平台 App Intents，支持 macOS、iOS 与 iPadOS：
 | `upic://upload-url?url=<编码后的 http/https 链接>&target=<编码后的目标名称>` | 下载远程资源并上传到指定名称的上传目标 |
 | `upic://x-callback-url/acceptSnip?x-source=<来源>` | 第三方截图软件（如 Longshot）完成截图后的剪贴板回调入口 |
 
-### 安全边界
-
-- 公开 `upic://` 路由**严格拒绝** `file://` 地址、本机文件系统路径、携带账号密码的 URL（`user:pass@host`）、未声明的多余查询参数及超长载荷。
-- 非法或不受支持的外部链接会被静默忽略，绝不弹出干扰窗口，也绝不访问本机文件。
-- 访达右键上传始终由 App Group 私有容器内的一次性 UUID 回执（`FinderUploadInbox`）与用户显式授权的目录书签保护。
+> `upic://` 仅用于剪贴板、截图和公开 HTTP/HTTPS 链接，不支持传入本机文件路径；上传本地文件请使用 `upic-upload.sh` 或快捷指令。
 
 ### `Scripts/upic-upload.sh` 参数说明
 
@@ -221,8 +215,8 @@ upic-upload.sh [选项] <文件1> [文件2 ...]
 ```
 
 - `-s, --shortcut <名称>`：指定要运行的 Apple 快捷指令名称（也可通过环境变量 `UPIC_SHORTCUT_NAME` 指定）。
-- `-o, --output <raw|keep|upic>`：`raw`（默认）自动提取纯 `http(s)://` 链接，避免编辑器二次包裹 Markdown/HTML；`keep` 原样保留快捷指令返回的文本；`upic` 附带 `Output URL:` 头以兼容旧版工具。
+- `-o, --output <raw|keep|upic>`：`raw`（默认）自动提取纯 `http(s)://` 链接；`keep` 原样保留快捷指令输出；`upic` 附带 `Output URL:` 头以兼容旧版工具。
 - `-u, --upload`：兼容旧版 uPic CLI 参数风格。
-- `--batch`：在单次 `shortcuts run` 调用中一次性传入全部文件（默认逐个顺序执行，确保单步快捷指令稳定按序输出）。
-- `--clipboard` / `--screenshot` / `--remote-url <url> [--target <名称>]`：在脚本中直接触发对应的安全 `upic://` 路由。
+- `--batch`：在单次 `shortcuts run` 调用中传入全部文件（默认逐个顺序执行）。
+- `--clipboard` / `--screenshot` / `--remote-url <url> [--target <名称>]`：在脚本中直接触发对应的 `upic://` 路由。
 - `--dry-run`：仅校验参数并将即将执行的命令输出到 stderr，不实际发起上传。
