@@ -28,6 +28,34 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
     }
 }
 
+enum IOSModalSheet: String, Identifiable, Equatable {
+    case plugins, pro
+    var id: String { rawValue }
+
+    static func resolve(showPlugins: Bool, showPro: Bool) -> IOSModalSheet? {
+        if showPlugins { return .plugins }
+        if showPro { return .pro }
+        return nil
+    }
+
+    @MainActor static func apply(_ selection: IOSModalSheet?, to model: AppModel) {
+        switch selection {
+        case .plugins:
+            model.showPlugins = true
+            model.showPro = false
+        case .pro:
+            model.showPro = true
+            model.showPlugins = false
+        case nil:
+            if model.showPlugins {
+                model.showPlugins = false
+            } else {
+                model.showPro = false
+            }
+        }
+    }
+}
+
 public struct RootView: View {
     @Bindable private var model: AppModel
     private let captureScreenshot: (() -> Void)?
@@ -44,9 +72,15 @@ public struct RootView: View {
         navigation
         #if os(macOS)
         .background(MacUploadFilePicker(model: model, requestID: model.presentedFileSelectionID).frame(width: 0, height: 0))
+        .sheet(isPresented: $model.showPro) { ProView(model: model) }
         #else
-        .sheet(isPresented: $model.showPlugins) {
-            PluginManagementSheet(model: model)
+        .sheet(item: activeIOSSheet) { sheet in
+            switch sheet {
+            case .plugins:
+                PluginManagementSheet(model: model)
+            case .pro:
+                ProView(model: model)
+            }
         }
         .fileImporter(isPresented: $model.showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             let selection = model.finishFileSelection()
@@ -62,7 +96,6 @@ public struct RootView: View {
             }
         }
         #endif
-        .sheet(isPresented: $model.showPro) { ProView(model: model) }
         .alert(L10n.tr("未能完成操作"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("好"), role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -70,12 +103,12 @@ public struct RootView: View {
         .onChange(of: model.showSettings, initial: true) { _, requested in
             if requested { page = .settings; model.showSettings = false }
         }
+        .onChange(of: model.showHistory, initial: true) { _, requested in
+            if requested { page = .history; model.showHistory = false }
+        }
         .onChange(of: model.showUploadTasks, initial: true) { _, requested in
             if requested { page = .upload; model.showUploadTasks = false }
         }
-        #if os(iOS)
-        .onOpenURL { url in _ = model.requestExternalOpen([url]) }
-        #endif
         #if os(macOS)
         // AppKit receives document-open events as one URL array. Installing a
         // SwiftUI single-URL handler here splits a Finder selection into batches.
@@ -94,6 +127,15 @@ public struct RootView: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    private var activeIOSSheet: Binding<IOSModalSheet?> {
+        Binding(
+            get: { IOSModalSheet.resolve(showPlugins: model.showPlugins, showPro: model.showPro) },
+            set: { IOSModalSheet.apply($0, to: model) }
+        )
+    }
+    #endif
 
     @ViewBuilder private var navigation: some View {
         #if os(macOS)
@@ -118,8 +160,13 @@ public struct RootView: View {
     @ViewBuilder private func content(_ page: WorkspacePage) -> some View {
         switch page {
         case .upload:
+            #if os(macOS)
             UploadView(model: model, addDestination: { self.page = .destinations },
                        managePlugins: { self.page = .plugins }, captureScreenshot: captureScreenshot)
+            #else
+            UploadView(model: model, addDestination: { self.page = .destinations },
+                       managePlugins: { model.showPlugins = true }, captureScreenshot: captureScreenshot)
+            #endif
         case .history:
             #if os(macOS)
             HistoryView(model: model, searchRequest: $historySearchRequest)
@@ -142,18 +189,11 @@ private struct MacWorkspace: NSViewControllerRepresentable {
 
     func makeNSViewController(context: Context) -> WorkspaceTabController {
         let controller = WorkspaceTabController()
-        controller.tabStyle = .unspecified
-        controller.title = "uPic"
-        controller.canPropagateSelectedChildViewControllerTitle = false
-        controller.transitionOptions = []
-        for page in WorkspacePage.allCases {
+        let initial = selection ?? .upload
+        controller.installTabs(initialSelection: initial) { page in
             let host = NSHostingController(rootView: content(page))
             host.sizingOptions = []
-            let item = NSTabViewItem(viewController: host)
-            item.identifier = page.rawValue
-            item.label = page.title
-            item.image = NSImage(systemSymbolName: page.icon, accessibilityDescription: page.title)
-            controller.addTabViewItem(item)
+            return host
         }
         controller.selectionChanged = { selection = $0 }
         return controller
@@ -231,11 +271,12 @@ struct MacWorkspaceTabBar: View {
     }
 }
 
-private final class WorkspaceTabController: NSTabViewController {
+final class WorkspaceTabController: NSTabViewController {
     private static let toolbarIdentifier = NSToolbar.Identifier("com.svend.uPic.workspaceToolbar")
     private static let tabsItemIdentifier = NSToolbarItem.Identifier("com.svend.uPic.workspaceTabs")
-    private let tabBarState = WorkspaceTabBarState()
+    let tabBarState = WorkspaceTabBarState()
     private var lastAppliedSwiftUISelection: WorkspacePage = .upload
+    private var isApplyingSwiftUISelection = false
     private lazy var workspaceToolbar: NSToolbar = {
         let toolbar = NSToolbar(identifier: Self.toolbarIdentifier)
         toolbar.delegate = self
@@ -252,11 +293,34 @@ private final class WorkspaceTabController: NSTabViewController {
         configureWindow()
     }
 
+    func installTabs(initialSelection: WorkspacePage, makeViewController: (WorkspacePage) -> NSViewController) {
+        isApplyingSwiftUISelection = true
+        defer { isApplyingSwiftUISelection = false }
+        tabStyle = .unspecified
+        title = "uPic"
+        canPropagateSelectedChildViewControllerTitle = false
+        transitionOptions = []
+        for page in WorkspacePage.allCases {
+            let item = NSTabViewItem(viewController: makeViewController(page))
+            item.identifier = page.rawValue
+            item.label = page.title
+            item.image = NSImage(systemSymbolName: page.icon, accessibilityDescription: page.title)
+            addTabViewItem(item)
+        }
+        lastAppliedSwiftUISelection = initialSelection
+        tabBarState.selected = initialSelection
+        if let index = WorkspacePage.allCases.firstIndex(of: initialSelection), selectedTabViewItemIndex != index {
+            selectedTabViewItemIndex = index
+        }
+    }
+
     func applySwiftUISelectionIfNeeded(_ page: WorkspacePage) {
         guard page != lastAppliedSwiftUISelection else { return }
         lastAppliedSwiftUISelection = page
         tabBarState.selected = page
         if let index = WorkspacePage.allCases.firstIndex(of: page), selectedTabViewItemIndex != index {
+            isApplyingSwiftUISelection = true
+            defer { isApplyingSwiftUISelection = false }
             selectedTabViewItemIndex = index
         }
     }
@@ -284,6 +348,8 @@ private final class WorkspaceTabController: NSTabViewController {
         lastAppliedSwiftUISelection = page
         tabBarState.selected = page
         if selectedTabViewItemIndex != index {
+            isApplyingSwiftUISelection = true
+            defer { isApplyingSwiftUISelection = false }
             selectedTabViewItemIndex = index
         }
         selectionChanged?(page)
@@ -292,11 +358,15 @@ private final class WorkspaceTabController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         configureWindow()
+        guard !isApplyingSwiftUISelection else { return }
         guard let key = tabViewItem?.identifier as? String, let page = WorkspacePage(rawValue: key) else { return }
         lastAppliedSwiftUISelection = page
         tabBarState.selected = page
         // Do not mutate a SwiftUI Binding during its update pass.
-        DispatchQueue.main.async { [weak self] in self?.selectionChanged?(page) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lastAppliedSwiftUISelection == page else { return }
+            self.selectionChanged?(page)
+        }
     }
 
     override func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

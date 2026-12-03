@@ -21,7 +21,7 @@ struct StorageService: Identifiable, Hashable {
         .init(id: "r2", pluginID: "app.upic.s3", name: "Cloudflare R2", subtitle: L10n.tr("连接 R2 存储桶与自定义域名"), brand: "cloudflare"),
         .init(id: "amazon", pluginID: "app.upic.s3", name: "Amazon S3", subtitle: L10n.tr("AWS 对象存储"), brand: "amazon"),
         .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
-        .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: nil),
+        .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: "s3"),
         .init(id: "oss", pluginID: "app.upic.oss", name: "Alibaba Cloud OSS", subtitle: "", brand: "alibabacloud"),
         .init(id: "cos", pluginID: "app.upic.cos", name: "Tencent Cloud COS", subtitle: "", brand: "tencent"),
         .init(id: "qiniu", pluginID: "app.upic.qiniu", name: "Qiniu Kodo", subtitle: "", brand: "qiniu"),
@@ -83,7 +83,7 @@ struct StorageService: Identifiable, Hashable {
     }
     static func identify(_ plugin: PluginPackage) -> StorageService {
         let manifest = plugin.localizedManifest()
-        let brand = manifest.id == "app.upic.s3" ? nil : presets.first { $0.pluginID == manifest.id }?.brand
+        let brand = manifest.id == "app.upic.s3" ? "s3" : presets.first { $0.pluginID == manifest.id }?.brand
         return .init(id: manifest.id, pluginID: manifest.id, name: manifest.name, subtitle: manifest.description, brand: brand)
     }
 }

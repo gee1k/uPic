@@ -25,7 +25,10 @@ import UPicUI
             runExclusive {
                 await uploadLatestScreenshot(model: model)
             }
-        case "history", "open":
+        case "history":
+            model.showHistory = true
+            Task { await model.prepareAutomaticSync() }
+        case "open":
             Task { await model.prepareAutomaticSync() }
         default:
             break

@@ -115,7 +115,7 @@ struct PluginsView: View {
         }
         .confirmationDialog(L10n.tr("停用这个插件？"), isPresented: deactivationBinding(inDetails: false)) {
             deactivationActions
-        } message: { Text(L10n.tr("停用后不能发起新的上传。配置、历史和已入队任务会保留；已有任务仍使用原先信任的固定版本。")) }
+        } message: { Text(L10n.tr("停用后无法发起新上传，已有配置、历史和进行中的任务会保留。")) }
     }
 
     @ViewBuilder private var pageContent: some View {
@@ -723,17 +723,17 @@ struct PluginsView: View {
     func permissionExplanation(_ plugin: PluginPackage) -> String {
         if let notice = reviewNotices[versionKey(plugin)] { return notice }
         if pendingSelection == versionKey(plugin) {
-            return L10n.tr("确认后将新上传改为版本 \(plugin.manifest.version)，并关闭自动更新。已有任务仍使用各自固定的版本；损坏的旧版本仍需恢复原包。请核对所列权限及更新来源。")
+            return L10n.tr("确认后新上传将改用版本 \(plugin.manifest.version) 并关闭自动更新，已有任务不受影响。请核对以下权限。")
         }
         switch permissionMode(plugin) {
         case .loading:
             return authorizationLoadError ?? L10n.tr("正在读取本机授权状态。")
         case .inspection:
-            return L10n.tr("此版本已在本机授权。插件可读取所配置目标的凭据，并向声明的网络地址发送上传内容。")
+            return L10n.tr("此版本已在本机授权，可读取对应目标的凭据并向已声明的地址发送上传请求。")
         case .versionApproval:
-            return L10n.tr("发布者名称由插件提供。插件可读取所配置目标的凭据，并向声明的网络地址发送上传内容。请只信任你认可的来源。")
+            return L10n.tr("发布者名称由插件声明。授权后插件可读取对应目标的凭据并向所列地址发送上传请求，请只信任可信来源。")
         case .updateSourceApproval:
-            return L10n.tr("此版本已在本机授权。确认后，uPic 将信任下方地址对应的更新来源；新增权限仍需再次审核。")
+            return L10n.tr("此版本已在本机授权。确认后将信任下方更新来源；新增权限仍需再次审核。")
         }
     }
 

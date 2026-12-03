@@ -54,7 +54,7 @@ import UPicDomain
         var objectKey = filename; objectKey.fileSaveCapability = .objectKey
         #expect(PluginCatalog.requiresUpgradeApproval(from: filename, to: objectKey))
         var invalid = objectKey; invalid.requiredCapabilities = nil
-        #expect(throws: PluginFailure.invalidPackage(L10n.tr("自定义文件保存需要插件协议 2 并声明 upload.naming 能力"))) {
+        #expect(throws: PluginFailure.invalidPackage(L10n.tr("自定义文件保存需要声明 upload.naming 能力"))) {
             try PackageValidation.manifest(invalid)
         }
     }
@@ -82,7 +82,7 @@ import UPicDomain
         _ = try await runtime.prepare(plugin: plugin, context: context)
         manifest.requiredCapabilities = nil
         try JSONEncoder().encode(manifest).write(to: plugin.directory.appendingPathComponent("manifest.json"))
-        let failure = PluginFailure.invalidPackage(L10n.tr("自定义文件保存需要插件协议 2 并声明 upload.naming 能力"))
+        let failure = PluginFailure.invalidPackage(L10n.tr("自定义文件保存需要声明 upload.naming 能力"))
         await #expect(throws: failure) { try await catalog.requireExecutionAuthorization(for: plugin) }
         await #expect(throws: failure) { try await runtime.prepare(plugin: plugin, context: context) }
     }

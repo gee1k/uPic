@@ -181,7 +181,7 @@ struct PreferencesView: View {
                                     .font(.headline)
                                     .foregroundStyle(.primary)
                                 if model.entitlements.isPro {
-                                    IOSMetadataPill(text: L10n.tr("永久使用"), symbol: "checkmark.seal.fill", tint: .green, prominent: true)
+                                    IOSMetadataPill(text: L10n.tr("已解锁"), symbol: "checkmark.seal.fill", tint: .green, prominent: true)
                                 }
                             }
                             Text(model.entitlements.isPro
@@ -295,7 +295,7 @@ struct PreferencesView: View {
                 Button { importingLegacy = true } label: {
                     HStack(spacing: 12) {
                         IOSSettingsBadge(symbol: "square.and.arrow.down.fill", color: .orange)
-                        Text(L10n.tr("导入旧版配置…"))
+                        Text(L10n.tr("导入旧版数据"))
                             .foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
@@ -377,7 +377,7 @@ struct PreferencesView: View {
 
                 HStack(spacing: 12) {
                     IOSSettingsBadge(symbol: "info", color: .gray)
-                    LabeledContent(L10n.tr("版本"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2")
+                    LabeledContent(L10n.tr("版本"), value: formattedVersion)
                 }
             }
         }.formStyle(.grouped)
@@ -393,6 +393,15 @@ struct PreferencesView: View {
         }
         .sheet(isPresented: $importingLegacy) { LegacyImportView(model: model) }
         .sheet(isPresented: $showingPrivacy) { PrivacyDataView() }
+    }
+
+    private var formattedVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if let version, let build, !build.isEmpty {
+            return "\(version) (\(build))"
+        }
+        return version ?? build ?? "1.0"
     }
 
     private func settingsRowLabel(_ title: String, symbol: String, color: Color) -> some View {

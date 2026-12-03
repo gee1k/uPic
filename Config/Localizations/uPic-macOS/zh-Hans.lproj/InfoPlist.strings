@@ -1,3 +1,5 @@
 /* uPic localized presentation copy. */
 "NSLocalNetworkUsageDescription" = "连接你配置的局域网存储服务（例如 MinIO）并上传文件。";
-"NSPhotoLibraryUsageDescription" = "选择照片上传到你的存储服务。";
+"NSPhotoLibraryUsageDescription" = "选择照片或读取最新截图上传到你的存储服务。";
+"Upload Files" = "上传文件";
+"uPic Plugin Package" = "uPic 插件包";

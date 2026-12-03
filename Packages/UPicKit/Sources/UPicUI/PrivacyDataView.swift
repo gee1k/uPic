@@ -82,7 +82,7 @@ struct PrivacyDataView: View {
                     symbol: "icloud.fill",
                     color: .cyan,
                     id: "cloud",
-                    text: L10n.tr("登录 iCloud 后，上传目标、访问凭据、偏好设置和历史自动同步。缩略图受设置中的空间上限约束，原文件和上传队列不参与此同步。")
+                    text: L10n.tr("登录 iCloud 后，上传目标、凭据、设置和历史会自动同步；原文件和上传队列不会同步。")
                 )
                 iosPrivacyCard(
                     title: L10n.tr("访问凭据"),
@@ -96,7 +96,7 @@ struct PrivacyDataView: View {
                     symbol: "puzzlepiece.extension.fill",
                     color: .indigo,
                     id: "plugins",
-                    text: L10n.tr("已信任的插件可读取当前上传目标的配置与访问凭据，上传请求只能发往获准的服务地址。可在插件详情查看权限，请只安装可信来源的插件。")
+                    text: L10n.tr("已信任的插件仅可读取对应目标的凭据，并向已声明的地址发送请求。请只安装可信来源的插件。")
                 )
                 iosPrivacyCard(
                     title: L10n.tr("购买"),
@@ -112,9 +112,9 @@ struct PrivacyDataView: View {
                         Text(L10n.tr("删除数据"))
                             .font(.headline)
                     }
-                    explanationText(L10n.tr("删除历史会从列表移除记录并清理缩略图，不会删除存储服务上的文件。"), id: "deletion")
+                    explanationText(L10n.tr("删除历史会移除记录并清理缩略图。除非明确选择“同时删除远端文件”，否则存储服务上的文件会保留。"), id: "deletion")
                     Divider()
-                    explanationText(L10n.tr("为同步删除状态，链接元数据和删除标记仍会保留。远端文件请前往对应存储服务删除。"), id: "retention")
+                    explanationText(L10n.tr("为同步删除状态，已删记录会保留最小同步标记。如未选择同时删除远端文件，可随时前往对应存储服务自行清理。"), id: "retention")
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,11 +180,11 @@ struct PrivacyDataView: View {
                 macPrivacyCard(L10n.tr("文件上传"), symbol: "arrow.up.circle.fill", color: UPicTheme.brandAzure, id: "uploads",
                     L10n.tr("文件从当前设备直接上传到你选择的存储服务。uPic 不使用文件中转服务器。"))
                 macPrivacyCard(L10n.tr("iCloud 同步"), symbol: "icloud.fill", color: .cyan, id: "cloud",
-                    L10n.tr("登录 iCloud 后，上传目标、访问凭据、偏好设置和历史自动同步。缩略图受设置中的空间上限约束，原文件和上传队列不参与此同步。"))
+                    L10n.tr("登录 iCloud 后，上传目标、凭据、设置和历史会自动同步；原文件和上传队列不会同步。"))
                 macPrivacyCard(L10n.tr("访问凭据"), symbol: "key.fill", color: .orange, id: "credentials",
                     L10n.tr("访问凭据随上传目标保存在本机资料库，并通过 iCloud 私有记录同步。上传恢复信息使用系统钥匙串。"))
                 macPrivacyCard(L10n.tr("第三方插件"), symbol: "puzzlepiece.extension.fill", color: .indigo, id: "plugins",
-                    L10n.tr("已信任的插件可读取当前上传目标的配置与访问凭据，上传请求只能发往获准的服务地址。可在插件详情查看权限，请只安装可信来源的插件。"))
+                    L10n.tr("已信任的插件仅可读取对应目标的凭据，并向已声明的地址发送请求。请只安装可信来源的插件。"))
                 macPrivacyCard(L10n.tr("购买"), symbol: "checkmark.seal.fill", color: .green, id: "purchases",
                     L10n.tr("App 内购买和恢复购买由 Apple 的 App Store 处理。uPic 根据经过验证的购买结果启用 Pro。"))
 
@@ -193,9 +193,9 @@ struct PrivacyDataView: View {
                         MacSettingsBadge(symbol: "trash.fill", color: .red, size: 22)
                         Text(L10n.tr("删除数据")).font(.subheadline.weight(.semibold))
                     }
-                    explanationText(L10n.tr("删除历史会从列表移除记录并清理缩略图，不会删除存储服务上的文件。"), id: "deletion")
+                    explanationText(L10n.tr("删除历史会移除记录并清理缩略图。除非明确选择“同时删除远端文件”，否则存储服务上的文件会保留。"), id: "deletion")
                     Divider()
-                    explanationText(L10n.tr("为同步删除状态，链接元数据和删除标记仍会保留。远端文件请前往对应存储服务删除。"), id: "retention")
+                    explanationText(L10n.tr("为同步删除状态，已删记录会保留最小同步标记。如未选择同时删除远端文件，可随时前往对应存储服务自行清理。"), id: "retention")
                 }
 
                 Link(destination: UPicWebsite.privacyPolicy(for: locale)) {

@@ -140,17 +140,17 @@ enum PluginReviewAuthorization {
     static func selectionMessage(version: String, enabled: Bool, outcome: Outcome) -> String {
         switch (enabled, outcome) {
         case (true, .complete):
-            L10n.tr("新上传已改用版本 \(version)，自动更新已关闭。已有任务仍使用各自固定的版本，损坏的旧版本仍需恢复原包。")
+            L10n.tr("新上传将使用版本 \(version)，自动更新已关闭。已有任务不受影响。")
         case (true, .updateSourceDeferred):
-            L10n.tr("新上传已改用版本 \(version)，自动更新已关闭。已有任务仍使用各自固定的版本，损坏的旧版本仍需恢复原包。启用后可在插件详情中确认更新来源。")
+            L10n.tr("新上传将使用版本 \(version)，自动更新已关闭。启用后可在详情中确认更新来源。")
         case (true, .updateSourceNeedsRetry):
-            L10n.tr("新上传已改用版本 \(version)，自动更新已关闭。已有任务仍使用各自固定的版本，损坏的旧版本仍需恢复原包。更新来源尚未保存，请在插件详情中重试。")
+            L10n.tr("新上传将使用版本 \(version)，自动更新已关闭。更新来源未保存，请在详情中重试。")
         case (false, .complete):
-            L10n.tr("已选择版本 \(version)，插件仍处于停用状态，自动更新保持关闭。已有任务仍使用各自固定的版本。")
+            L10n.tr("已选择版本 \(version)，插件仍处于停用状态，自动更新保持关闭。")
         case (false, .updateSourceDeferred):
-            L10n.tr("已选择版本 \(version)，插件仍处于停用状态，自动更新保持关闭。已有任务仍使用各自固定的版本。启用后可在插件详情中确认更新来源。")
+            L10n.tr("已选择版本 \(version)，插件仍处于停用状态。启用后可在详情中确认更新来源。")
         case (false, .updateSourceNeedsRetry):
-            L10n.tr("已选择版本 \(version)，插件仍处于停用状态，自动更新保持关闭。已有任务仍使用各自固定的版本。更新来源尚未保存，请在插件详情中重试。")
+            L10n.tr("已选择版本 \(version)，插件仍处于停用状态。更新来源未保存，请在详情中重试。")
         }
     }
 

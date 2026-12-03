@@ -419,7 +419,7 @@ struct MacPreferencesView: View {
                 settingsRow(L10n.tr("复制格式"), symbol: "link", color: UPicTheme.brandAzure) {
                     Picker(L10n.tr("复制格式"), selection: $state.preferences.outputFormat) {
                         ForEach(OutputFormat.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }.labelsHidden().frame(width: 180, alignment: .trailing)
+                    }.labelsHidden().frame(minWidth: 180, maxWidth: 230, alignment: .trailing)
                 }
                 if state.preferences.outputFormat == .custom {
                     rowDivider
@@ -526,7 +526,7 @@ struct MacPreferencesView: View {
                     Picker(L10n.tr("缩略图空间"), selection: $state.preferences.thumbnailBudgetBytes) {
                         Text(L10n.tr("不保存缩略图")).tag(Int64(0))
                         ForEach([50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag(Int64($0 * 1024 * 1024)) }
-                    }.labelsHidden().frame(width: 180, alignment: .trailing)
+                    }.labelsHidden().frame(minWidth: 180, maxWidth: 230, alignment: .trailing)
                 }
                 Text(SyncStatusPresentation.macScopeDescription(for: model.syncPhase)).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -573,7 +573,7 @@ struct MacPreferencesView: View {
                     }
                     Spacer(minLength: 12)
                     Button(L10n.tr("导入…")) { importingLegacy = true }
-                        .accessibilityLabel(L10n.tr("导入旧版配置"))
+                        .accessibilityLabel(L10n.tr("导入旧版数据"))
                 }.padding(16)
             }
             settingsGroup {

@@ -250,12 +250,12 @@ public struct ShareUploadView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 IOSSettingsBadge(symbol: "externaldrive.fill", color: .indigo, size: 28)
-                                Text(L10n.tr("上传目标"))
+                                Text(L10n.tr("目标"))
                             }
                         }
                         .disabled(session.phase != .ready && session.phase != .preparing)
                         .accessibilityIdentifier("share.destination")
-                        if session.phase == .ready && session.hasImageFiles && session.selectedDestination != nil {
+                        if session.supportsCompressionToggle {
                             Toggle(isOn: compressionBinding()) {
                                 HStack(spacing: 12) {
                                     IOSSettingsBadge(symbol: "arrow.down.right.and.arrow.up.left", color: .purple, size: 28)
@@ -382,9 +382,9 @@ public struct ShareUploadView: View {
                     }
                     DesktopPanelGroup {
                         HStack {
-                            Text(L10n.tr("上传目标")).foregroundStyle(.secondary)
+                            Text(L10n.tr("目标")).foregroundStyle(.secondary)
                             Spacer(minLength: 12)
-                            Picker(L10n.tr("上传目标"), selection: $model.selectedDestinationID) {
+                            Picker(L10n.tr("目标"), selection: $model.selectedDestinationID) {
                                 Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
                                 ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
                             }
@@ -414,7 +414,7 @@ public struct ShareUploadView: View {
                                     prominent: true
                                 )
                             }
-                            if session.phase == .ready && session.hasImageFiles {
+                            if session.supportsCompressionToggle {
                                 Divider()
                                 HStack(spacing: 10) {
                                     Text(L10n.tr("压缩图片")).foregroundStyle(.secondary)

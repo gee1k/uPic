@@ -119,6 +119,7 @@ public struct ExternalOpenResult {
     public private(set) var lastImport: Date?
     public var showPro = false
     public var showSettings = false
+    public var showHistory = false
     public var showPlugins = false
     public var showUploadTasks = false
     public var showHistorySearch = false
@@ -480,6 +481,7 @@ public struct ExternalOpenResult {
         let request = ExternalPluginInstallRequest(url: url)
         pendingExternalPluginInstalls.append(request)
         if modalPluginsViewIDs.isEmpty {
+            showPro = false
             #if os(macOS)
             showPlugins = true
             #else
@@ -728,7 +730,7 @@ public struct ExternalOpenResult {
     @discardableResult public func selectPluginVersion(id: String, version: String) async -> Bool {
         do {
             _ = try await catalog.setSelectedVersion(for: id, version: version)
-            pluginUpdateMessages[id] = L10n.tr("新上传已固定为版本 \(version)，自动更新已关闭。已有任务继续使用各自固定的版本。")
+            pluginUpdateMessages[id] = L10n.tr("新上传将使用版本 \(version)，自动更新已关闭。已有任务不受影响。")
             await refresh()
             return true
         } catch {
