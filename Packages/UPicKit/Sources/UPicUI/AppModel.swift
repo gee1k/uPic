@@ -2,6 +2,7 @@ import UPicLocalization
 import Foundation
 import CloudKit
 import Observation
+import UniformTypeIdentifiers
 import UPicDomain
 import UPicData
 import UPicPlugins
@@ -884,7 +885,7 @@ public struct UploadSelection: Sendable {
         }
     }
 
-    private static func applyPreferredFilename(_ preferredFilename: String?, to downloadedURL: URL) -> URL {
+    static func applyPreferredFilename(_ preferredFilename: String?, to downloadedURL: URL) -> URL {
         guard let raw = preferredFilename?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return downloadedURL
         }
@@ -894,14 +895,31 @@ public struct UploadSelection: Sendable {
             .replacingOccurrences(of: ":", with: "_")
             .filter { !$0.isNewline && $0 != "\0" }
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else { return downloadedURL }
+        guard !cleaned.isEmpty, !cleaned.hasPrefix(".") else { return downloadedURL }
         let finalName: String
         let preferredExt = (cleaned as NSString).pathExtension
         let downloadedExt = downloadedURL.pathExtension
-        if preferredExt.isEmpty && !downloadedExt.isEmpty {
+        if downloadedExt.isEmpty {
+            finalName = cleaned
+        } else if preferredExt.isEmpty {
             finalName = cleaned + "." + downloadedExt
         } else {
-            finalName = cleaned
+            let sameType: Bool
+            if preferredExt.caseInsensitiveCompare(downloadedExt) == .orderedSame {
+                sameType = true
+            } else if let preferredType = UTType(filenameExtension: preferredExt.lowercased()),
+                      let downloadedType = UTType(filenameExtension: downloadedExt.lowercased()) {
+                sameType = preferredType == downloadedType
+            } else {
+                sameType = false
+            }
+            if sameType {
+                finalName = cleaned
+            } else {
+                let stem = (cleaned as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !stem.isEmpty, stem != ".", stem != ".." else { return downloadedURL }
+                finalName = stem + "." + downloadedExt
+            }
         }
         guard finalName != downloadedURL.lastPathComponent else { return downloadedURL }
         let renamed = downloadedURL.deletingLastPathComponent().appendingPathComponent(finalName)

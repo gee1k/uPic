@@ -78,6 +78,39 @@ struct RemoteURLAndReuploadTests {
         #expect(fixture.model.error != nil)
     }
 
+    @Test func applyPreferredFilenamePreservesActualDownloadedExtensionWhenFormatDiffers() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("UPicPreferredName-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Converted record (original IMG_1234.HEIC downloaded as WebP) keeps stem + .webp.
+        let webpFile = dir.appendingPathComponent("abc123.webp")
+        try Data([0x52, 0x49, 0x46, 0x46]).write(to: webpFile)
+        let converted = AppModel.applyPreferredFilename("IMG_1234.HEIC", to: webpFile)
+        #expect(converted.lastPathComponent == "IMG_1234.webp")
+        #expect(FileManager.default.fileExists(atPath: converted.path))
+
+        // Equivalent UTType (.jpg vs .jpeg) preserves preferred filename cleanly.
+        let jpegFile = dir.appendingPathComponent("def456.jpeg")
+        try Data([0xFF, 0xD8, 0xFF]).write(to: jpegFile)
+        let equivalent = AppModel.applyPreferredFilename("vacation.jpg", to: jpegFile)
+        #expect(equivalent.lastPathComponent == "vacation.jpg")
+        #expect(FileManager.default.fileExists(atPath: equivalent.path))
+
+        // Stem-only preferred name adopts downloaded extension.
+        let pngFile = dir.appendingPathComponent("ghi789.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: pngFile)
+        let adopted = AppModel.applyPreferredFilename("diagram", to: pngFile)
+        #expect(adopted.lastPathComponent == "diagram.png")
+        #expect(FileManager.default.fileExists(atPath: adopted.path))
+
+        // Dotfile with empty stem falls back to downloaded name rather than corrupting extension.
+        let fallbackFile = dir.appendingPathComponent("keep.webp")
+        try Data([0x52, 0x49, 0x46, 0x46]).write(to: fallbackFile)
+        let dotfile = AppModel.applyPreferredFilename(".HEIC", to: fallbackFile)
+        #expect(dotfile.lastPathComponent == "keep.webp")
+    }
+
     @MainActor private struct Fixture {
         let directory: URL
         let model: AppModel
