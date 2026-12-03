@@ -308,6 +308,8 @@ public actor LibraryStore {
                     if value.defaultDestinationID == nil { value.defaultDestinationID = id }
                 case .outputFormat(let format): value.outputFormat = format
                 case .outputTemplate(let template): value.outputTemplate = template
+                case .encodeURLPath(let enabled): value.encodeURLPath = enabled
+                case .customOutputTemplates(let templates): value.customOutputTemplates = templates
                 case .copyAfterUpload(let enabled): value.copyAfterUpload = enabled
                 case .thumbnailBudgetBytes(let bytes): value.thumbnailBudgetBytes = max(0, bytes)
                 }

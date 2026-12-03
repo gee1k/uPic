@@ -41,8 +41,8 @@ func officialUpgradeRetainsPinned014WhileSelectingCurrent(name: String) async th
     for _ in 0..<5 { repository.deleteLastPathComponent() }
     let source = repository.appendingPathComponent("OfficialPlugins/\(name)")
     let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf: source.appendingPathComponent("manifest.json")))
-    let currentVersion = name == "s3" ? "0.1.8" : (["oss", "cos", "qiniu"].contains(name) ? "0.1.7" : "0.1.6")
-    #expect(manifest.version == currentVersion)
+    let currentVersion = manifest.version
+    #expect(try PluginVersion(currentVersion) > PluginVersion("0.1.4"))
     let archive = repository.appendingPathComponent("OfficialPlugins/releases/0.1.4/\(manifest.id)-0.1.4.upicplugin")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-official-upgrade-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -91,8 +91,10 @@ func officialUpgradeRetainsPinned014WhileSelectingCurrent(name: String) async th
     let after = try PluginCatalog(rootDirectory: root, bundledDirectories: [source])
     let pinned = try await after.package(id: restored.destination.pluginID, version: restored.pluginVersion)
     let current = try await after.package(id: restored.destination.pluginID)
+    let expectedS3Version = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf: source.appendingPathComponent("manifest.json"))).version
     #expect(pinned.manifest.version == "0.1.5")
-    #expect(current.manifest.version == "0.1.8")
+    #expect(current.manifest.version == expectedS3Version)
+    #expect(try PluginVersion(current.manifest.version) > PluginVersion("0.1.5"))
     #expect(try Data(contentsOf: pinned.directory.appendingPathComponent("plugin.js")) == oldScript)
     #expect(try Data(contentsOf: archive) == archiveBytes)
     let runtime = QuickJSPluginRuntime(catalog: after)

@@ -1,3 +1,4 @@
+import UPicLocalization
 import Foundation
 
 public struct PluginField: Codable, Identifiable, Equatable, Sendable {
@@ -53,6 +54,7 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     /// names/keys require protocol 2 and the upload.naming host capability.
     public var fileSaveCapability: FileSaveCapability?
     public var effectiveFileSaveCapability: FileSaveCapability { fileSaveCapability ?? .serverAssigned }
+    public var supportsRemoteDelete: Bool { requiredCapabilities?.contains("object.delete") == true }
     public var publisher: String
     public var description: String
     /// BCP-47 language of the inline display copy. Required when catalogs are declared.
@@ -127,12 +129,32 @@ public struct PluginContext: Codable, Sendable {
 }
 
 public struct UploadBody: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case file, multipart }
+    public enum Kind: String, Codable, Sendable {
+        case file
+        case multipart
+        case jsonBase64 = "json-base64"
+    }
     public var kind: Kind
     public var fields: [String: String]?
     public var fileField: String?
     public init(kind: Kind, fields: [String: String]? = nil, fileField: String? = nil) {
         self.kind = kind; self.fields = fields; self.fileField = fileField
+    }
+}
+
+public struct PreparedPreflightRequest: Codable, Equatable, Sendable {
+    public var method: String
+    public var url: String
+    public var headers: [String: String]
+    public init(method: String, url: String, headers: [String: String] = [:]) {
+        self.method = method; self.url = url; self.headers = headers
+    }
+    private enum CodingKeys: String, CodingKey { case method, url, headers }
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        method = try values.decode(String.self, forKey: .method)
+        url = try values.decode(String.self, forKey: .url)
+        headers = try values.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
     }
 }
 
@@ -144,10 +166,13 @@ public struct PreparedUpload: Codable, Equatable, Sendable {
     public var idempotent: Bool
     public var expiresAt: Int64?
     public var resultURL: String?
+    public var preflight: [PreparedPreflightRequest]?
     public init(url: String, method: String, headers: [String: String] = [:], body: UploadBody,
-                idempotent: Bool = false, expiresAt: Int64? = nil, resultURL: String? = nil) {
+                idempotent: Bool = false, expiresAt: Int64? = nil, resultURL: String? = nil,
+                preflight: [PreparedPreflightRequest]? = nil) {
         self.url = url; self.method = method; self.headers = headers; self.body = body
         self.idempotent = idempotent; self.expiresAt = expiresAt; self.resultURL = resultURL
+        self.preflight = preflight
     }
 }
 
@@ -166,10 +191,69 @@ public struct UploadResult: Codable, Equatable, Sendable {
     public init(url: String, remoteID: String? = nil) { self.url = url; self.remoteID = remoteID }
 }
 
+public struct DeleteRecordInfo: Codable, Equatable, Sendable {
+    public var remoteKey: String?
+    public var remoteID: String?
+    public var url: String
+    public var filename: String
+    public init(remoteKey: String? = nil, remoteID: String? = nil, url: String, filename: String) {
+        self.remoteKey = remoteKey; self.remoteID = remoteID; self.url = url; self.filename = filename
+    }
+}
+
+public struct DeleteContext: Codable, Sendable {
+    public var config: [String: String]
+    public var secrets: [String: String]
+    public var record: DeleteRecordInfo
+    public var timestamp: String
+    public var nowSeconds: Int64
+    public init(config: [String: String], secrets: [String: String], record: DeleteRecordInfo, now: Date = .now) {
+        self.config = config; self.secrets = secrets; self.record = record
+        self.timestamp = ISO8601DateFormatter().string(from: now)
+        self.nowSeconds = Int64(now.timeIntervalSince1970)
+    }
+}
+
+public struct PreparedDelete: Codable, Equatable, Sendable {
+    public var method: String
+    public var url: String
+    public var headers: [String: String]
+    public var body: String?
+    public init(method: String, url: String, headers: [String: String] = [:], body: String? = nil) {
+        self.method = method; self.url = url; self.headers = headers; self.body = body
+    }
+    private enum CodingKeys: String, CodingKey { case method, url, headers, body }
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        method = try values.decode(String.self, forKey: .method)
+        url = try values.decode(String.self, forKey: .url)
+        headers = try values.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+        body = try values.decodeIfPresent(String.self, forKey: .body)
+    }
+}
+
+public struct DeleteResult: Codable, Equatable, Sendable {
+    public var deleted: Bool
+    public init(deleted: Bool) { self.deleted = deleted }
+}
+
 public protocol PluginExecuting: Sendable {
     func prepare(plugin: PluginPackage, context: PluginContext) async throws -> PreparedUpload
     func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload,
                 response: PluginResponse) async throws -> UploadResult
+    func prepareDelete(plugin: PluginPackage, context: DeleteContext) async throws -> PreparedDelete
+    func finishDelete(plugin: PluginPackage, context: DeleteContext, prepared: PreparedDelete,
+                      response: PluginResponse) async throws -> DeleteResult
+}
+
+public extension PluginExecuting {
+    func prepareDelete(plugin: PluginPackage, context: DeleteContext) async throws -> PreparedDelete {
+        throw UPicError.message(L10n.tr("此存储服务插件不支持删除远端文件。"))
+    }
+    func finishDelete(plugin: PluginPackage, context: DeleteContext, prepared: PreparedDelete,
+                      response: PluginResponse) async throws -> DeleteResult {
+        throw UPicError.message(L10n.tr("此存储服务插件不支持删除远端文件。"))
+    }
 }
 
 public enum UPicError: LocalizedError, Sendable {

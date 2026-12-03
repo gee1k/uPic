@@ -5,13 +5,17 @@ import UPicDomain
 /// calls stay in the caller's Task, including its cancellation state.
 enum UploadPreparation {
     @concurrent static func stage(_ source: URL, directory: URL, id: UUID, options: ImageOptions) async throws -> URL {
+        try await stageWithMetadata(source, directory: directory, id: id, options: options).url
+    }
+
+    @concurrent static func stageWithMetadata(_ source: URL, directory: URL, id: UUID, options: ImageOptions) async throws -> UploadFiles.StagedUploadFile {
         try Task.checkCancellation()
-        let file = try UploadFiles.stage(source, directory: directory, id: id, options: options)
+        let staged = try UploadFiles.stageWithMetadata(source, directory: directory, id: id, options: options)
         do {
             try Task.checkCancellation()
-            return file
+            return staged
         } catch {
-            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: staged.url)
             throw error
         }
     }
@@ -27,6 +31,12 @@ enum UploadPreparation {
                                       to output: URL, boundary: String) async throws {
         try Task.checkCancellation()
         try UploadFiles.multipart(file: file, info: info, body: body, to: output, boundary: boundary)
+        try Task.checkCancellation()
+    }
+
+    @concurrent static func jsonBase64(file: URL, body: UploadBody, to output: URL) async throws {
+        try Task.checkCancellation()
+        try UploadFiles.jsonBase64(file: file, body: body, to: output)
         try Task.checkCancellation()
     }
 

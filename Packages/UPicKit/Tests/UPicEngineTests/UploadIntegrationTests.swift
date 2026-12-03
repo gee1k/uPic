@@ -28,13 +28,18 @@ private final class LoopbackProcess: @unchecked Sendable {
         posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
         posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, diagnostics.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
-        var arguments: [UnsafeMutablePointer<CChar>?] = [
-            "/usr/bin/env", "python3", script.path, "--ready-file", ready.path
-        ].map { strdup($0) }
+        var arguments: [UnsafeMutablePointer<CChar>?] = []
+        for argument in ["/usr/bin/env", "python3", script.path, "--ready-file", ready.path] {
+            arguments.append(strdup(argument))
+        }
         arguments.append(nil)
         defer { for argument in arguments { free(argument) } }
         let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/opt/homebrew/bin"
-        var environment: [UnsafeMutablePointer<CChar>?] = [strdup("PATH=" + path), strdup("PYTHONIOENCODING=utf-8"), nil]
+        var environment: [UnsafeMutablePointer<CChar>?] = []
+        for value in ["PATH=" + path, "PYTHONIOENCODING=utf-8"] {
+            environment.append(strdup(value))
+        }
+        environment.append(nil)
         defer { for value in environment { free(value) } }
         var child: pid_t = 0
         let result = posix_spawn(&child, "/usr/bin/env", &actions, nil, &arguments, &environment)

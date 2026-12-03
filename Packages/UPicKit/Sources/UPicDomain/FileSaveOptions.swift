@@ -30,8 +30,10 @@ public struct FileSaveOptions: Codable, Equatable, Sendable {
 
     /// Resolve exactly once, after image processing determines the actual extension.
     /// `filename` is a filename, not a path. No URL encoding or normalization is applied.
-    public func resolve(filename: String, date: Date, identifier: UUID, timeZone: TimeZone) throws -> FileSaveLocation {
-        try FileSaveRule.resolve(self, filename: filename, date: date, identifier: identifier, timeZone: timeZone)
+    public func resolve(filename: String, date: Date, identifier: UUID, timeZone: TimeZone,
+                        contentMD5: String? = nil) throws -> FileSaveLocation {
+        try FileSaveRule.resolve(self, filename: filename, date: date, identifier: identifier,
+                                 timeZone: timeZone, contentMD5: contentMD5)
     }
 }
 
@@ -73,18 +75,25 @@ public enum FileSaveRuleError: Error, LocalizedError, Equatable, Sendable {
 public enum FileSaveRule {
     public static let maximumFilenameBytes = 255
     public static let maximumObjectKeyBytes = 1024
-    private static let tokens: Set<String> = ["year", "month", "day", "hour", "minute", "second", "filename", "random", "uuid"]
+    public static let sampleContentMD5 = "d41d8cd98f00b204e9800998ecf8427e"
+    private static let tokens: Set<String> = [
+        "year", "month", "day", "hour", "minute", "second",
+        "filename", "random", "uuid",
+        "shortid", "timestamp", "md5"
+    ]
 
     public static func validate(_ options: FileSaveOptions, capability: FileSaveCapability) throws {
         guard capability != .serverAssigned else { return }
         var applicable = options
         if capability == .filename { applicable.directoryMode = .root }
         _ = try resolve(applicable, filename: "example.jpg", date: Date(timeIntervalSince1970: 0),
-                        identifier: UUID(uuidString: "01234567-89AB-4CDE-8FAB-0123456789AB")!, timeZone: TimeZone(secondsFromGMT: 0)!)
+                        identifier: UUID(uuidString: "01234567-89AB-4CDE-8FAB-0123456789AB")!,
+                        timeZone: TimeZone(secondsFromGMT: 0)!, contentMD5: sampleContentMD5)
     }
 
     public static func resolve(_ options: FileSaveOptions, filename: String, date: Date,
-                               identifier: UUID, timeZone: TimeZone) throws -> FileSaveLocation {
+                               identifier: UUID, timeZone: TimeZone,
+                               contentMD5: String? = nil) throws -> FileSaveLocation {
         guard !filename.isEmpty, filename != ".", filename != "..", filename.utf8.count <= maximumObjectKeyBytes,
               !filename.contains("/"), !filename.contains("\\"), !hasControl(filename) else { throw FileSaveRuleError.invalidFilename }
         guard date.timeIntervalSince1970.isFinite else { throw FileSaveRuleError.invalidDate }
@@ -96,10 +105,24 @@ public enum FileSaveRule {
         let suffix = (filename as NSString).pathExtension
         let stem = suffix.isEmpty ? filename : (filename as NSString).deletingPathExtension
         let uuid = identifier.uuidString.lowercased()
+        let shortID = String(uuid.prefix(8))
+        let timestamp = String(Int64(date.timeIntervalSince1970))
+        let resolvedMD5: String
+        if let contentMD5 {
+            let normalized = contentMD5.lowercased()
+            guard normalized.count == 32,
+                  normalized.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                throw FileSaveRuleError.invalidFilename
+            }
+            resolvedMD5 = normalized
+        } else {
+            resolvedMD5 = sampleContentMD5
+        }
         let values = ["year": String(format: "%04d", year), "month": String(format: "%02d", month),
                       "day": String(format: "%02d", day), "hour": String(format: "%02d", hour),
                       "minute": String(format: "%02d", minute), "second": String(format: "%02d", second),
-                      "filename": stem, "random": uuid, "uuid": uuid]
+                      "filename": stem, "random": uuid, "uuid": uuid,
+                      "shortid": shortID, "timestamp": timestamp, "md5": resolvedMD5]
         let name: String
         switch options.nameMode {
         case .random: name = uuid
