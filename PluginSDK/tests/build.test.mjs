@@ -275,7 +275,8 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     };
     // A packed dependency must work without a symlink back to repository node_modules.
     // npm pack also verifies the generated declarations through its real prepack hook.
-    const pack = JSON.parse(run('npm', ['pack', '--offline', '--json', '--pack-destination', f.root], sdkRoot))[0];
+    const packed = JSON.parse(run('npm', ['pack', '--offline', '--json', '--pack-destination', f.root], sdkRoot));
+    const pack = Array.isArray(packed) ? packed[0] : packed;
     const tarball = join(f.root, pack.filename);
     const tarListing = run('tar', ['-tvzf', tarball], f.root);
     for (const binScript of ['scripts/build.mjs', 'scripts/package.mjs', 'scripts/update-metadata.mjs']) {

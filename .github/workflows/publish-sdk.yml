@@ -33,13 +33,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
-      - name: Ensure npm supports OIDC Trusted Publishing
+      - name: Verify npm supports OIDC Trusted Publishing
         run: |
-          npm install -g npm@latest
           npm --version
+          node -e 'const [maj, min, pat] = require("node:child_process").execSync("npm --version", { encoding: "utf8" }).trim().split(".").map(Number); if (maj < 11 || (maj === 11 && (min < 5 || (min === 5 && pat < 1)))) { throw new Error(`npm >= 11.5.1 required for OIDC Trusted Publishing, got ${maj}.${min}.${pat}`); }'
 
       - name: Verify package metadata and tag version
         env:
