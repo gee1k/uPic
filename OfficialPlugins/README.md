@@ -21,18 +21,18 @@ npm --prefix PluginSDK run package
 
 | 插件 | ID | 当前版本 | 命名能力 | 远端删除 (`object.delete`) | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `s3` | `app.upic.s3` | `0.1.9` | `objectKey` | 支持 (`DELETE`) | Cloudflare R2 / Amazon S3 / MinIO 等 S3 兼容存储，保留已签名 `Content-MD5` |
-| `oss` | `app.upic.oss` | `0.1.8` | `objectKey` | 支持 (`DELETE`) | 阿里云 OSS V4 签名 |
-| `cos` | `app.upic.cos` | `0.1.8` | `objectKey` | 支持 (`DELETE`) | 腾讯云 COS XML API 签名 |
-| `qiniu` | `app.upic.qiniu` | `0.1.8` | `objectKey` | 支持 (`POST rs.qiniuapi.com/delete/...`) | 七牛云 Kodo 表单上传 + V2 管理凭证删除 |
-| `see` | `app.upic.see` | `0.1.6` | `serverAssigned` | 不支持 | S.EE 公开文件上传 |
-| `imgur` | `app.upic.imgur` | `0.1.6` | `serverAssigned` | 不支持 | Imgur Client-ID / Bearer 图片上传 |
-| `github` | `app.upic.github` | `0.1.0` | `objectKey` | 支持 (`DELETE` + JSON SHA) | GitHub Contents API (`json-base64` PUT)，支持 jsDelivr 或自定义 CDN 前缀 |
-| `lsky` | `app.upic.lsky` | `0.1.0` | `serverAssigned` | 支持 (`DELETE /api/v1/images/{key}`) | 兰空图床 Lsky Pro v2 API，支持可选 `strategy_id` |
-| `webdav` | `app.upic.webdav` | `0.1.0` | `objectKey` | 支持 (`DELETE`) | WebDAV Basic 认证 PUT + 可选 `MKCOL` 自动建目录 |
-| `custom-http` | `app.upic.custom-http` | `0.1.0` | `serverAssigned` | 不支持 | 通用自定义 HTTP 接口：POST/PUT、JSON 请求头、multipart/binary/json-base64 与 JSON 路径/模板结果提取 |
+| `s3` | `app.upic.s3` | `0.1.10` | `objectKey` | 支持 (`DELETE`) | Cloudflare R2 / Amazon S3 / MinIO 等 S3 兼容存储，保留已签名 `Content-MD5` |
+| `oss` | `app.upic.oss` | `0.1.9` | `objectKey` | 支持 (`DELETE`) | 阿里云 OSS V4 签名 |
+| `cos` | `app.upic.cos` | `0.1.9` | `objectKey` | 支持 (`DELETE`) | 腾讯云 COS XML API 签名 |
+| `qiniu` | `app.upic.qiniu` | `0.1.9` | `objectKey` | 支持 (`POST rs.qiniuapi.com/delete/...`) | 七牛云 Kodo 表单上传 + V2 管理凭证删除 |
+| `see` | `app.upic.see` | `0.1.7` | `serverAssigned` | 不支持 | S.EE 公开文件上传 |
+| `imgur` | `app.upic.imgur` | `0.1.7` | `serverAssigned` | 不支持 | Imgur Client-ID / Bearer 图片上传 |
+| `github` | `app.upic.github` | `0.1.1` | `objectKey` | 支持 (`DELETE` + JSON SHA) | GitHub Contents API (`json-base64` PUT)，支持 jsDelivr 或自定义 CDN 前缀 |
+| `lsky` | `app.upic.lsky` | `0.1.1` | `serverAssigned` | 支持 (`DELETE /api/v1/images/{key}`) | 兰空图床 Lsky Pro v2 API，支持可选 `strategy_id` |
+| `webdav` | `app.upic.webdav` | `0.1.1` | `objectKey` | 支持 (`DELETE`) | WebDAV Basic 认证 PUT + 可选 `MKCOL` 自动建目录 |
+| `custom-http` | `app.upic.custom-http` | `0.1.1` | `serverAssigned` | 不支持 | 通用自定义 HTTP 接口：POST/PUT、JSON 请求头、multipart/binary/json-base64 与 JSON 路径/模板结果提取 |
 
-十个官方插件均声明协议 `2` 与 `metadata.localization`，由插件资源提供完整中英文文案；支持远端删除的七个插件额外声明 `object.delete`（说明见 [OBJECT-DELETE.md](../PluginSDK/docs/OBJECT-DELETE.md)）。各插件按自身修改独立发版。打包产物位于 `dist/`，包含 `.upicplugin` ZIP 与本地 `catalog.json`；不会自动发布到远端。已有归档（包括 [releases/0.1.4](releases/0.1.4)）保留原字节不原地替换。
+十个官方插件均声明协议 `2`、`metadata.localization` 与官方 Ed25519 签名更新源（`https://upic.svend.cc/plugins/updates/<id>.json`），由插件资源提供完整中英文文案；支持远端删除的七个插件额外声明 `object.delete`（说明见 [OBJECT-DELETE.md](../PluginSDK/docs/OBJECT-DELETE.md)）。各插件按自身修改独立发版。打包产物位于 `dist/`，包含 `.upicplugin` ZIP 与本地 `catalog.json`；本地构建不会自动发布到远端。已有归档（包括 [releases/0.1.4](releases/0.1.4)）保留原字节不原地替换。
 
 目录本身可安装，ZIP 包含 `manifest.json`、`plugin.js`，以及 manifest 声明的 `locales/*.json`。源码、Node、SDK、测试不进入用户运行环境；ESM 只用于开发，运行时不加载模块、网络或文件。第三方同样可以使用[独立目录模板与 CLI](../PluginSDK/template/README.md)。
 
