@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import Testing
 import UPicDomain
 @testable import UPicPlugins
@@ -44,7 +43,7 @@ import UPicDomain
 
     @Test func bootstrapRestoresExactBundledBytesWithoutChangingTrustOrSources() async throws {
         let fixture = try IsolationFixture(); defer { fixture.clean() }
-        let first = try fixture.source("test.first", signed: true)
+        let first = try fixture.source("test.first", hasUpdateSource: true)
         let second = try fixture.source("test.second")
         let initial = try PluginCatalog(rootDirectory: fixture.installed, bundledDirectories: [first, second])
         let broken = try await initial.package(id: "test.first")
@@ -79,14 +78,14 @@ import UPicDomain
     }
 
     @Test(arguments: [false, true])
-    func repairVersionDoesNotInheritUnverifiableSignerOrOverridePin(trustImmediately: Bool) async throws {
+    func repairVersionDoesNotInheritUnverifiableUpdateSourceOrOverridePin(trustImmediately: Bool) async throws {
         let fixture = try IsolationFixture(); defer { fixture.clean() }
-        let old = try await fixture.install("test.repair", signed: true)
+        let old = try await fixture.install("test.repair", hasUpdateSource: true)
         let source = try #require(await fixture.catalog.updateSource(for: old.manifest.id))
         try await fixture.catalog.setAutomaticUpdates(for: old.manifest.id, enabled: true)
         _ = try await fixture.catalog.setSelectedVersion(for: old.manifest.id, version: old.manifest.version)
         try Data("// changed".utf8).write(to: old.directory.appendingPathComponent("plugin.js"))
-        let repairSource = try fixture.source("test.repair", version: "2.0.0", signed: true)
+        let repairSource = try fixture.source("test.repair", version: "2.0.0", hasUpdateSource: true)
         let repair = try await fixture.catalog.install(from: repairSource, trust: trustImmediately)
         #expect(try await fixture.catalog.updateSource(for: old.manifest.id) == nil)
         #expect(try await !fixture.catalog.automaticUpdatesEnabled(for: old.manifest.id))
@@ -124,10 +123,10 @@ import UPicDomain
 
     @Test func invalidNewInstallLeavesHealthySelectionAndAuthorizationUntouched() async throws {
         let fixture = try IsolationFixture(); defer { fixture.clean() }
-        let original = try await fixture.install("test.reject", signed: true)
+        let original = try await fixture.install("test.reject", hasUpdateSource: true)
         let source = try #require(await fixture.catalog.updateSource(for: original.manifest.id))
         let state = try Data(contentsOf: fixture.stateURL)
-        let candidate = try fixture.source("test.reject", version: "2.0.0", signed: true)
+        let candidate = try fixture.source("test.reject", version: "2.0.0", hasUpdateSource: true)
         var manifest = original.manifest; manifest.version = "2.0.0"; manifest.sdkVersion = 2; manifest.requiredCapabilities = ["crypto.future"]
         try JSONEncoder().encode(manifest).write(to: candidate.appendingPathComponent("manifest.json"))
         await #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.future"])) {
@@ -172,7 +171,6 @@ private struct IsolationFixture {
     let root: URL
     let installed: URL
     let catalog: PluginCatalog
-    let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
     var stateURL: URL { installed.appendingPathComponent("catalog.json") }
     let context = PluginContext(config: [:], secrets: [:], file: UploadFileInfo(name: "a.png", size: 1, mimeType: "image/png", sha256: "hash", md5: "hash"), objectKey: "a.png", now: .now)
     init() throws {
@@ -181,18 +179,18 @@ private struct IsolationFixture {
         catalog = try PluginCatalog(rootDirectory: installed)
     }
     func clean() { try? FileManager.default.removeItem(at: root) }
-    func source(_ id: String, version: String = "1.0.0", signed: Bool = false) throws -> URL {
+    func source(_ id: String, version: String = "1.0.0", hasUpdateSource: Bool = false) throws -> URL {
         let directory = root.appendingPathComponent("source-\(id)-\(version)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let manifest = PluginManifest(id: id, name: id, version: version,
-            updateURL: signed ? "https://updates.example.invalid/plugin.json" : nil,
-            updatePublicKey: signed ? key : nil, allowedHosts: ["upload.example.invalid"])
+            updateURL: hasUpdateSource ? "https://updates.example.invalid/plugin.json" : nil,
+            allowedHosts: ["upload.example.invalid"])
         try JSONEncoder().encode(manifest).write(to: directory.appendingPathComponent("manifest.json"))
         try Data("function prepareUpload(ctx) { return { method:'PUT',url:'https://upload.example.invalid/file',headers:{},body:{kind:'file'},idempotent:true}; }".utf8).write(to: directory.appendingPathComponent("plugin.js"))
         return directory
     }
-    func install(_ id: String, version: String = "1.0.0", signed: Bool = false) async throws -> PluginPackage {
-        try await catalog.install(from: source(id, version: version, signed: signed), trust: true)
+    func install(_ id: String, version: String = "1.0.0", hasUpdateSource: Bool = false) async throws -> PluginPackage {
+        try await catalog.install(from: source(id, version: version, hasUpdateSource: hasUpdateSource), trust: true)
     }
     func replaceInstalledManifest(_ manifest: PluginManifest, package: PluginPackage) throws {
         try JSONEncoder().encode(manifest).write(to: package.directory.appendingPathComponent("manifest.json"))

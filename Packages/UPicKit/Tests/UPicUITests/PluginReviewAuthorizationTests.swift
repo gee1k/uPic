@@ -146,15 +146,15 @@ import UPicPlugins
         #expect(try await fixture.catalog.updateSource(for: current.manifest.id) == PluginReviewAuthorization.declaredUpdateSource(current))
     }
 
-    @Test func selectedVersionSourceConsentRejectsOtherURLOrKey() async throws {
+    @Test func selectedVersionSourceConsentRejectsOtherOrInsecureURL() async throws {
         let fixture = try ReviewFixture(); defer { fixture.clean() }
         let current = try await fixture.install("1.0.0", source: "current", trusted: true)
         _ = try await fixture.catalog.setSelectedVersion(for: current.manifest.id, version: "1.0.0")
         let expected = try #require(PluginReviewAuthorization.declaredUpdateSource(current))
         var wrongURL = expected; wrongURL.indexURL = "https://other.example.invalid/update.json"
-        var wrongKey = expected; wrongKey.publicKeyBase64 = Data(repeating: 2, count: 32).base64EncodedString()
+        var insecureURL = expected; insecureURL.indexURL = "http://updates.example.invalid/current.json"
 
-        for unexpected in [wrongURL, wrongKey] {
+        for unexpected in [wrongURL, insecureURL] {
             await #expect(throws: (any Error).self) { try await fixture.catalog.trustUpdateSource(unexpected) }
             #expect(try await fixture.catalog.updateSource(for: current.manifest.id) == expected)
         }
@@ -174,8 +174,7 @@ private struct ReviewFixture {
         let directory = root.appendingPathComponent("source-\(version)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let manifest = PluginManifest(id: "test.review.plugin", name: "Review fixture", version: version,
-                                      publisher: "Fixture", updateURL: "https://updates.example.invalid/\(source).json",
-                                      updatePublicKey: Data(repeating: 1, count: 32).base64EncodedString())
+                                      publisher: "Fixture", updateURL: "https://updates.example.invalid/\(source).json")
         try JSONEncoder().encode(manifest).write(to: directory.appendingPathComponent("manifest.json"))
         try Data("function prepareUpload(ctx) { return {}; } function finishUpload(ctx) { return {}; }".utf8)
             .write(to: directory.appendingPathComponent("plugin.js"))

@@ -3,8 +3,10 @@ import Testing
 @testable import UPicPlugins
 
 /// Tests PackageDownload across a real URLSession + URLProtocol seam without
-/// touching the network. In particular, verifies redirects fail closed with
-/// .networkDenied and never fall through to didReceive response.
+/// touching the network. Verifies safe HTTPS→HTTPS redirect following (up to
+/// 5 hops, stripping sensitive headers) while failing closed with
+/// .networkDenied on HTTP downgrades, private/loopback hosts, credentials,
+/// fragments, and redirect loops (> 5 hops).
 @Suite(.serialized) struct PackageDownloadTests {
     @Test func validResponseReturnsExactBytesWithoutSendingCookiesOrCredentials() async throws {
         let payload = Data("fake-upic-plugin-archive-bytes".utf8)
@@ -26,8 +28,137 @@ import Testing
         #expect(sent.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
-    @Test func redirectsFailClosedWithNetworkDeniedInsteadOfInvalidPackage() async throws {
-        let target = URL(string: "https://mirror.example.invalid/hijack.upicplugin")!
+    @Test func followsGitHubReleaseStyleHTTPSRedirectAndStripsSensitiveHeaders() async throws {
+        let initialURL = URL(string: "https://github.com/gee1k/uPic/releases/download/plugins-v1.0.1/app.upic.s3-1.0.1.upicplugin")!
+        let assetURL = URL(string: "https://objects.githubusercontent.com/github-production-release-asset/app.upic.s3-1.0.1.upicplugin?sig=abc")!
+        let payload = Data("github-release-plugin-archive".utf8)
+        let capturedRequests = LockedBox<[URLRequest]>([])
+
+        StubDownloadProtocol.install { request in
+            capturedRequests.mutate { $0.append(request) }
+            if request.url == initialURL {
+                let redirect = HTTPURLResponse(
+                    url: initialURL,
+                    statusCode: 302,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["Location": assetURL.absoluteString]
+                )!
+                var next = URLRequest(url: assetURL)
+                next.setValue("Bearer secret-token", forHTTPHeaderField: "Authorization")
+                next.setValue("session=secret", forHTTPHeaderField: "Cookie")
+                next.setValue("Basic proxy-secret", forHTTPHeaderField: "Proxy-Authorization")
+                return .redirect(redirect, next)
+            }
+            let ok = HTTPURLResponse(
+                url: assetURL,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": "\(payload.count)"]
+            )!
+            return .chunks(ok, [payload])
+        }
+        defer { StubDownloadProtocol.reset() }
+
+        let bytes = try await PackageDownload.fetch(initialURL, maximumBytes: 1024, protocolClasses: [StubDownloadProtocol.self])
+
+        #expect(bytes == payload)
+        let requests = capturedRequests.get()
+        #expect(requests.count == 2)
+        #expect(requests[0].url == initialURL)
+        #expect(requests[1].url == assetURL)
+        #expect(requests[1].value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(requests[1].value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(requests[1].value(forHTTPHeaderField: "Proxy-Authorization") == nil)
+    }
+
+    @Test func allowsUpToFiveHTTPSRedirectsAndRejectsSixthHop() async throws {
+        let payload = Data("five-hops-ok".utf8)
+
+        func runChain(hops: Int) async throws -> Data {
+            StubDownloadProtocol.install { request in
+                let step = Int(request.url?.lastPathComponent ?? "0") ?? 0
+                if step < hops {
+                    let nextURL = URL(string: "https://cdn\(step + 1).example.invalid/hop/\(step + 1)")!
+                    let redirect = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 302,
+                        httpVersion: "HTTP/1.1",
+                        headerFields: ["Location": nextURL.absoluteString]
+                    )!
+                    return .redirect(redirect, URLRequest(url: nextURL))
+                }
+                let ok = HTTPURLResponse(
+                    url: request.url!,
+                    statusCode: 200,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Length": "\(payload.count)"]
+                )!
+                return .chunks(ok, [payload])
+            }
+            defer { StubDownloadProtocol.reset() }
+            let startURL = URL(string: "https://cdn0.example.invalid/hop/0")!
+            return try await PackageDownload.fetch(startURL, maximumBytes: 1024, protocolClasses: [StubDownloadProtocol.self])
+        }
+
+        // Exactly 5 redirects succeeds.
+        #expect(try await runChain(hops: 5) == payload)
+
+        // 6 redirects exceeds the 5-hop maximum and fails with .networkDenied.
+        await #expect(throws: PluginFailure.networkDenied) {
+            _ = try await runChain(hops: 6)
+        }
+    }
+
+    @Test func redirectLoopFailsWithNetworkDeniedAfterFiveHops() async throws {
+        let loopURL = URL(string: "https://plugins.example.invalid/releases/loop.upicplugin")!
+        let hopsObserved = LockedBox(0)
+
+        StubDownloadProtocol.install { request in
+            hopsObserved.mutate { $0 += 1 }
+            let redirect = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 307,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Location": loopURL.absoluteString]
+            )!
+            return .redirect(redirect, URLRequest(url: loopURL))
+        }
+        defer { StubDownloadProtocol.reset() }
+
+        await #expect(throws: PluginFailure.networkDenied) {
+            _ = try await PackageDownload.fetch(loopURL, maximumBytes: 1024, protocolClasses: [StubDownloadProtocol.self])
+        }
+        // Initial request + 5 followed redirects = 6 total requests before rejecting the 6th redirect.
+        #expect(hopsObserved.get() == PackageDownload.maximumRedirects + 1)
+    }
+
+    @Test(arguments: [
+        "http://objects.githubusercontent.com/downgrade.upicplugin",
+        "https://user:pass@objects.githubusercontent.com/creds.upicplugin",
+        "https://objects.githubusercontent.com/fragment.upicplugin#section",
+        "https://localhost/internal.upicplugin",
+        "https://sub.localhost/internal.upicplugin",
+        "https://localhost./internal.upicplugin",
+        "https://127.0.0.1/internal.upicplugin",
+        "https://127.1/internal.upicplugin",
+        "https://0x7f000001/internal.upicplugin",
+        "https://0.0.0.0/internal.upicplugin",
+        "https://[::1]/internal.upicplugin",
+        "https://[::]/internal.upicplugin",
+        "https://[::ffff:127.0.0.1]/internal.upicplugin",
+        "https://[::ffff:10.0.0.1]/internal.upicplugin",
+        "https://169.254.169.254/latest/meta-data",
+        "https://10.0.0.5/private.upicplugin",
+        "https://172.16.0.1/private.upicplugin",
+        "https://192.168.1.1/private.upicplugin",
+        "https://100.64.0.1/cgnat.upicplugin",
+        "https://[fc00::1]/ula.upicplugin",
+        "https://[fe80::1]/linklocal.upicplugin",
+        "https://nas.local/lan.upicplugin",
+        "file:///etc/passwd"
+    ])
+    func unsafeRedirectTargetsFailClosedWithNetworkDenied(targetString: String) async throws {
+        let target = try #require(URL(string: targetString))
         let followed = LockedBox(false)
         StubDownloadProtocol.install { request in
             if request.url == target {
@@ -35,8 +166,8 @@ import Testing
                 let ok = HTTPURLResponse(url: target, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
                 return .chunks(ok, [Data("hijacked".utf8)])
             }
-            let redirect = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: "HTTP/1.1",
-                                           headerFields: ["Location": target.absoluteString])!
+            let redirect = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": targetString])!
             return .redirect(redirect, URLRequest(url: target))
         }
         defer { StubDownloadProtocol.reset() }
@@ -70,17 +201,27 @@ import Testing
         }
     }
 
-    @Test func streamedBodyExceedingLimitAbortsWithResourceLimit() async throws {
+    @Test func streamedBodyExceedingLimitAfterRedirectAbortsWithResourceLimit() async throws {
+        let startURL = URL(string: "https://github.com/gee1k/uPic/releases/download/v1.0.1/big.upicplugin")!
+        let assetURL = URL(string: "https://objects.githubusercontent.com/big.upicplugin")!
         StubDownloadProtocol.install { request in
+            if request.url == startURL {
+                let redirect = HTTPURLResponse(
+                    url: startURL,
+                    statusCode: 302,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["Location": assetURL.absoluteString]
+                )!
+                return .redirect(redirect, URLRequest(url: assetURL))
+            }
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
                                            headerFields: nil)!
             return .chunks(response, [Data(repeating: 1, count: 600), Data(repeating: 2, count: 600)])
         }
         defer { StubDownloadProtocol.reset() }
 
-        let url = URL(string: "https://plugins.example.invalid/streamed-oversize")!
         await #expect(throws: PluginFailure.resourceLimit) {
-            _ = try await PackageDownload.fetch(url, maximumBytes: 1024, protocolClasses: [StubDownloadProtocol.self])
+            _ = try await PackageDownload.fetch(startURL, maximumBytes: 1024, protocolClasses: [StubDownloadProtocol.self])
         }
     }
 
@@ -110,6 +251,7 @@ private final class LockedBox<Value>: @unchecked Sendable {
     init(_ value: Value) { self.value = value }
     func get() -> Value { lock.withLock { value } }
     func set(_ newValue: Value) { lock.withLock { value = newValue } }
+    func mutate(_ transform: (inout Value) -> Void) { lock.withLock { transform(&value) } }
 }
 
 private final class AsyncSignal: @unchecked Sendable {

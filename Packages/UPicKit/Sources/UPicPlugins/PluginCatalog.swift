@@ -1,6 +1,5 @@
 import UPicLocalization
 import Foundation
-import CryptoKit
 import Darwin
 import UPicDomain
 
@@ -14,24 +13,13 @@ public struct PluginUpdateOffer: Codable, Equatable, Sendable {
     }
 }
 
-/// Explicit device-local authorization for one plugin's update publisher.
-/// The key is Ed25519 raw public-key bytes, Base64 encoded; never a private key.
+/// Explicit device-local authorization pinning one plugin's trusted HTTPS update URL.
 public struct PluginUpdateSource: Codable, Equatable, Sendable {
     public var pluginID: String
     public var indexURL: String
-    public var publicKeyBase64: String
-    public init(pluginID: String, indexURL: String, publicKeyBase64: String) {
-        self.pluginID = pluginID; self.indexURL = indexURL; self.publicKeyBase64 = publicKeyBase64
+    public init(pluginID: String, indexURL: String) {
+        self.pluginID = pluginID; self.indexURL = indexURL
     }
-}
-
-/// Signature covers the exact decoded payload bytes, avoiding JSON re-encoding
-/// ambiguity. Payload is a UTF-8 JSON PluginUpdateOffer; Codable encodes Data
-/// as Base64 in the surrounding JSON envelope.
-public struct SignedPluginUpdate: Codable, Sendable {
-    public var payload: Data
-    public var signature: Data
-    public init(payload: Data, signature: Data) { self.payload = payload; self.signature = signature }
 }
 
 /// A package-local failure, suitable for display without raw paths or NSError
@@ -230,7 +218,7 @@ public actor PluginCatalog {
     }
 
     public static func requiresUpgradeApproval(from old: PluginManifest, to new: PluginManifest) -> Bool {
-        old.id != new.id || old.publisher != new.publisher || old.updateURL != new.updateURL || old.updatePublicKey != new.updatePublicKey ||
+        old.id != new.id || old.publisher != new.publisher || old.updateURL != new.updateURL ||
         old.sdkVersion != new.sdkVersion || old.fields != new.fields ||
         old.effectiveFileSaveCapability != new.effectiveFileSaveCapability ||
         !Set(new.requiredCapabilities ?? []).isSubset(of: Set(old.requiredCapabilities ?? [])) ||
@@ -239,15 +227,13 @@ public actor PluginCatalog {
     }
 
     /// Establish only after explicit user review or from app-embedded trusted
-    /// public-key metadata. A plugin manifest cannot authorize its own signer.
+    /// update metadata. A plugin manifest cannot silently rebind its update URL.
     public func trustUpdateSource(_ source: PluginUpdateSource) throws {
         _ = try PluginNetworkPolicy.securePackageURL(source.indexURL)
-        _ = try Self.publicKey(source)
         try Self.withStore(root: root) { state in
             let package = try Self.resolve(id: source.pluginID, version: state.selectedVersions?[source.pluginID], root: root, state: state)
             guard Self.record(package, state: state)?.trusted == true else { throw PluginFailure.untrusted }
-            guard package.manifest.updateURL == source.indexURL,
-                  package.manifest.updatePublicKey == source.publicKeyBase64 else {
+            guard package.manifest.updateURL == source.indexURL else {
                 throw PluginFailure.invalidPackage(L10n.tr("更新来源与当前使用版本不符，请重新审核该版本。"))
             }
             if state.updateSources == nil { state.updateSources = [:] }
@@ -280,71 +266,95 @@ public actor PluginCatalog {
         }
     }
 
-    public static func verifySignedOffer(_ envelopeData: Data, source: PluginUpdateSource) throws -> PluginUpdateOffer {
-        guard envelopeData.count <= 64 * 1024 else { throw PluginFailure.resourceLimit }
-        let envelope = try JSONDecoder().decode(SignedPluginUpdate.self, from: envelopeData)
-        guard try publicKey(source).isValidSignature(envelope.signature, for: envelope.payload) else { throw PluginFailure.changedPackage }
-        let offer = try JSONDecoder().decode(PluginUpdateOffer.self, from: envelope.payload)
+    public static func decodeUpdateOffer(_ data: Data, expectedPluginID: String) throws -> PluginUpdateOffer {
+        guard data.count <= 64 * 1024 else { throw PluginFailure.resourceLimit }
+        let offer = try JSONDecoder().decode(PluginUpdateOffer.self, from: data)
         try validate(offer)
-        guard offer.id == source.pluginID else { throw PluginFailure.invalidPackage(L10n.tr("更新签名对应其他插件")) }
+        guard offer.id == expectedPluginID else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
         return offer
     }
 
-    /// Safe update executor for an explicitly trusted publisher. Schedulers must
-    /// also consult automaticUpdatesEnabled. Permission/configuration expansion
-    /// requires a separate local approval, even with a valid signature.
+    /// Safe HTTPS + SHA-256 update executor for an explicitly trusted update source.
+    /// Schedulers must also consult automaticUpdatesEnabled. Permission, host, field,
+    /// publisher, or updateURL changes always require separate local approval.
     public func installVerifiedUpdate(for id: String, allowPermissionChanges: Bool = false,
                                       requiresAutomaticUpdates: Bool = true) async throws -> PluginPackage? {
+        try await installVerifiedUpdate(for: id, allowPermissionChanges: allowPermissionChanges,
+                                        requiresAutomaticUpdates: requiresAutomaticUpdates, protocolClasses: nil)
+    }
+
+    func installVerifiedUpdate(for id: String, allowPermissionChanges: Bool = false,
+                               requiresAutomaticUpdates: Bool = true,
+                               protocolClasses: [AnyClass]?) async throws -> PluginPackage? {
         if requiresAutomaticUpdates, try !automaticUpdatesEnabled(for: id) { throw PluginFailure.automaticUpdatesDisabled }
-        guard let (source, envelope, offer) = try await fetchNewOffer(for: id) else { return nil }
-        let data = try await PackageDownload.fetch(PluginNetworkPolicy.securePackageURL(offer.packageURL), maximumBytes: PackageValidation.maximumPackageBytes)
-        return try installVerifiedUpdate(envelope: envelope, packageArchive: data, source: source,
-                                         allowPermissionChanges: allowPermissionChanges, requiresAutomaticUpdates: requiresAutomaticUpdates)
+        guard let (source, offer) = try await fetchNewOffer(for: id, protocolClasses: protocolClasses) else { return nil }
+        let data = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(offer.packageURL),
+            maximumBytes: PackageValidation.maximumPackageBytes,
+            protocolClasses: protocolClasses
+        )
+        return try installVerifiedUpdate(offer: offer, packageArchive: data, source: source,
+                                         allowPermissionChanges: allowPermissionChanges,
+                                         requiresAutomaticUpdates: requiresAutomaticUpdates)
     }
 
-    /// Downloads and verifies an update for local review without authorizing
-    /// execution, including when its signature is valid or permissions expand.
+    /// Downloads and verifies an update over HTTPS + SHA-256 for local review
+    /// without authorizing execution, including when permissions expand.
     public func downloadVerifiedUpdate(for id: String) async throws -> PluginPackage? {
-        guard let (source, envelope, offer) = try await fetchNewOffer(for: id) else { return nil }
-        let data = try await PackageDownload.fetch(PluginNetworkPolicy.securePackageURL(offer.packageURL), maximumBytes: PackageValidation.maximumPackageBytes)
-        return try stageVerifiedUpdate(envelope: envelope, packageArchive: data, source: source)
+        try await downloadVerifiedUpdate(for: id, protocolClasses: nil)
     }
 
-    private func fetchNewOffer(for id: String) async throws -> (PluginUpdateSource, Data, PluginUpdateOffer)? {
+    func downloadVerifiedUpdate(for id: String, protocolClasses: [AnyClass]?) async throws -> PluginPackage? {
+        guard let (source, offer) = try await fetchNewOffer(for: id, protocolClasses: protocolClasses) else { return nil }
+        let data = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(offer.packageURL),
+            maximumBytes: PackageValidation.maximumPackageBytes,
+            protocolClasses: protocolClasses
+        )
+        return try stageVerifiedUpdate(offer: offer, packageArchive: data, source: source)
+    }
+
+    private func fetchNewOffer(for id: String, protocolClasses: [AnyClass]? = nil) async throws -> (PluginUpdateSource, PluginUpdateOffer)? {
         let source = try Self.withStore(root: root) { state in
             guard let source = state.updateSources?[id] else { throw PluginFailure.untrusted }
             return source
         }
-        let envelope = try await PackageDownload.fetch(PluginNetworkPolicy.securePackageURL(source.indexURL), maximumBytes: 64 * 1024)
-        let offer = try Self.verifySignedOffer(envelope, source: source)
+        let offerData = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(source.indexURL),
+            maximumBytes: 64 * 1024,
+            protocolClasses: protocolClasses
+        )
+        let offer = try Self.decodeUpdateOffer(offerData, expectedPluginID: source.pluginID)
         let newer = try Self.withStore(root: root) { state in
             try Self.isNewOffer(offer, source: source, root: root, state: state)
         }
-        return newer ? (source, envelope, offer) : nil
+        return newer ? (source, offer) : nil
     }
 
     /// Same verified path for pre-downloaded/cached packages. Supplying a source
     /// does not authorize it: it must match the device-local trusted-source record.
-    public func installVerifiedUpdate(envelope: Data, packageArchive: Data, source: PluginUpdateSource,
+    public func installVerifiedUpdate(offer: PluginUpdateOffer, packageArchive: Data, source: PluginUpdateSource,
                                       allowPermissionChanges: Bool = false, requiresAutomaticUpdates: Bool = false) throws -> PluginPackage? {
-        try applyVerifiedUpdate(envelope: envelope, packageArchive: packageArchive, source: source,
-                                activate: true, allowPermissionChanges: allowPermissionChanges, requiresAutomaticUpdates: requiresAutomaticUpdates)
+        try applyVerifiedUpdate(offer: offer, packageArchive: packageArchive, source: source,
+                                activate: true, allowPermissionChanges: allowPermissionChanges,
+                                requiresAutomaticUpdates: requiresAutomaticUpdates)
     }
 
-    func stageVerifiedUpdate(envelope: Data, packageArchive: Data, source: PluginUpdateSource) throws -> PluginPackage? {
-        try applyVerifiedUpdate(envelope: envelope, packageArchive: packageArchive, source: source,
+    func stageVerifiedUpdate(offer: PluginUpdateOffer, packageArchive: Data, source: PluginUpdateSource) throws -> PluginPackage? {
+        try applyVerifiedUpdate(offer: offer, packageArchive: packageArchive, source: source,
                                 activate: false, allowPermissionChanges: false)
     }
 
-    private func applyVerifiedUpdate(envelope: Data, packageArchive: Data, source: PluginUpdateSource,
+    private func applyVerifiedUpdate(offer: PluginUpdateOffer, packageArchive: Data, source: PluginUpdateSource,
                                      activate: Bool, allowPermissionChanges: Bool, requiresAutomaticUpdates: Bool = false) throws -> PluginPackage? {
-        let offer = try Self.verifySignedOffer(envelope, source: source)
+        try Self.validate(offer)
+        guard offer.id == source.pluginID else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
         guard PackageValidation.digest(packageArchive) == offer.sha256 else { throw PluginFailure.changedPackage }
         let snapshot = try Self.snapshot(files: PluginArchive.decode(packageArchive))
         guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else { throw PluginFailure.changedPackage }
         return try Self.withStore(root: root) { state in
-            // Re-read authorization after both awaits; revocation/key rotation
-            // in the app or share process must take effect immediately.
+            // Re-read authorization after both awaits; revocation or source
+            // changes in the app or share process must take effect immediately.
             if requiresAutomaticUpdates {
                 let enabled = state.disabledPlugins?.contains(source.pluginID) != true &&
                     (state.automaticUpdates[source.pluginID] ?? state.packages.contains { $0.id == source.pluginID && $0.bundled == true })
@@ -352,8 +362,13 @@ public actor PluginCatalog {
             }
             guard try Self.isNewOffer(offer, source: source, root: root, state: state) else { return nil }
             let old = try Self.resolve(id: source.pluginID, version: nil, root: root, state: state)
-            guard !activate || allowPermissionChanges || !Self.requiresUpgradeApproval(from: old.manifest, to: snapshot.manifest) else {
-                throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
+            if activate {
+                guard snapshot.manifest.updateURL == source.indexURL else {
+                    throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
+                }
+                guard allowPermissionChanges || !Self.requiresUpgradeApproval(from: old.manifest, to: snapshot.manifest) else {
+                    throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
+                }
             }
             return try Self.install(snapshot, trust: activate, bundled: false, sourceURL: offer.packageURL, root: root, state: &state)
         }
@@ -367,20 +382,34 @@ public actor PluginCatalog {
     }
 
     public func checkForUpdate(for plugin: PluginPackage) async throws -> PluginUpdateOffer? {
+        try await checkForUpdate(for: plugin, protocolClasses: nil)
+    }
+
+    func checkForUpdate(for plugin: PluginPackage, protocolClasses: [AnyClass]?) async throws -> PluginUpdateOffer? {
         _ = try Self.withStore(root: root) { try Self.verifiedSnapshot(plugin, root: root, state: $0) }
         guard let updateURL = plugin.manifest.updateURL else { return nil }
-        let data = try await PackageDownload.fetch(PluginNetworkPolicy.securePackageURL(updateURL), maximumBytes: 64 * 1024)
-        let offer = try JSONDecoder().decode(PluginUpdateOffer.self, from: data)
-        try Self.validate(offer)
-        guard offer.id == plugin.manifest.id else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
+        let data = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(updateURL),
+            maximumBytes: 64 * 1024,
+            protocolClasses: protocolClasses
+        )
+        let offer = try Self.decodeUpdateOffer(data, expectedPluginID: plugin.manifest.id)
         guard try PluginVersion(offer.version) > PluginVersion(plugin.manifest.version) else { return nil }
         return offer
     }
 
-    /// Unsigned/manual offers are never automatically granted execution trust.
+    /// Manual offers are never automatically granted execution trust.
     public func install(update offer: PluginUpdateOffer, trust: Bool = false) async throws -> PluginPackage {
+        try await install(update: offer, trust: trust, protocolClasses: nil)
+    }
+
+    func install(update offer: PluginUpdateOffer, trust: Bool = false, protocolClasses: [AnyClass]?) async throws -> PluginPackage {
         try Self.validate(offer)
-        let data = try await PackageDownload.fetch(PluginNetworkPolicy.securePackageURL(offer.packageURL), maximumBytes: PackageValidation.maximumPackageBytes)
+        let data = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(offer.packageURL),
+            maximumBytes: PackageValidation.maximumPackageBytes,
+            protocolClasses: protocolClasses
+        )
         guard PackageValidation.digest(data) == offer.sha256 else { throw PluginFailure.changedPackage }
         let snapshot = try Self.snapshot(files: PluginArchive.decode(data))
         guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else { throw PluginFailure.changedPackage }
@@ -620,17 +649,13 @@ public actor PluginCatalog {
         guard offer.sha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else { throw PluginFailure.invalidPackage(L10n.tr("更新摘要无效")) }
         _ = try PluginNetworkPolicy.securePackageURL(offer.packageURL)
     }
-    private static func publicKey(_ source: PluginUpdateSource) throws -> Curve25519.Signing.PublicKey {
-        guard let data = Data(base64Encoded: source.publicKeyBase64), data.count == 32 else { throw PluginFailure.invalidPackage(L10n.tr("更新公钥无效")) }
-        return try Curve25519.Signing.PublicKey(rawRepresentation: data)
-    }
     private static func trustedManifest(id: String, root: URL, state: State) throws -> PluginManifest? {
         guard state.packages.contains(where: { $0.id == id && $0.trusted }) else { return nil }
         return try resolve(id: id, version: nil, root: root, state: state).manifest
     }
     /// A repair can install a new immutable version even if an older trusted
     /// package is unreadable. Unknown previous identity cannot authorize an
-    /// update signer, including when the new manifest declares the same key.
+    /// update source, including when the new manifest declares the same URL.
     private static func previousTrustedManifest(id: String, root: URL, state: inout State) throws -> PluginManifest? {
         do { return try trustedManifest(id: id, root: root, state: state) }
         catch is CancellationError { throw CancellationError() }
@@ -648,7 +673,7 @@ public actor PluginCatalog {
         catch is CancellationError { throw CancellationError() }
         catch { invalidateUpdateSource(id: id, state: &state); return }
         if state.updateSources?[id] != nil, current == nil || (previous != nil &&
-            (previous?.updateURL != current?.updateURL || previous?.updatePublicKey != current?.updatePublicKey || previous?.publisher != current?.publisher)) {
+            (previous?.updateURL != current?.updateURL || previous?.publisher != current?.publisher)) {
             invalidateUpdateSource(id: id, state: &state)
         }
         if let current { try bindInitialUpdateSource(current, state: &state) }
@@ -656,9 +681,8 @@ public actor PluginCatalog {
     private static func bindInitialUpdateSource(_ manifest: PluginManifest, state: inout State) throws {
         guard state.updateSources?[manifest.id] == nil,
               state.revokedUpdateSources?.contains(manifest.id) != true,
-              let indexURL = manifest.updateURL, let key = manifest.updatePublicKey else { return }
-        let source = PluginUpdateSource(pluginID: manifest.id, indexURL: indexURL, publicKeyBase64: key)
-        _ = try publicKey(source)
+              let indexURL = manifest.updateURL else { return }
+        let source = PluginUpdateSource(pluginID: manifest.id, indexURL: indexURL)
         _ = try PluginNetworkPolicy.securePackageURL(indexURL)
         if state.updateSources == nil { state.updateSources = [:] }
         state.updateSources?[manifest.id] = source

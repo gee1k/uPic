@@ -103,8 +103,8 @@ enum PluginReviewAuthorization {
     }
 
     static func declaredUpdateSource(_ plugin: PluginPackage) -> PluginUpdateSource? {
-        guard let indexURL = plugin.manifest.updateURL, let key = plugin.manifest.updatePublicKey else { return nil }
-        return PluginUpdateSource(pluginID: plugin.manifest.id, indexURL: indexURL, publicKeyBase64: key)
+        guard let indexURL = plugin.manifest.updateURL else { return nil }
+        return PluginUpdateSource(pluginID: plugin.manifest.id, indexURL: indexURL)
     }
 
     static func authorizeVersion(_ plugin: PluginPackage, catalog: PluginCatalog) async throws -> Outcome {

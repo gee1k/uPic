@@ -299,7 +299,7 @@ extension PluginsView {
                     HStack(alignment: .top, spacing: 14) {
                         IOSTintedSymbolBadge(symbol: "checkmark.shield.fill", color: .orange, size: 44)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(L10n.tr("请逐个核对以下插件。勾选表示同意该版本的权限与所展示的签名更新来源；未启用的版本可能需要稍后单独确认来源。"))
+                            Text(L10n.tr("请逐个核对以下插件。勾选表示同意该版本的权限与所展示的更新来源；未启用的版本可能需要稍后单独确认来源。"))
                                 .font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(L10n.tr("同一插件一次选择一个版本，未勾选的版本保持待确认。"))
@@ -422,7 +422,7 @@ extension PluginsView {
                                             .fixedSize(horizontal: false, vertical: true)
                                             .accessibilityIdentifier("plugin.update.availability")
                                     } else {
-                                        Text(L10n.tr("已信任签名更新来源")).font(.caption).foregroundStyle(.secondary)
+                                        Text(L10n.tr("已信任更新来源")).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 10)
                                     if busy.contains(plugin.manifest.id) { ProgressView().controlSize(.small) }
@@ -577,7 +577,7 @@ extension PluginsView {
             DesktopPanelHeader(title: L10n.tr("批量审核插件"), symbol: "checkmark.shield.fill", tint: .orange)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(L10n.tr("请逐个核对权限与签名更新来源。同一插件一次选择一个版本，未勾选的版本保持待确认。"))
+                    Text(L10n.tr("请逐个核对权限与更新来源。同一插件一次选择一个版本，未勾选的版本保持待确认。"))
                         .font(.callout).foregroundStyle(.secondary)
                     ForEach(batchReview, id: \.directory) { plugin in
                         DesktopPanelGroup {
@@ -729,18 +729,8 @@ private struct PluginPermissionDetails: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(9)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
-                    if let key = plugin.manifest.updatePublicKey {
-                        Text(L10n.tr("签名公钥")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        Text(key).font(.caption.monospaced()).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(9)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
-                        Text(updateSourceTrusted ? L10n.tr("已在本机授权此签名更新来源。新增权限仍需再次确认。") : L10n.tr("此签名更新来源尚未授权。确认后在本机授权，新增权限仍需再次确认。"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text(L10n.tr("未提供签名公钥；更新需手动安装并重新审核。"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(updateSourceTrusted ? L10n.tr("已在本机授权此更新来源。新增权限仍需再次确认。") : L10n.tr("此更新来源尚未授权。确认后在本机授权，新增权限仍需再次确认。"))
+                        .font(.caption).foregroundStyle(.secondary)
                 } else { Text(L10n.tr("未提供更新来源")).font(.callout).foregroundStyle(.secondary) }
             }.padding(.vertical, 2)
             #endif
@@ -827,27 +817,8 @@ private struct PluginPermissionDetails: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(UPicTheme.elevatedSurface)
                     )
-                if let key = plugin.manifest.updatePublicKey {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.tr("签名公钥"))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Text(key)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(UPicTheme.elevatedSurface)
-                            )
-                        Text(updateSourceTrusted ? L10n.tr("已在本机授权此签名更新来源。新增权限仍需再次确认。") : L10n.tr("此签名更新来源尚未授权。确认后在本机授权，新增权限仍需再次确认。"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text(L10n.tr("未提供签名公钥；更新需手动安装并重新审核。"))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text(updateSourceTrusted ? L10n.tr("已在本机授权此更新来源。新增权限仍需再次确认。") : L10n.tr("此更新来源尚未授权。确认后在本机授权，新增权限仍需再次确认。"))
+                    .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(L10n.tr("未提供更新来源"))
                     .font(.subheadline)

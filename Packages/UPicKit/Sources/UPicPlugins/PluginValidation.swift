@@ -1,6 +1,7 @@
 import UPicLocalization
 import Foundation
 import CryptoKit
+import Darwin
 import UPicDomain
 
 public enum PluginFailure: LocalizedError, Equatable, Sendable {
@@ -101,12 +102,6 @@ enum PackageValidation {
             }
         }
         if let update = manifest.updateURL { _ = try PluginNetworkPolicy.securePackageURL(update) }
-        if let key = manifest.updatePublicKey {
-            guard manifest.updateURL != nil, let data = Data(base64Encoded: key), data.count == 32,
-                  (try? Curve25519.Signing.PublicKey(rawRepresentation: data)) != nil else {
-                throw PluginFailure.invalidPackage(L10n.tr("更新公钥无效或缺少更新地址"))
-            }
-        }
     }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 }
@@ -209,7 +204,90 @@ public enum PluginNetworkPolicy {
               url.user == nil, url.password == nil, url.fragment == nil else { throw PluginFailure.networkDenied }
         return url
     }
-    private static func hasNoForbiddenRawURLCharacters(_ value: String) -> Bool {
+    /// Stricter download target check applied before opening a package/update download
+    /// and on every redirect hop: enforces `securePackageURL` and blocks localhost,
+    /// loopback, link-local, private, and reserved network hosts.
+    public static func secureDownloadURL(_ value: String) throws -> URL {
+        let url = try securePackageURL(value)
+        guard !isPrivateOrLoopbackHost(url) else { throw PluginFailure.networkDenied }
+        return url
+    }
+    static func isPrivateOrLoopbackHost(_ url: URL) -> Bool {
+        guard var host = url.host?.lowercased(), !host.isEmpty else { return true }
+        if host.hasPrefix("[") && host.hasSuffix("]") {
+            host = String(host.dropFirst().dropLast())
+        }
+        if let zoneIndex = host.firstIndex(of: "%") {
+            host = String(host[..<zoneIndex])
+        }
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { return true }
+        if host == "localhost" || host.hasSuffix(".localhost") ||
+           host == "local" || host.hasSuffix(".local") ||
+           host == "localdomain" || host.hasSuffix(".localdomain") ||
+           host == "home.arpa" || host.hasSuffix(".home.arpa") {
+            return true
+        }
+        if let ipv4 = parseIPv4(host) {
+            return isPrivateOrLoopbackIPv4(ipv4)
+        }
+        var addr6 = in6_addr()
+        if host.withCString({ inet_pton(AF_INET6, $0, &addr6) }) == 1 {
+            let bytes = withUnsafeBytes(of: &addr6) { Array($0) }
+            return isPrivateOrLoopbackIPv6(bytes)
+        }
+        return false
+    }
+    private static func parseIPv4(_ host: String) -> UInt32? {
+        var addr = in_addr()
+        if host.withCString({ inet_pton(AF_INET, $0, &addr) }) == 1 {
+            return UInt32(bigEndian: addr.s_addr)
+        }
+        if host.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "." || $0 == "x" || $0 == "X") }),
+           host.withCString({ inet_aton($0, &addr) }) != 0 {
+            return UInt32(bigEndian: addr.s_addr)
+        }
+        return nil
+    }
+    private static func isPrivateOrLoopbackIPv4(_ ip: UInt32) -> Bool {
+        let first = (ip >> 24) & 0xFF
+        let second = (ip >> 16) & 0xFF
+        let third = (ip >> 8) & 0xFF
+        if first == 0 { return true }                            // 0.0.0.0/8 unspecified
+        if first == 10 { return true }                           // 10.0.0.0/8 private
+        if first == 100 && (second & 0xC0) == 64 { return true } // 100.64.0.0/10 CGNAT
+        if first == 127 { return true }                          // 127.0.0.0/8 loopback
+        if first == 169 && second == 254 { return true }         // 169.254.0.0/16 link-local
+        if first == 172 && (16...31).contains(second) { return true } // 172.16.0.0/12 private
+        if first == 192 && second == 0 && third == 0 { return true }  // 192.0.0.0/24 IETF protocol
+        if first == 192 && second == 168 { return true }         // 192.168.0.0/16 private
+        if first == 198 && (second == 18 || second == 19) { return true } // 198.18.0.0/15 benchmark
+        if first >= 224 { return true }                          // 224.0.0.0/4 multicast + reserved
+        return false
+    }
+    private static func isPrivateOrLoopbackIPv6(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count == 16 else { return true }
+        let first10Zero = bytes[0..<10].allSatisfy { $0 == 0 }
+        if first10Zero && bytes[10] == 0xFF && bytes[11] == 0xFF {
+            let ipv4 = (UInt32(bytes[12]) << 24) | (UInt32(bytes[13]) << 16) | (UInt32(bytes[14]) << 8) | UInt32(bytes[15])
+            return isPrivateOrLoopbackIPv4(ipv4)
+        }
+        if first10Zero && bytes[10] == 0 && bytes[11] == 0 {
+            // Covers :: (unspecified), ::1 (loopback), and deprecated IPv4-compatible ::/96.
+            return true
+        }
+        if bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xFF && bytes[3] == 0x9B &&
+           bytes[4..<12].allSatisfy({ $0 == 0 }) {
+            let ipv4 = (UInt32(bytes[12]) << 24) | (UInt32(bytes[13]) << 16) | (UInt32(bytes[14]) << 8) | UInt32(bytes[15])
+            return isPrivateOrLoopbackIPv4(ipv4)
+        }
+        if (bytes[0] & 0xFE) == 0xFC { return true }                       // fc00::/7 ULA
+        if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true }   // fe80::/10 link-local
+        if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0xC0 { return true }   // fec0::/10 deprecated site-local
+        if bytes[0] == 0xFF { return true }                                // ff00::/8 multicast
+        return false
+    }
+    static func hasNoForbiddenRawURLCharacters(_ value: String) -> Bool {
         // Foundation's `URL(string:)` on modern Apple OSes percent-encodes raw
         // backslashes, spaces, and control characters before returning a URL.
         // Reject them on the raw string first so malformed paths cannot slip past `origin(_:)`.
