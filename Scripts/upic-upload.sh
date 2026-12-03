@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# upic-upload.sh — macOS CLI helper for App Store sandboxed uPic
+# upic-upload.sh — macOS CLI upload helper for uPic
 #
-# Wraps macOS `shortcuts run` (Apple App Intents) for local file uploads so
-# editors such as Typora (Custom Command) and Obsidian (Image Auto Upload)
-# receive clean uploaded URLs on stdout, and wraps safe `upic://` URL routes
-# for clipboard, screenshot, and remote-URL re-hosting workflows.
+# Wraps macOS `shortcuts run` for local file uploads so editors such as Typora
+# (Custom Command) and Obsidian (Image Auto Upload) receive clean uploaded URLs
+# on stdout, and wraps `upic://` URL routes for clipboard, screenshot, and
+# remote-URL re-hosting workflows.
 #
 # Compatible with stock macOS /bin/bash (Bash 3.2+) with zero third-party
 # dependencies.
@@ -50,8 +50,8 @@ Options:
   -h, --help                Show this help message
 
 Examples:
-  # Typora Custom Command:
-  /path/to/Scripts/upic-upload.sh
+  # Typora Custom Command (no download or chmod needed):
+  /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 
   # Upload specific images with a custom Shortcut targeting a specific bucket:
   upic-upload.sh -s "Upload to R2" ~/Desktop/shot.png
@@ -226,7 +226,7 @@ run_shortcut_once() {
     if [[ -n "$err_msg" ]]; then
       printf 'upic-upload: shortcuts failed: %s\n' "$err_msg" >&2
     fi
-    printf 'upic-upload: ensure an Apple Shortcut named "%s" exists and invokes uPic -> "Upload with uPic" (with Output Format set to URL). See docs/integrations/README.md.\n' "$shortcut" >&2
+    printf 'upic-upload: ensure the "%s" Shortcut is added (open uPic -> Settings -> Integrations to add it in one click).\n' "$shortcut" >&2
     return 1
   fi
 

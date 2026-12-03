@@ -20,7 +20,7 @@ settings:
     DEVELOPMENT_TEAM: W863J6W8DZ
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: 2.0.0
-    CURRENT_PROJECT_VERSION: 121
+    CURRENT_PROJECT_VERSION: 122
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: NO
 packages:
@@ -426,6 +426,17 @@ targets:
       - Extensions/macOSFinder/FinderAuthorizationPresenter.swift
       - Brand/MacUploadGlyph.swift
       - Config/Localizations/uPic-macOS
+      - path: Config/Shortcuts/Upload with uPic.shortcut
+        buildPhase: resources
+      - path: Config/Shortcuts/通过 uPic 上传.shortcut
+        buildPhase: resources
+    postCompileScripts:
+      - name: Bundle CLI Upload Script
+        script: /usr/bin/install -m 0644 "${SRCROOT}/Scripts/upic-upload.sh" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/upic-upload.sh"
+        inputFiles:
+          - $(SRCROOT)/Scripts/upic-upload.sh
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/upic-upload.sh
     dependencies:
       - target: uPic-macOS-Share
       - target: uPic-macOS-Finder

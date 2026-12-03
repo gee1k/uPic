@@ -15,52 +15,41 @@ Connect **uPic** with **Typora**, **Obsidian**, **Raycast**, **Alfred**, and **A
 
 ---
 
-## 1. One-Time Shortcut Setup (Required for Typora, Obsidian & CLI)
+## 1. One-Click Shortcut Setup (Required for Typora, Obsidian & CLI)
 
-Before using `Scripts/upic-upload.sh` with local files, create a single-action Apple Shortcut:
+Open **uPic → Settings → Integrations**:
 
-1. Open the **Shortcuts** app on macOS and click **`+`** to create a new shortcut.
-2. Name it **`Upload with uPic`** (in Simplified Chinese macOS, **`通过 uPic 上传`** is also auto-detected).
-3. Add the action **uPic → Upload with uPic**:
-   - **Files**: set to **Shortcut Input**
-   - **Output Format**: set to **URL** *(recommended so editors always receive raw `https://` links even when uPic's UI is set to Markdown or HTML)*
-   - **Destination**: leave empty to use your default destination in uPic, or pick a specific destination
-4. Make the helper script executable and verify from Terminal:
+1. Click **Add Shortcut**, then click **Add Shortcut** in the macOS Shortcuts sheet to install the preconfigured **`Upload with uPic`** shortcut.
+2. The upload helper script is already bundled inside `uPic.app` — no download or `chmod +x` required:
 
 ```sh
-chmod +x /path/to/uPic/Scripts/upic-upload.sh
-/path/to/uPic/Scripts/upic-upload.sh /path/to/sample.png
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 ```
 
-You should receive the clean uploaded `https://...` URL on stdout.
-
-> **Tip:** Copy or symlink `Scripts/upic-upload.sh` to a stable path without spaces, such as `~/.local/bin/upic-upload.sh` or `/usr/local/bin/upic-upload`, so editor configs stay clean.
+> To verify from Terminal: `/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh /path/to/sample.png` (prints the uploaded `https://...` URL on stdout).
+> Need a standalone executable script path? Click **Export Upload Script…** in **Settings → Integrations** — uPic saves it with execute permission already set.
 
 ---
 
 ## 2. Typora
 
-Typora supports uploading pasted or dropped images through its **Custom Command** uploader:
-
 1. Open **Typora → Settings → Image**.
-2. Set **When Insert...** to **Upload image** (enable **Apply above rules to local images** / **online images** as preferred).
+2. Set **When Insert...** to **Upload image**.
 3. Set **Image Uploader** to **Custom Command**.
-4. Set **Command** to the full path of `upic-upload.sh`:
+4. Paste the bundled command (one-click copy in **uPic → Settings → Integrations**):
 
 ```sh
-/usr/local/bin/upic-upload
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 ```
 
-*(If you did not symlink it, use the full path such as `/Users/<you>/.local/bin/upic-upload.sh`. If your path contains spaces, wrap it in quotes or move the script to a path without spaces.)*
-
-5. Click **Test Uploader** to verify Typora receives clean uploaded image URLs.
+5. Click **Test Uploader** to verify Typora receives uploaded image URLs.
 
 ### Targeting a Specific Destination in Typora
 
-Duplicate the `Upload with uPic` shortcut (for example, name it **`Upload to Blog R2`** and select your blog bucket in **Destination**), then set Typora's Custom Command to:
+Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`Upload to Blog R2`** and select your blog bucket in **Destination**), then set Typora's Custom Command to:
 
 ```sh
-/usr/local/bin/upic-upload -s "Upload to Blog R2"
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -s "Upload to Blog R2"
 ```
 
 ---
@@ -71,28 +60,18 @@ Duplicate the `Upload with uPic` shortcut (for example, name it **`Upload to Blo
 
 1. In Obsidian, go to **Settings → Community plugins**, install and enable **Image Auto Upload**.
 2. Open **Image Auto Upload** settings:
-   - **Using the uPic uploader mode**:
-     Set **Default uploader** to **uPic** and configure a tiny wrapper script (or point to a wrapper invoking `upic-upload.sh --output upic`) if your plugin version expects legacy `Output URL:` headers, or point directly to `/usr/local/bin/upic-upload`:
-
+   - **Custom Command mode (Recommended)**: Set the command to:
      ```sh
-     #!/usr/bin/env bash
-     exec /usr/local/bin/upic-upload --output upic "$@"
+     /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
      ```
-
-   - **Using a Custom / Shell Command uploader**:
-     Invoke `/usr/local/bin/upic-upload` directly with image path arguments — `upic-upload.sh` accepts both bare file paths and legacy `-u` / `-o url` flags and prints one clean URL per line on stdout.
-
-3. Paste or drag an image into any Obsidian note to upload automatically and replace the local link with the remote URL.
+   - **Built-in uPic mode**: In **uPic → Settings → Integrations**, click **Export Obsidian uPic Script…** (saved with execute permission and path copied automatically) and paste the exported path into **uPic Path**.
+3. Paste or drag an image into any Obsidian note to upload automatically.
 
 ### Option B: Re-hosting Remote Images in Obsidian Notes
 
-To migrate an external image URL to your own storage bucket, invoke uPic's remote URL route from Terminal, Raycast, or a shell command:
-
 ```sh
-/usr/local/bin/upic-upload --remote-url "https://example.com/diagram.png" --target "Cloudflare R2"
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh --remote-url "https://example.com/diagram.png" --target "Cloudflare R2"
 ```
-
-uPic downloads the remote image, uploads it to your destination, and copies the formatted link to your clipboard.
 
 ---
 
@@ -127,7 +106,7 @@ Save either snippet below in your Raycast Script Commands folder:
 
 set -euo pipefail
 TARGET="${1/#\~/$HOME}"
-URLS="$(/usr/local/bin/upic-upload "$TARGET")"
+URLS="$(/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh "$TARGET")"
 printf '%s' "$URLS" | pbcopy
 printf '%s\n' "$URLS"
 ```
@@ -162,7 +141,7 @@ Create a new workflow in **Alfred Preferences → Workflows**:
 2. Connect to **Actions → Run Script** (`/bin/bash`, with **input as argv**):
 
 ```bash
-URLS="$(/usr/local/bin/upic-upload "$@")"
+URLS="$(/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh "$@")"
 printf '%s' "$URLS" | pbcopy
 printf '%s\n' "$URLS"
 ```

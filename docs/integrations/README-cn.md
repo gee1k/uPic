@@ -15,52 +15,41 @@
 
 ---
 
-## 1. 创建基础快捷指令（Typora / Obsidian / CLI 前置步骤）
+## 1. 一键配置快捷指令（Typora / Obsidian / CLI 前置步骤）
 
-使用 `Scripts/upic-upload.sh` 上传本机文件前，只需创建一个单步骤快捷指令（约 30 秒）：
+在 uPic 中打开 **设置 → 集成**：
 
-1. 打开 macOS **快捷指令（Shortcuts）** App，点击 **`+`** 新建快捷指令。
-2. 命名为 **`通过 uPic 上传`**（英文系统下命名为 **`Upload with uPic`**，`upic-upload.sh` 会自动识别中英文名称）。
-3. 添加操作 **uPic → 通过 uPic 上传**：
-   - **文件**：设为 **快捷指令输入**
-   - **输出格式**：建议设为 **URL** *（这样即使 uPic 主界面选择了 Markdown 或 HTML，编辑器依然稳定获得纯 `https://` 链接）*
-   - **上传目标**：留空即使用 uPic 默认上传目标，也可固定为指定图床
-4. 为辅助脚本添加可执行权限并在终端验证：
+1. 点击 **「一键添加快捷指令」**，在弹出的系统窗口中点击 **「添加快捷指令」**（会自动添加预置好的 **`通过 uPic 上传`**）。
+2. uPic 已内置上传脚本，无需手动下载或执行 `chmod +x`，直接复制下方命令即可使用：
 
 ```sh
-chmod +x /path/to/uPic/Scripts/upic-upload.sh
-/path/to/uPic/Scripts/upic-upload.sh /path/to/sample.png
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 ```
 
-成功时会在标准输出（stdout）打印干净的 `https://...` 链接。
-
-> **建议**：将 `Scripts/upic-upload.sh` 复制或软链接到不含空格的固定路径（例如 `~/.local/bin/upic-upload.sh` 或 `/usr/local/bin/upic-upload`），方便各编辑器长期引用。
+> 如需在终端验证，可执行：`/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh /path/to/sample.png`（成功后在 stdout 输出 `https://...`）。
+> 若需要独立的单文件可执行脚本，可在 **设置 → 集成** 点击 **「导出上传脚本…」**，uPic 会自动保存并赋予执行权限。
 
 ---
 
 ## 2. Typora 集成
 
-Typora 支持通过 **自定义命令（Custom Command）** 在粘贴或拖入图片时自动调用 uPic 上传：
-
 1. 打开 **Typora → 设置 → 图像**。
-2. 将 **插入图片时…** 设为 **上传图片**（可按需勾选对本地图片 / 网络图片应用规则）。
+2. 将 **插入图片时…** 设为 **上传图片**。
 3. 将 **上传服务** 选为 **Custom Command（自定义命令）**。
-4. 在 **命令** 栏填入 `upic-upload.sh` 的完整路径：
+4. 在 **命令** 栏粘贴以下命令（可在 **uPic → 设置 → 集成** 一键复制）：
 
 ```sh
-/usr/local/bin/upic-upload
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 ```
 
-*（如未建立软链接，请填写实际绝对路径，例如 `/Users/<你的用户名>/.local/bin/upic-upload.sh`；路径建议避免空格。）*
-
-5. 点击 **验证图片上传选项**，确认测试图片上传成功并返回有效链接。
+5. 点击 **验证图片上传选项** 确认上传成功。
 
 ### 在 Typora 中指定特定图床
 
-复制上述快捷指令并重命名为例如 **`上传到博客 R2`**，在其中固定 **上传目标**，随后将 Typora 的自定义命令改为：
+在「快捷指令」App 中复制 **`通过 uPic 上传`** 并重命名（例如 **`上传到博客 R2`**），把其中 **上传目标** 固定为对应图床，然后将 Typora 命令改为：
 
 ```sh
-/usr/local/bin/upic-upload -s "上传到博客 R2"
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -s "上传到博客 R2"
 ```
 
 ---
@@ -71,28 +60,18 @@ Typora 支持通过 **自定义命令（Custom Command）** 在粘贴或拖入�
 
 1. 在 Obsidian 中进入 **设置 → 第三方插件**，安装并启用 **Image Auto Upload**。
 2. 打开 **Image Auto Upload** 插件设置：
-   - **使用内置 uPic 模式**：
-     将 **默认上传器** 设为 **uPic**。若所用插件版本需要兼容旧版 uPic CLI 的 `Output URL:` 输出头，可创建一个两行包装脚本并填作 **uPic 路径**：
-
+   - **Custom（自定义命令）模式（推荐）**：直接填入：
      ```sh
-     #!/usr/bin/env bash
-     exec /usr/local/bin/upic-upload --output upic "$@"
+     /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
      ```
-
-   - **使用自定义命令（Custom）模式**：
-     直接将命令指向 `/usr/local/bin/upic-upload` 即可。脚本同时兼容直接传入文件路径以及旧版 `-u` / `-o url` 参数，并在 stdout 每行输出一条干净的链接。
-
-3. 在任意笔记中粘贴或拖入图片，插件将自动调用 uPic 上传并替换为云端链接。
+   - **内置 uPic 模式**：在 **uPic → 设置 → 集成** 点击 **「导出 Obsidian uPic 脚本…」**（自动赋予执行权限并复制路径），将导出的脚本路径填入插件的 **uPic 路径** 即可。
+3. 在笔记中粘贴或拖入图片即可自动上传并替换链接。
 
 ### 方式二：转存笔记中的网络图片
 
-如需将外链图片转存到自己的云存储，可通过命令行、Raycast 或 Alfred 调用远程链接转存路由：
-
 ```sh
-/usr/local/bin/upic-upload --remote-url "https://example.com/diagram.png" --target "Cloudflare R2"
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh --remote-url "https://example.com/diagram.png" --target "Cloudflare R2"
 ```
-
-uPic 会在后台下载并上传到目标存储，同时自动将格式化后的链接写入剪贴板。
 
 ---
 
@@ -127,7 +106,7 @@ uPic 会在后台下载并上传到目标存储，同时自动将格式化后的
 
 set -euo pipefail
 TARGET="${1/#\~/$HOME}"
-URLS="$(/usr/local/bin/upic-upload "$TARGET")"
+URLS="$(/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh "$TARGET")"
 printf '%s' "$URLS" | pbcopy
 printf '%s\n' "$URLS"
 ```
@@ -162,7 +141,7 @@ open -g "upic://upload-clipboard"
 2. 连接 **Actions → Run Script**（`/bin/bash`，输入模式选 **with input as argv**）：
 
 ```bash
-URLS="$(/usr/local/bin/upic-upload "$@")"
+URLS="$(/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh "$@")"
 printf '%s' "$URLS" | pbcopy
 printf '%s\n' "$URLS"
 ```

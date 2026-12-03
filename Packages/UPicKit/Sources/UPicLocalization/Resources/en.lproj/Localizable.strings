@@ -34,7 +34,9 @@
 "JPEG 质量必须在 0 到 1 之间。" = "JPEG quality must be between 0 and 1.";
 "Markdown 链接" = "Markdown Link";
 "R2 填 auto；Amazon S3 填实际区域；MinIO 使用服务端配置的区域。" = "Use auto for R2, your AWS region for S3, or the region configured on your MinIO server.";
+"Raycast 与 Alfred" = "Raycast & Alfred";
 "S3 兼容存储" = "S3-Compatible Storage";
+"Typora、Obsidian 与命令行脚本通过快捷指令将本机文件交给 uPic 上传。" = "Typora, Obsidian, and shell scripts send local files to uPic through a Shortcut.";
 "URL 路径编码" = "Percent-Encode URL Path";
 "Unix · 1970 年" = "Unix · 1970";
 "credentialRole 只能用于 secret 字段" = "credentialRole is only valid for secret fields";
@@ -59,6 +61,7 @@
 "一次买断，本平台永久使用" = "One-time purchase for this platform";
 "一次最多上传 100 个文件，请分批选择。" = "Select up to 100 files at a time.";
 "一次购买，永久使用" = "Buy Once. Yours Forever.";
+"一键添加快捷指令" = "Add Shortcut";
 "上传" = "Upload";
 "上传中" = "Uploading";
 "上传任务" = "Upload Tasks";
@@ -67,6 +70,7 @@
 "上传到腾讯云 COS 存储桶，使用自己的域名分享。" = "Upload to Tencent Cloud COS and share using your own domain.";
 "上传到：" = "Upload to: ";
 "上传到：%@" = "Upload to: %@";
+"上传剪贴板" = "Upload Clipboard";
 "上传历史" = "Upload History";
 "上传地址" = "Upload URL";
 "上传失败" = "Upload Failed";
@@ -124,6 +128,7 @@
 "从网址安装…" = "Install from URL…";
 "从网络链接转存…" = "Re-host from URL…";
 "以“旅行照片.jpg”为例" = "Example: “Travel Photo.jpg”";
+"以下链接可直接用于 Quicklink 或 Open URL 工作流：" = "Use these directly in Quicklinks or Open URL workflows:";
 "任务已取消，远端文件可能已经存在。" = "Upload cancelled. The remote file may already exist.";
 "任务操作" = "Task Actions";
 "任务状态已改变，请刷新后重试。" = "The upload status changed. Refresh and try again.";
@@ -267,6 +272,7 @@
 "图片处理" = "Image Processing";
 "图片最大尺寸必须大于零。" = "The maximum image dimension must be greater than zero.";
 "图片较大，请在浏览器中查看原图。" = "This image is too large to preview. Open the original in your browser.";
+"在 Typora（Custom Command）或 Obsidian（Custom）中粘贴以下命令，无需下载脚本：" = "Paste this command into Typora (Custom Command) or Obsidian (Custom) — no download needed:";
 "在列表中显示" = "Show in List";
 "在浏览器中打开" = "Open in Browser";
 "地址无效。请检查端口是否为 1–65535，并使用存储服务提供的完整地址。" = "Invalid address. Use the complete address from your storage service and a port between 1 and 65535.";
@@ -323,8 +329,12 @@
 "导入本机旧版数据…" = "Import Legacy Data on This Device…";
 "导入的存储服务" = "Imported Storage";
 "导入预览" = "Import Preview";
+"导出 Obsidian uPic 脚本…" = "Export Obsidian uPic Script…";
+"导出上传脚本…" = "Export Upload Script…";
 "导出全部历史…" = "Export All History…";
+"导出可执行脚本" = "Export Executable Script";
 "导出文件过大，请拆分后导入。" = "The export is too large. Split it before importing.";
+"导出脚本失败：%@" = "Failed to export script: %@";
 "将 HEIC 转为 JPEG" = "Convert HEIC to JPEG";
 "将文件拖到这里" = "Drop files here";
 "将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和云端文件。旧版中还有 %@ 个未转换的存储服务，清理后将无法恢复。" = "Permanently deletes legacy uPic data on this device without affecting your current uPic data or remote files. %@ unconverted storage service(s) will no longer be recoverable.";
@@ -364,6 +374,7 @@
 "已完成" = "Completed";
 "已完成 %@ / %@ 个文件" = "Completed: %@ / %@";
 "已导入 %@ 个目标、%@ 条历史；跳过 %@ 个已有项目。" = "Imported destinations: %@; history: %@. Existing items skipped: %@.";
+"已导出并复制路径：%@" = "Exported and copied path: %@";
 "已展开" = "Expanded";
 "已开启" = "Enabled";
 "已恢复「%@」版本 %@。原有授权保持不变，请返回上传页查看原任务状态。" = "Restored “%@” version %@. Previous authorization was kept. Return to Upload to check existing tasks.";
@@ -444,6 +455,7 @@
 "所选文件未交给对应的 uPic 应用。请关闭其他版本，重新打开已安装的应用后再试。" = "The files were not sent to this copy of uPic. Quit other copies, open the installed app, and try again.";
 "所需插件版本尚未安装。" = "The required plugin version is not installed.";
 "打开 uPic" = "Open uPic";
+"打开快捷指令" = "Open Shortcuts";
 "打开插件管理以恢复上传" = "Open plugin settings to restore uploads";
 "打开系统设置" = "Open System Settings";
 "扩展名会按实际上传格式自动补齐。" = "The extension is added automatically to match the uploaded format.";
@@ -548,6 +560,7 @@
 "无法开始上传" = "Unable to Start Upload";
 "无法打开 uPic 资料库。" = "Cannot open the uPic library.";
 "无法打开 uPic 资料库，请打开 uPic 查看错误。" = "Cannot open the uPic library. Open uPic to see the error.";
+"无法打开“快捷指令”应用。" = "Unable to open the Shortcuts app.";
 "无法打开资料库" = "Unable to Open Library";
 "无法打开资料库，原数据已保留。" = "Cannot open the library. Your original data is preserved.";
 "无法找到此访达扩展对应的 uPic，请重新安装应用。" = "Cannot find the uPic app for this Finder extension. Reinstall uPic and try again.";
@@ -622,6 +635,8 @@
 "未在本机找到可读取的旧版 uPic 数据。" = "No readable legacy uPic data was found on this device.";
 "未声明上传地址" = "No upload address declared";
 "未声明凭据字段" = "No credential fields declared";
+"未找到内置上传脚本。" = "Built-in upload script not found.";
+"未找到内置快捷指令，请手动在“快捷指令”中新建“通过 uPic 上传”。" = "Built-in shortcut not found. Create \"Upload with uPic\" in Shortcuts manually.";
 "未找到名为“%@”的上传目标。" = "No destination named “%@” was found.";
 "未找到此平台的 Pro 购买记录。" = "No Pro purchase was found for this platform.";
 "未提供更新来源" = "No update source provided";
@@ -652,6 +667,7 @@
 "查看上传任务" = "View Uploads";
 "查看大图" = "View Full Size";
 "查看完整隐私政策" = "Read Full Privacy Policy";
+"查看完整集成指南" = "View Full Integration Guide";
 "查看当前版本权限" = "View Current Version Permissions";
 "查看插件详情" = "View plugin details";
 "查看权限…" = "View Permissions…";
@@ -795,6 +811,8 @@
 "第 %@ 个存储服务缺少可读取的配置，已跳过。" = "Storage service %@ has no readable configuration and was skipped.";
 "第 %@ 个存储服务需要核对上传地址、区域和公开访问地址后才能上传。" = "Review the upload URL, region, and public URL for storage service %@ before uploading.";
 "第 %@ 条历史缺少有效链接或明确日期，已跳过。" = "History entry %@ has no valid link or clear date and was skipped.";
+"第 1 步：添加快捷指令" = "Step 1: Add Shortcut";
+"第 2 步：接入编辑器" = "Step 2: Connect Editors";
 "第三方存储服务" = "Third-Party Storage Service";
 "第三方截图工具" = "Third-Party Screenshot Tools";
 "第三方插件" = "Third-Party Plugins";
@@ -881,6 +899,7 @@
 "请在 uPic 前台发起上传，才能申请继续在后台运行。" = "Start an upload while uPic is open to request background processing time.";
 "请在同步详情中查看当前问题。已有配置和历史会保留在本机。" = "Check Sync Details for the current issue. Your settings and history remain on this device.";
 "请在存储服务配置中填写：%@" = "Complete this storage configuration field: %@";
+"请在弹出的“快捷指令”窗口中点击“添加快捷指令”。" = "Click \"Add Shortcut\" in the Shortcuts window to finish.";
 "请填写%@。" = "Enter %@.";
 "请填写存储桶名称。" = "Enter a bucket name.";
 "请填写完整的 HTTPS .upicplugin 插件包地址，不包含账号、密码或片段。" = "Enter a complete HTTPS .upicplugin package URL without a username, password, or fragment.";
@@ -928,6 +947,7 @@
 "资料库正在切换，请稍后重试。" = "The library is switching. Try again shortly.";
 "资料库正在切换，请重新打开目标列表。" = "The library is switching. Reopen the destination list.";
 "转存到其他目标" = "Re-upload to…";
+"转存网络链接" = "Re-host Remote URL";
 "转换格式、缩放或压缩仅影响上传副本，保留颜色与方向。" = "Format conversion, resizing, and compression affect only the uploaded copy while preserving color and orientation.";
 "输入公开的 HTTP 或 HTTPS 链接" = "Enter a public HTTP or HTTPS URL";
 "输入公开链接，下载并转存到所选目标" = "Download a public link and upload it to your destination";
@@ -1010,8 +1030,10 @@
 "隐私与数据" = "Privacy and Data";
 "隐藏" = "Hide ";
 "隐藏%@" = "Hide %@";
+"集成" = "Integrations";
 "需授权" = "Permission Required";
 "需要修复" = "Needs Repair";
+"需要单个可执行脚本路径时（如 Obsidian 内置 uPic 模式），可直接导出并自动赋予执行权限：" = "Need a standalone executable path (such as Obsidian's built-in uPic mode)? Export a ready-to-run script:";
 "需要在系统设置中允许登录启动。" = "Allow uPic to launch at login in System Settings.";
 "需要核对" = "Needs Review";
 "预览" = "Preview";

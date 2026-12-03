@@ -1,0 +1,383 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import UPicLocalization
+import UniformTypeIdentifiers
+
+enum MacIntegrationExportMode: Equatable {
+    case standard
+    case obsidianUPic
+
+    var defaultFilename: String {
+        switch self {
+        case .standard: "upic-upload.sh"
+        case .obsidianUPic: "upic-obsidian-upload.sh"
+        }
+    }
+}
+
+enum MacIntegrationTools {
+    static let defaultInstalledScriptPath = "/Applications/uPic.app/Contents/Resources/upic-upload.sh"
+
+    static func bundledScriptURL(bundle: Bundle = .main) -> URL? {
+        bundle.url(forResource: "upic-upload", withExtension: "sh")
+    }
+
+    static func scriptPath(bundle: Bundle = .main) -> String {
+        guard let url = bundledScriptURL(bundle: bundle) else {
+            return defaultInstalledScriptPath
+        }
+        let path = url.path
+        if path.contains("/DerivedData/") || path.contains("/var/folders/") || path.contains("/.build/") {
+            return defaultInstalledScriptPath
+        }
+        return path
+    }
+
+    static func shellQuoted(_ path: String) -> String {
+        let safe = path.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "a" && scalar <= "z")
+                || (scalar >= "A" && scalar <= "Z")
+                || (scalar >= "0" && scalar <= "9")
+                || scalar == "/" || scalar == "." || scalar == "_" || scalar == "-"
+        }
+        guard !safe || path.isEmpty else { return path }
+        let escaped = path.replacingOccurrences(of: "'", with: "'\\''")
+        return "'\(escaped)'"
+    }
+
+    static func customCommand(bundle: Bundle = .main) -> String {
+        "/bin/bash \(shellQuoted(scriptPath(bundle: bundle)))"
+    }
+
+    static func shortcutResourceName(for locale: Locale) -> String {
+        // Bundled resource filenames match upic-upload.sh auto-detection:
+        // "通过 uPic 上传.shortcut" (zh) and "Upload with uPic.shortcut" (en).
+        locale.language.languageCode?.identifier == "zh" ? "\u{901A}\u{8FC7} uPic \u{4E0A}\u{4F20}" : "Upload with uPic"
+    }
+
+    static func bundledShortcutURL(for locale: Locale, bundle: Bundle = .main) -> URL? {
+        if let localized = bundle.url(forResource: shortcutResourceName(for: locale), withExtension: "shortcut") {
+            return localized
+        }
+        return bundle.url(forResource: "Upload with uPic", withExtension: "shortcut")
+    }
+
+    static func exportedScriptContent(from source: String, mode: MacIntegrationExportMode) -> String {
+        switch mode {
+        case .standard:
+            return source
+        case .obsidianUPic:
+            if source.contains("OUTPUT_MODE=\"raw\"") {
+                return source.replacingOccurrences(of: "OUTPUT_MODE=\"raw\"", with: "OUTPUT_MODE=\"upic\"")
+            }
+            return source
+        }
+    }
+
+    static func writeExecutableScript(_ content: String, to destination: URL) throws {
+        guard let data = content.data(using: .utf8) else {
+            throw CocoaError(.fileWriteInapplicableStringEncoding)
+        }
+        try data.write(to: destination, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
+    }
+}
+
+struct MacIntegrationsView: View {
+    @Environment(\.locale) private var locale
+    @State private var copiedID: String?
+    @State private var shortcutStatus: (message: String, isError: Bool)?
+    @State private var exportStatus: (message: String, isError: Bool)?
+    @State private var clearCopiedTask: Task<Void, Never>?
+
+    private var uploadCommand: String {
+        MacIntegrationTools.customCommand()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            shortcutCard
+            editorsCard
+            launchersCard
+            guideLinkCard
+        }
+        .onDisappear { clearCopiedTask?.cancel() }
+    }
+
+    private var shortcutCard: some View {
+        card(title: L10n.tr("第 1 步：添加快捷指令"), symbol: "square.stack.3d.up.fill", color: .indigo) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.tr("Typora、Obsidian 与命令行脚本通过快捷指令将本机文件交给 uPic 上传。"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    Button {
+                        installShortcut()
+                    } label: {
+                        Label(L10n.tr("一键添加快捷指令"), systemImage: "plus.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
+                    .accessibilityIdentifier("integrations.addShortcut")
+
+                    Button(L10n.tr("打开快捷指令")) {
+                        openShortcutsApp()
+                    }
+                    .accessibilityIdentifier("integrations.openShortcuts")
+                }
+
+                if let status = shortcutStatus {
+                    statusBanner(status.message, isError: status.isError)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private var editorsCard: some View {
+        card(title: L10n.tr("第 2 步：接入编辑器"), symbol: "doc.text.fill", color: UPicTheme.brandAzure) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.tr("在 Typora（Custom Command）或 Obsidian（Custom）中粘贴以下命令，无需下载脚本："))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                commandBox(id: "typora-command", text: uploadCommand)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 14)
+
+            Divider().padding(.leading, 16)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.tr("导出可执行脚本"))
+                    .font(.subheadline.weight(.semibold))
+                Text(L10n.tr("需要单个可执行脚本路径时（如 Obsidian 内置 uPic 模式），可直接导出并自动赋予执行权限："))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    Button {
+                        exportScript(mode: .standard)
+                    } label: {
+                        Label(L10n.tr("导出上传脚本…"), systemImage: "square.and.arrow.down")
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("integrations.exportStandard")
+
+                    Button {
+                        exportScript(mode: .obsidianUPic)
+                    } label: {
+                        Label(L10n.tr("导出 Obsidian uPic 脚本…"), systemImage: "square.and.arrow.down")
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("integrations.exportObsidian")
+                }
+
+                if let status = exportStatus {
+                    statusBanner(status.message, isError: status.isError)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+    }
+
+    private var launchersCard: some View {
+        card(title: L10n.tr("Raycast 与 Alfred"), symbol: "bolt.horizontal.circle.fill", color: .orange) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(L10n.tr("以下链接可直接用于 Quicklink 或 Open URL 工作流："))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
+
+                urlRow(id: "url-clipboard", title: L10n.tr("上传剪贴板"), url: "upic://upload-clipboard")
+                Divider().padding(.leading, 16)
+                urlRow(id: "url-screenshot", title: L10n.tr("截图并上传"), url: "upic://screenshot")
+                Divider().padding(.leading, 16)
+                urlRow(id: "url-remote", title: L10n.tr("转存网络链接"), url: "upic://upload-url?url={query}")
+            }
+            .padding(.bottom, 4)
+        }
+    }
+
+    private var guideLinkCard: some View {
+        Link(destination: UPicWebsite.support(for: locale)) {
+            HStack(spacing: 12) {
+                MacSettingsBadge(symbol: "book.closed.fill", color: .teal, size: 24)
+                Text(L10n.tr("查看完整集成指南"))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 12)
+            .macRowHover(radius: 8)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .macFlagshipCard(radius: MacTheme.cardRadius)
+        .accessibilityIdentifier("integrations.onlineGuide")
+    }
+
+    private func card<Content: View>(
+        title: String,
+        symbol: String,
+        color: Color,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                MacSettingsBadge(symbol: symbol, color: color, size: 22)
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .macFlagshipCard(radius: MacTheme.cardRadius)
+    }
+
+    private func commandBox(id: String, text: String) -> some View {
+        HStack(spacing: 10) {
+            Text(text)
+                .font(.system(.callout, design: .monospaced))
+                .textSelection(.enabled)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                copyText(text, id: id)
+            } label: {
+                if copiedID == id {
+                    Label(L10n.tr("已复制"), systemImage: "checkmark")
+                        .foregroundStyle(.green)
+                } else {
+                    Label(L10n.tr("复制"), systemImage: "doc.on.doc")
+                }
+            }
+            .controlSize(.small)
+            .accessibilityIdentifier("integrations.copy.\(id)")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private func urlRow(id: String, title: String, url: String) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                Text(url)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 8)
+            Button {
+                copyText(url, id: id)
+            } label: {
+                if copiedID == id {
+                    Label(L10n.tr("已复制"), systemImage: "checkmark")
+                        .foregroundStyle(.green)
+                } else {
+                    Text(L10n.tr("复制"))
+                }
+            }
+            .controlSize(.small)
+            .accessibilityIdentifier("integrations.copy.\(id)")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private func statusBanner(_ message: String, isError: Bool) -> some View {
+        Label(message, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+            .font(.caption)
+            .foregroundStyle(isError ? .red : .green)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func copyText(_ text: String, id: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copiedID = id
+        clearCopiedTask?.cancel()
+        clearCopiedTask = Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            if !Task.isCancelled, copiedID == id {
+                copiedID = nil
+            }
+        }
+    }
+
+    private func installShortcut() {
+        guard let url = MacIntegrationTools.bundledShortcutURL(for: locale) else {
+            shortcutStatus = (
+                L10n.tr("未找到内置快捷指令，请手动在“快捷指令”中新建“通过 uPic 上传”。"),
+                true
+            )
+            return
+        }
+        if NSWorkspace.shared.open(url) {
+            shortcutStatus = (
+                L10n.tr("请在弹出的“快捷指令”窗口中点击“添加快捷指令”。"),
+                false
+            )
+        } else {
+            shortcutStatus = (L10n.tr("无法打开“快捷指令”应用。"), true)
+        }
+    }
+
+    private func openShortcutsApp() {
+        guard let url = URL(string: "shortcuts://"), NSWorkspace.shared.open(url) else {
+            shortcutStatus = (L10n.tr("无法打开“快捷指令”应用。"), true)
+            return
+        }
+    }
+
+    private func exportScript(mode: MacIntegrationExportMode) {
+        guard let sourceURL = MacIntegrationTools.bundledScriptURL(),
+              let rawSource = try? String(contentsOf: sourceURL, encoding: .utf8) else {
+            exportStatus = (L10n.tr("未找到内置上传脚本。"), true)
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = mode.defaultFilename
+        panel.allowedContentTypes = [.shellScript, .plainText]
+        panel.allowsOtherFileTypes = true
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            let content = MacIntegrationTools.exportedScriptContent(from: rawSource, mode: mode)
+            try MacIntegrationTools.writeExecutableScript(content, to: destination)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(destination.path, forType: .string)
+            exportStatus = (L10n.tr("已导出并复制路径：\(destination.path)"), false)
+        } catch {
+            exportStatus = (L10n.tr("导出脚本失败：\(error.localizedDescription)"), true)
+        }
+    }
+}
+#endif

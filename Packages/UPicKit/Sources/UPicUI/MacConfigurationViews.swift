@@ -309,18 +309,19 @@ struct MacPreferencesView: View {
     @State private var showingSyncDetails = false
     @State private var restoringShortcuts = false
     @State private var loginItem = MacLoginItemController.shared
-    private enum Pane: String, CaseIterable { case general = "通用", sync = "同步", data = "数据", about = "关于" }
+    private enum Pane: String, CaseIterable { case general = "通用", integrations = "集成", sync = "同步", data = "数据", about = "关于" }
     private var preferencesReady: Bool { state.isReady(for: model) }
+    private var needsPreferences: Bool { pane != .about && pane != .integrations }
 
     var body: some View {
         VStack(spacing: 0) {
             Picker(L10n.tr("设置分类"), selection: $pane) {
                 ForEach(Pane.allCases, id: \.self) { Text(L10n.text($0.rawValue)).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 320)
+            }.pickerStyle(.segmented).labelsHidden().frame(minWidth: 360, maxWidth: 460)
                 .padding(.top, 20).padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if pane != .about {
+                    if needsPreferences {
                         if state.isLoading {
                             settingsGroup {
                                 HStack(spacing: 10) {
@@ -348,12 +349,13 @@ struct MacPreferencesView: View {
                     Group {
                         switch pane {
                         case .general: general
+                        case .integrations: MacIntegrationsView()
                         case .sync: synchronization
                         case .data: dataManagement
                         case .about: about
                         }
                     }
-                    .disabled(pane != .about && !preferencesReady)
+                    .disabled(needsPreferences && !preferencesReady)
                 }.frame(maxWidth: 580, alignment: .leading)
                     .padding(.horizontal, 24).padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .top)
