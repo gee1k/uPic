@@ -15,7 +15,7 @@ const template = fileURLToPath(new URL('../template/', import.meta.url));
 
 test('object.delete capability requires protocol 2 and passes manifest/archive validation', () => {
   assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: ['object.delete'] }), /protocol sdkVersion 2/);
-  const valid = manifest(undefined, { sdkVersion: 2, requiredCapabilities: ['object.delete'] });
+  const valid = manifest({ sdkVersion: 2, requiredCapabilities: ['object.delete'] });
   assert.doesNotThrow(() => validateManifest(valid));
   assert.deepEqual(readPackage(packageBytes(valid)).manifest.requiredCapabilities, ['object.delete']);
 });

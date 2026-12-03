@@ -32,7 +32,7 @@ npm --prefix PluginSDK run package
 | `webdav` | `app.upic.webdav` | `1.0.0` | `objectKey` | 支持 (`DELETE`) | WebDAV Basic 认证 PUT + 可选 `MKCOL` 自动建目录 |
 | `custom-http` | `app.upic.custom-http` | `1.0.0` | `serverAssigned` | 不支持 | 通用自定义 HTTP 接口：POST/PUT、JSON 请求头、multipart/binary/json-base64 与 JSON 路径/模板结果提取 |
 
-十个官方插件均声明协议 `2`、`metadata.localization` 与官方 Ed25519 签名更新源（`https://plugins.upic.svend.cc/updates/<id>.json`，对应发布包地址 `https://plugins.upic.svend.cc/updates/packages/<id>-1.0.0.upicplugin`），由插件资源提供完整中英文文案；支持远端删除的七个插件额外声明 `object.delete`（说明见 [OBJECT-DELETE.md](../PluginSDK/docs/OBJECT-DELETE.md)）。各插件按自身修改独立发版。打包产物位于 `dist/`，包含 `.upicplugin` ZIP 与本地 `catalog.json`；本地构建不会自动发布到远端。已有归档（包括 [releases/0.1.4](releases/0.1.4)）保留原字节不原地替换。
+十个官方插件均声明协议 `2`、`metadata.localization` 与官方 HTTPS + SHA-256 更新源（明文 JSON 元数据位于 `https://plugins.upic.svend.cc/updates/<id>.json`，包含 `{ "id", "version", "packageURL", "sha256" }`；对应 `.upicplugin` 发布包位于 `https://plugins.upic.svend.cc/updates/packages/<id>-1.0.0.upicplugin`），由插件资源提供完整中英文文案；支持远端删除的七个插件额外声明 `object.delete`（说明见 [OBJECT-DELETE.md](../PluginSDK/docs/OBJECT-DELETE.md)）。各插件按自身修改独立发版。打包产物位于 `dist/`，包含 `.upicplugin` ZIP 与本地 `catalog.json`；本地构建不会自动发布到远端。已有归档（包括 [releases/0.1.4](releases/0.1.4)）保留原字节不原地替换。
 
 目录本身可安装，ZIP 包含 `manifest.json`、`plugin.js`，以及 manifest 声明的 `locales/*.json`。源码、Node、SDK、测试不进入用户运行环境；ESM 只用于开发，运行时不加载模块、网络或文件。第三方同样可以使用[独立目录模板与 CLI](../PluginSDK/template/README.md)。
 

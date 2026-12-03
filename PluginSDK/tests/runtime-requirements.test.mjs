@@ -35,7 +35,7 @@ test('build and archive validation reject unknown, duplicate, malformed and exce
       const candidate = { ...original, sdkVersion: 2, requiredCapabilities };
       await writeFile(join(root, 'manifest.json'), JSON.stringify(candidate));
       await assert.rejects(bundlePlugin(root), /requiredCapabilities|runtime capability/);
-      assert.throws(() => readPackage(packageBytes(manifest(undefined, candidate))), /requiredCapabilities|runtime capability/);
+      assert.throws(() => readPackage(packageBytes(manifest(candidate))), /requiredCapabilities|runtime capability/);
     }
     assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: new Array(1) }), /requiredCapabilities/);
   } finally { await rm(root, { recursive: true, force: true }); }

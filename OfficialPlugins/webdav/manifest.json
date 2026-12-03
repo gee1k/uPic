@@ -7,7 +7,6 @@
   "description": "上传到支持 WebDAV 协议的服务器或网盘（如 Nextcloud、AList、群晖等），支持 MKCOL 自动建目录与远端删除。",
   "homepage": "https://datatracker.ietf.org/doc/html/rfc4918",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.webdav.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "entry": "plugin.js",
   "allowedHosts": [],
   "endpointFields": [

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,13 +9,13 @@ import { bundlePlugin, buildPlugin } from '../scripts/build.mjs';
 import { packagePlugin } from '../scripts/package.mjs';
 import { validateManifest, readPackage } from '../scripts/update-format.mjs';
 import { parseLocalizationCatalog, readLocalizationFiles, validateLocalizationManifest, localizationLimit } from '../scripts/localization.mjs';
-import { createSignedUpdate, verifySignedUpdate, rawPublicKey } from '../scripts/sign-update.mjs';
+import { createUpdateMetadata, verifyUpdateMetadata } from '../scripts/update-metadata.mjs';
 import { manifest, packageBytes } from './fixtures/package.mjs';
 
 const template = fileURLToPath(new URL('../template/', import.meta.url));
 const authorScript = fileURLToPath(new URL('../scripts/build.mjs', import.meta.url));
 const sharedCases = JSON.parse(await readFile(new URL('./fixtures/localization-manifests.json', import.meta.url), 'utf8'));
-const localized = overrides => manifest(undefined, { sdkVersion: 2, requiredCapabilities: ['metadata.localization'],
+const localized = overrides => manifest({ sdkVersion: 2, requiredCapabilities: ['metadata.localization'],
   defaultLocale: 'zh-Hans', localizations: { en: 'locales/en.json' },
   fields: [{ id: 'region', label: '区域', type: 'choice', required: true,
     options: [{ value: 'auto', label: '自动' }, { value: 'us-east-1', label: '美国东部' }] }], ...overrides });
@@ -24,7 +23,7 @@ const encode = value => Buffer.from(JSON.stringify(value));
 
 test('shared manifest localization declarations match native validity decisions', () => {
   for (const { name, valid, ...declarations } of sharedCases) {
-    const metadata = manifest(undefined, declarations);
+    const metadata = manifest(declarations);
     if (valid) assert.doesNotThrow(() => validateManifest(metadata), name);
     else assert.throws(() => validateManifest(metadata), undefined, name);
   }
@@ -65,21 +64,20 @@ test('catalog parsing rejects malformed UTF-8, JSON, flat-object violations and 
   assert.throws(() => parseLocalizationCatalog(Buffer.concat([exact, Buffer.from(' ')]), localized()), /size limit/);
 });
 
-test('archive and signed-update readers require valid declared catalogs, and authenticate their exact bytes', () => {
-  const { privateKey } = generateKeyPairSync('ed25519'), publicKey = rawPublicKey(privateKey);
-  const metadata = localized({ updatePublicKey: publicKey });
+test('archive and update-metadata readers require valid declared catalogs and hash their exact bytes', () => {
+  const metadata = localized();
   const archive = packageBytes(metadata, [['locales/en.json', encode({ 'plugin.name': 'Synthetic upload' })]]);
-  const offerURL = 'https://example.invalid/test.signed-1.2.3.upicplugin';
-  const envelope = createSignedUpdate(archive, offerURL, privateKey);
-  assert.equal(verifySignedUpdate(envelope, publicKey, archive).version, '1.2.3');
+  const offerURL = 'https://example.invalid/test.plugin-1.2.3.upicplugin';
+  const offer = createUpdateMetadata(archive, offerURL);
+  assert.equal(verifyUpdateMetadata(offer, archive).version, '1.2.3');
   const changed = packageBytes(metadata, [['locales/en.json', encode({ 'plugin.name': 'Changed translation' })]]);
-  assert.throws(() => verifySignedUpdate(envelope, publicKey, changed), /does not match/);
+  assert.throws(() => verifyUpdateMetadata(offer, changed), /does not match/);
   for (const entries of [[], [['locales/en.json', Buffer.from('{')]],
     [['locales/en.json', encode({ 'fields.missing.label': 'Unknown' })]],
     [['locales/en.json', Buffer.alloc(localizationLimit + 1, 0x20)]]]) {
     const invalid = packageBytes(metadata, entries);
     assert.throws(() => readPackage(invalid), /catalog/);
-    assert.throws(() => createSignedUpdate(invalid, offerURL, privateKey), /catalog/);
+    assert.throws(() => createUpdateMetadata(invalid, offerURL), /catalog/);
   }
 });
 

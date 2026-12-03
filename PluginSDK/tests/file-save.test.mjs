@@ -15,7 +15,7 @@ test('file save declarations agree with the native decoder and compatibility gat
   assert.equal(cases.length, 14);
   for (const fixture of cases) {
     const { name, valid, ...declaration } = fixture;
-    const value = manifest(undefined, declaration);
+    const value = manifest(declaration);
     if (valid) {
       assert.doesNotThrow(() => validateManifest(value), name);
       assert.deepEqual(readPackage(packageBytes(value)).manifest, JSON.parse(JSON.stringify(value)));
@@ -31,7 +31,7 @@ test('actual build and package CLIs require naming support before accepting eith
   try {
     await cp(join(sdkRoot, 'template'), directory, { recursive: true });
     for (const fileSaveCapability of ['filename', 'objectKey']) {
-      const value = manifest(undefined, { sdkVersion: 2, fileSaveCapability });
+      const value = manifest({ sdkVersion: 2, fileSaveCapability });
       await writeFile(join(directory, 'manifest.json'), JSON.stringify(value));
       const rejected = spawnSync(process.execPath, [join(sdkRoot, 'scripts/build.mjs'), '--plugin', directory], { encoding: 'utf8' });
       assert.notEqual(rejected.status, 0);

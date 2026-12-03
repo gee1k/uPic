@@ -7,7 +7,6 @@
   "description": "通过 GitHub Contents API 上传到仓库并支持远端删除，可搭配 jsDelivr 或自定义 CDN 域名访问。",
   "homepage": "https://docs.github.com/en/rest/repos/contents",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.github.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "entry": "plugin.js",
   "allowedHosts": [
     "api.github.com"

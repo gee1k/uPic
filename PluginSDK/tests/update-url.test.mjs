@@ -1,15 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { secureURL, readPackage } from '../scripts/update-format.mjs';
-import { createSignedUpdate, verifySignedUpdate, rawPublicKey } from '../scripts/sign-update.mjs';
+import { createUpdateMetadata, verifyUpdateMetadata } from '../scripts/update-metadata.mjs';
 import { manifest, packageBytes } from './fixtures/package.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('./fixtures/update-urls.json', import.meta.url)));
 const valueOf = vector => vector.url ?? vector.prefix + vector.unit.repeat(vector.count) + (vector.suffix ?? '');
 
-test('update URL validation shares native port and UTF-8 boundaries without rewriting signed queries', () => {
+test('update URL validation shares native port and UTF-8 boundaries without rewriting query strings', () => {
   assert.equal(vectors.length, 24);
   for (const vector of vectors) {
     const value = valueOf(vector);
@@ -21,24 +20,34 @@ test('update URL validation shares native port and UTF-8 boundaries without rewr
   assert.throws(() => secureURL('https://example.invalid/\ud800'), /HTTPS URL/);
 });
 
-test('publisher manifests, signing and independent signed-offer validation use the same URL gate', () => {
-  const { privateKey } = generateKeyPairSync('ed25519');
-  const key = rawPublicKey(privateKey), archive = packageBytes(manifest(key));
+test('manifests, update metadata generation, and verification use the same HTTPS URL gate', () => {
+  const archive = packageBytes(manifest());
   for (const vector of vectors) {
     const value = valueOf(vector);
-    const offer = { id: 'test.signed', version: '1.2.3', packageURL: value, sha256: 'a'.repeat(64) };
-    // Sign independently so malformed addresses reach verify's validation path.
-    const payload = Buffer.from(JSON.stringify(offer));
-    const signed = { payload: payload.toString('base64'), signature: sign(null, payload, privateKey).toString('base64') };
-    const withUpdateURL = packageBytes(manifest(key, { updateURL: value }));
+    const offer = { id: 'test.plugin', version: '1.2.3', packageURL: value, sha256: 'a'.repeat(64) };
+    const withUpdateURL = packageBytes(manifest({ updateURL: value }));
     if (vector.valid) {
       assert.equal(readPackage(withUpdateURL).manifest.updateURL, value, vector.name);
-      assert.equal(verifySignedUpdate(createSignedUpdate(archive, value, privateKey), key, archive).packageURL, value, vector.name);
-      assert.equal(verifySignedUpdate(signed, key).packageURL, value, vector.name);
+      assert.equal(verifyUpdateMetadata(createUpdateMetadata(archive, value), archive).packageURL, value, vector.name);
+      assert.equal(verifyUpdateMetadata(offer).packageURL, value, vector.name);
     } else {
       assert.throws(() => readPackage(withUpdateURL), undefined, vector.name);
-      assert.throws(() => createSignedUpdate(archive, value, privateKey), undefined, vector.name);
-      assert.throws(() => verifySignedUpdate(signed, key), undefined, vector.name);
+      assert.throws(() => createUpdateMetadata(archive, value), undefined, vector.name);
+      assert.throws(() => verifyUpdateMetadata(offer), undefined, vector.name);
     }
+  }
+});
+
+test('standard GitHub Releases and raw GitHub HTTPS URLs are accepted for update metadata and packages', () => {
+  const updateURL = 'https://raw.githubusercontent.com/alice/upic-plugin-demo/main/update.json';
+  const archive = packageBytes(manifest({ updateURL }));
+  for (const packageURL of [
+    'https://github.com/alice/upic-plugin-demo/releases/download/v1.2.3/test.plugin-1.2.3.upicplugin',
+    'https://objects.githubusercontent.com/github-production-release-asset-2e65be/12345/asset?X-Amz-Signature=Ab%2Fz%3D',
+    'https://plugins.upic.svend.cc/updates/packages/test.plugin-1.2.3.upicplugin',
+  ]) {
+    const offer = createUpdateMetadata(archive, packageURL);
+    assert.equal(offer.packageURL, packageURL);
+    assert.equal(verifyUpdateMetadata(offer, archive).packageURL, packageURL);
   }
 });

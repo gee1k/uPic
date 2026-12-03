@@ -36,6 +36,11 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
+      - name: Ensure npm supports OIDC Trusted Publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
+
       - name: Verify package metadata and tag version
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
@@ -86,7 +91,7 @@ jobs:
           TAR_LISTING="$(tar -tvzf "$TARBALL")"
           grep -Eq '^-..x.*package/scripts/build\.mjs$' <<< "$TAR_LISTING"
           grep -Eq '^-..x.*package/scripts/package\.mjs$' <<< "$TAR_LISTING"
-          grep -Eq '^-..x.*package/scripts/sign-update\.mjs$' <<< "$TAR_LISTING"
+          grep -Eq '^-..x.*package/scripts/update-metadata\.mjs$' <<< "$TAR_LISTING"
           cp -R PluginSDK/template "$SMOKE_DIR/consumer"
           cd "$SMOKE_DIR/consumer"
           npm init -y >/dev/null
@@ -95,23 +100,14 @@ jobs:
           npx --no-install upic-plugin-build --plugin .
           npx --no-install upic-plugin-build --plugin . --check
           npx --no-install upic-plugin-package --plugin . --out ./dist
-          npx --no-install upic-plugin-sign --help
+          npx --no-install upic-plugin-update --help
 
       - name: Publish @upic/plugin-sdk (dry run)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         working-directory: PluginSDK
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --dry-run --access public
 
-      - name: Publish @upic/plugin-sdk to npm
+      - name: Publish @upic/plugin-sdk to npm (OIDC Trusted Publishing)
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run) }}
         working-directory: PluginSDK
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "Error: NPM_TOKEN secret is required for publishing." >&2
-            exit 1
-          fi
-          npm publish --provenance --access public
+        run: npm publish --provenance --access public

@@ -1,111 +1,165 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, createHash, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdtemp, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createSignedUpdate, verifySignedUpdate, rawPublicKey } from '../scripts/sign-update.mjs';
+import { createUpdateMetadata, verifyUpdateMetadata } from '../scripts/update-metadata.mjs';
 import { readPackage } from '../scripts/update-format.mjs';
 import { manifest, packageBytes } from './fixtures/package.mjs';
 
-const url = 'https://example.invalid/test.signed-1.2.3.upicplugin';
+const url = 'https://github.com/example/test-plugin/releases/download/v1.2.3/test.plugin-1.2.3.upicplugin';
 function fixture(overrides) {
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const key = rawPublicKey(privateKey), archive = packageBytes(manifest(key, overrides));
-  return { privateKey, publicKey, key, archive };
+  return { archive: packageBytes(manifest(overrides)) };
 }
 
-test('signed metadata validates independently with Node crypto and hashes exact archive bytes', () => {
-  const f = fixture(), envelope = createSignedUpdate(f.archive, url, f.privateKey);
-  const payload = Buffer.from(envelope.payload, 'base64'), signature = Buffer.from(envelope.signature, 'base64');
-  assert.equal(verify(null, payload, f.publicKey, signature), true);
-  assert.deepEqual(JSON.parse(payload), { id: 'test.signed', version: '1.2.3', packageURL: url,
-    sha256: createHash('sha256').update(f.archive).digest('hex') });
-  assert.equal(verifySignedUpdate(envelope, f.key, f.archive).version, '1.2.3');
-});
-
-test('altered payload, signature, key and archive fail verification', () => {
-  const f = fixture(), envelope = createSignedUpdate(f.archive, url, f.privateKey);
-  const payload = Buffer.from(Buffer.from(envelope.payload, 'base64').toString('utf8') + ' ').toString('base64');
-  assert.throws(() => verifySignedUpdate({ ...envelope, payload }, f.key), /Signature verification failed/);
-  assert.throws(() => verifySignedUpdate({ ...envelope, signature: Buffer.alloc(64).toString('base64') }, f.key), /Signature verification failed/);
-  assert.throws(() => verifySignedUpdate(envelope, fixture().key), /Signature verification failed/);
-  const alteredArchive = packageBytes(manifest(f.key, { description: 'Changed bytes' }));
-  assert.throws(() => verifySignedUpdate(envelope, f.key, alteredArchive), /does not match/);
-  assert.throws(() => verifySignedUpdate({ ...envelope, signature: '!' }, f.key), /encoding/);
-});
-
-test('publisher metadata must declare the actual signer and secure update locations', () => {
+test('plain update metadata hashes exact archive bytes and supports GitHub Releases URLs', () => {
   const f = fixture();
-  for (const packageURL of ['http://example.invalid/p.zip', 'https://user:token@example.invalid/p.zip', 'https://@example.invalid/p.zip', 'https://example.invalid/p.zip#fragment', 'https://example.invalid/p.zip#']) {
-    assert.throws(() => createSignedUpdate(f.archive, packageURL, f.privateKey));
+  const offer = createUpdateMetadata(f.archive, url);
+  assert.deepEqual(offer, {
+    id: 'test.plugin',
+    version: '1.2.3',
+    packageURL: url,
+    sha256: createHash('sha256').update(f.archive).digest('hex'),
+  });
+  assert.deepEqual(Object.keys(offer), ['id', 'version', 'packageURL', 'sha256']);
+  assert.deepEqual(verifyUpdateMetadata(offer), offer);
+  assert.equal(verifyUpdateMetadata(offer, f.archive).version, '1.2.3');
+});
+
+test('altered metadata fields, legacy signed envelopes, and tampered archives fail verification', () => {
+  const f = fixture();
+  const offer = createUpdateMetadata(f.archive, url);
+  assert.throws(() => verifyUpdateMetadata({ ...offer, sha256: '0'.repeat(64) }, f.archive), /does not match/);
+  assert.throws(() => verifyUpdateMetadata({ ...offer, id: 'test.other' }, f.archive), /does not match/);
+  assert.throws(() => verifyUpdateMetadata({ ...offer, version: '1.2.4' }, f.archive), /does not match/);
+  assert.throws(() => verifyUpdateMetadata({ ...offer, sha256: 'not-hex' }), /SHA-256/);
+  assert.throws(() => verifyUpdateMetadata({ ...offer, version: '01.2.3' }), /Version/);
+  assert.throws(() => verifyUpdateMetadata({ payload: 'e30=', signature: 'AAAA' }), /plugin ID/);
+  assert.throws(() => verifyUpdateMetadata(null), /Invalid update metadata/);
+  assert.throws(() => verifyUpdateMetadata([]), /Invalid update metadata/);
+  const alteredArchive = packageBytes(manifest({ description: 'Changed bytes' }));
+  assert.throws(() => verifyUpdateMetadata(offer, alteredArchive), /does not match/);
+});
+
+test('update metadata requires HTTPS updateURL and HTTPS packageURL without credentials or fragments', () => {
+  const f = fixture();
+  for (const packageURL of [
+    'http://example.invalid/p.upicplugin',
+    'https://user:token@example.invalid/p.upicplugin',
+    'https://@example.invalid/p.upicplugin',
+    'https://example.invalid/p.upicplugin#fragment',
+    'https://example.invalid/p.upicplugin#',
+  ]) {
+    assert.throws(() => createUpdateMetadata(f.archive, packageURL));
   }
-  assert.throws(() => createSignedUpdate(f.archive, url, fixture().privateKey), /does not match the signing key/);
   const missingSource = fixture({ updateURL: undefined });
-  assert.throws(() => createSignedUpdate(missingSource.archive, url, missingSource.privateKey), /HTTPS/);
-  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  assert.throws(() => createSignedUpdate(f.archive, url, rsa.privateKey), /Ed25519/);
+  assert.throws(() => createUpdateMetadata(missingSource.archive, url), /HTTPS/);
+  for (const allowedURL of [
+    'https://github.com/alice/my-plugin/releases/download/v1.2.3/test.plugin-1.2.3.upicplugin',
+    'https://plugins.upic.svend.cc/updates/packages/test.plugin-1.2.3.upicplugin',
+  ]) {
+    assert.equal(createUpdateMetadata(f.archive, allowedURL).packageURL, allowedURL);
+  }
 });
 
 test('publishing rejects unsafe paths, duplicate entries and unsupported protocol versions', () => {
   const f = fixture();
-  assert.throws(() => readPackage(packageBytes(manifest(f.key), [['../escape', Buffer.from('x')]])), /Unsafe archive path/);
-  assert.throws(() => readPackage(packageBytes(manifest(f.key), [['PLUGIN.js', Buffer.from('x')]])), /Duplicate/);
-  assert.throws(() => readPackage(packageBytes(manifest(f.key, { version: '01.2.3' }))), /Version/);
-  assert.throws(() => readPackage(packageBytes(manifest(f.key, { sdkVersion: 99 }))), /protocol/);
-  const broken = Buffer.from(f.archive); broken[45] ^= 0xff;
+  assert.throws(() => readPackage(packageBytes(manifest(), [['../escape', Buffer.from('x')]])), /Unsafe archive path/);
+  assert.throws(() => readPackage(packageBytes(manifest(), [['PLUGIN.js', Buffer.from('x')]])), /Duplicate/);
+  assert.throws(() => readPackage(packageBytes(manifest({ version: '01.2.3' }))), /Version/);
+  assert.throws(() => readPackage(packageBytes(manifest({ sdkVersion: 99 }))), /protocol/);
+  const broken = Buffer.from(f.archive);
+  broken[45] ^= 0xff;
   assert.throws(() => readPackage(broken), /CRC/);
 });
 
 test('credential roles preserve old ABI fields and support arbitrary secret identifier names', () => {
-  const key = fixture().key;
   const field = { id: 'vendorAccountHandle', label: 'Access ID', type: 'secret', required: true };
   for (const credentialRole of [undefined, null, 'identifier', 'secret']) {
-    assert.doesNotThrow(() => readPackage(packageBytes(manifest(key, { fields: [{ ...field, credentialRole }] }))));
+    assert.doesNotThrow(() => readPackage(packageBytes(manifest({ fields: [{ ...field, credentialRole }] }))));
   }
-  for (const invalid of [{ ...field, credentialRole: 'oneTimeCode' },
-    { ...field, type: 'text', credentialRole: 'identifier' }]) {
-    assert.throws(() => readPackage(packageBytes(manifest(key, { fields: [invalid] }))), /credentialRole/);
+  for (const invalid of [
+    { ...field, credentialRole: 'oneTimeCode' },
+    { ...field, type: 'text', credentialRole: 'identifier' },
+  ]) {
+    assert.throws(() => readPackage(packageBytes(manifest({ fields: [invalid] }))), /credentialRole/);
   }
 });
 
-test('CLI exports public key, signs, verifies and refuses output overwrite without leaking private material', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'upic-signing-test-'));
+test('CLI generates, verifies, refuses overwrite without --force, and supports --force', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'upic-update-test-'));
   try {
-    const f = fixture(), keyFile = join(directory, 'test-key.pem'), packageFile = join(directory, 'test.upicplugin'), output = join(directory, 'update.json');
-    const pem = f.privateKey.export({ format: 'pem', type: 'pkcs8' });
-    await writeFile(keyFile, pem, { mode: 0o600 }); await writeFile(packageFile, f.archive);
-    const cli = fileURLToPath(new URL('../scripts/sign-update.mjs', import.meta.url));
+    const f = fixture();
+    const packageFile = join(directory, 'test.plugin-1.2.3.upicplugin');
+    const otherPackageFile = join(directory, 'other.upicplugin');
+    const output = join(directory, 'update.json');
+    await writeFile(packageFile, f.archive);
+    await writeFile(otherPackageFile, packageBytes(manifest({ description: 'Other bytes' })));
+    const cli = fileURLToPath(new URL('../scripts/update-metadata.mjs', import.meta.url));
     const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
-    assert.equal(run('public-key', '--private-key', keyFile).stdout.trim(), f.key);
-    const signed = run('sign', '--private-key', keyFile, '--package', packageFile, '--package-url', url, '--out', output);
-    assert.equal(signed.status, 0, signed.stderr); assert.ok(!signed.stdout.includes('PRIVATE KEY'));
-    assert.equal(run('verify', '--metadata', output, '--public-key', f.key, '--package', packageFile).status, 0);
-    assert.equal(run('verify', '--metadata', output, '--public-key', fixture().key).status, 1);
-    assert.equal(run('sign', '--private-key', keyFile, '--package', packageFile, '--package-url', url, '--out', keyFile).status, 1);
-    assert.equal(await readFile(keyFile, 'utf8'), pem);
+
+    const help = run('--help');
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /upic-plugin-update generate/);
+    assert.match(help.stdout, /upic-plugin-update verify/);
+
+    const generated = run('generate', '--package', packageFile, '--package-url', url, '--out', output);
+    assert.equal(generated.status, 0, generated.stderr);
+    const written = JSON.parse(await readFile(output, 'utf8'));
+    assert.deepEqual(written, {
+      id: 'test.plugin',
+      version: '1.2.3',
+      packageURL: url,
+      sha256: createHash('sha256').update(f.archive).digest('hex'),
+    });
+
+    const verifiedOnly = run('verify', '--metadata', output);
+    assert.equal(verifiedOnly.status, 0, verifiedOnly.stderr);
+    assert.equal(verifiedOnly.stdout.trim(), 'Verified test.plugin 1.2.3');
+
+    const verifiedWithPkg = run('verify', '--metadata', output, '--package', packageFile);
+    assert.equal(verifiedWithPkg.status, 0, verifiedWithPkg.stderr);
+    assert.match(verifiedWithPkg.stdout, /Verified test\.plugin 1\.2\.3 and archive/);
+
+    assert.equal(run('verify', '--metadata', output, '--package', otherPackageFile).status, 1);
+
+    const newURL = 'https://plugins.upic.svend.cc/updates/packages/test.plugin-1.2.3.upicplugin';
+    const refused = run('generate', '--package', packageFile, '--package-url', newURL, '--out', output);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /--force/);
+    assert.equal(JSON.parse(await readFile(output, 'utf8')).packageURL, url);
+
+    const forced = run('generate', '--package', packageFile, '--package-url', newURL, '--out', output, '--force');
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.equal(JSON.parse(await readFile(output, 'utf8')).packageURL, newURL);
+
+    // Removed Ed25519 commands/flags must fail cleanly.
+    assert.equal(run('sign', '--package', packageFile, '--package-url', url, '--out', join(directory, 'bad.json')).status, 1);
+    assert.equal(run('public-key').status, 1);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test('CLI runs reliably when invoked through an executable bin symlink', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'upic-signing-symlink-'));
+  const directory = await mkdtemp(join(tmpdir(), 'upic-update-symlink-'));
   try {
-    const f = fixture(), keyFile = join(directory, 'test-key.pem'), packageFile = join(directory, 'test.upicplugin'), output = join(directory, 'update.json');
-    await writeFile(keyFile, f.privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+    const f = fixture();
+    const packageFile = join(directory, 'test.plugin-1.2.3.upicplugin');
+    const output = join(directory, 'update.json');
     await writeFile(packageFile, f.archive);
-    const cli = fileURLToPath(new URL('../scripts/sign-update.mjs', import.meta.url));
-    const binLink = join(directory, 'upic-plugin-sign');
+    const cli = fileURLToPath(new URL('../scripts/update-metadata.mjs', import.meta.url));
+    const binLink = join(directory, 'upic-plugin-update');
     await symlink(cli, binLink);
     const run = (...args) => spawnSync(binLink, args, { encoding: 'utf8' });
-    const pub = run('public-key', '--private-key', keyFile);
-    assert.equal(pub.status, 0, pub.stderr);
-    assert.equal(pub.stdout.trim(), f.key);
-    const signed = run('sign', '--private-key', keyFile, '--package', packageFile, '--package-url', url, '--out', output);
-    assert.equal(signed.status, 0, signed.stderr);
-    const verified = run('verify', '--metadata', output, '--public-key', f.key, '--package', packageFile);
+    const help = run('--help');
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /upic-plugin-update/);
+    const generated = run('generate', '--package', packageFile, '--package-url', url, '--out', output);
+    assert.equal(generated.status, 0, generated.stderr);
+    const verified = run('verify', '--metadata', output, '--package', packageFile);
     assert.equal(verified.status, 0, verified.stderr);
-    assert.match(verified.stdout, /Verified test\.signed 1\.2\.3 and archive/);
+    assert.match(verified.stdout, /Verified test\.plugin 1\.2\.3 and archive/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

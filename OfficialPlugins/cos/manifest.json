@@ -52,7 +52,6 @@
   "description": "上传到腾讯云 COS 存储桶，使用自己的域名分享。",
   "homepage": "https://cloud.tencent.com/document/product/436/7778",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.cos.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "requiredCapabilities": [
     "upload.naming",
     "metadata.localization",

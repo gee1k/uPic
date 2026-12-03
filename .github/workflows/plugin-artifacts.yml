@@ -21,26 +21,20 @@ on:
           - webdav
           - custom-http
       package_base_url:
-        description: Base HTTPS URL for immutable .upicplugin package files (no redirects)
+        description: Base HTTPS URL for immutable .upicplugin package files
         type: string
         required: true
         default: https://plugins.upic.svend.cc/updates/packages
-      sign_updates:
-        description: Sign update metadata with UPIC_PLUGIN_SIGNING_KEY secret when configured
-        type: boolean
-        required: false
-        default: true
       publish_to_r2:
-        description: Publish signed packages and update metadata to Cloudflare R2 (requires sign_updates=true and R2 secrets)
+        description: Publish packages and plain HTTPS+SHA-256 update metadata to Cloudflare R2 (requires R2 secrets)
         type: boolean
         required: false
         default: false
 
-# This workflow prepares downloadable release artifacts (packages/ and updates/)
-# and optionally publishes signed releases directly to Cloudflare R2 when
-# publish_to_r2 is true (default false for safe dry-runs). It has no repository
-# write permission or npm credentials. Optional Ed25519 signing runs when
-# sign_updates is true and the UPIC_PLUGIN_SIGNING_KEY secret is configured.
+# This workflow prepares downloadable release artifacts (packages/ and plain
+# HTTPS + SHA-256 updates/) and optionally publishes them directly to Cloudflare
+# R2 when publish_to_r2 is true (default false for safe dry-runs). It has no
+# repository write permission or npm credentials.
 permissions:
   contents: read
 
@@ -53,20 +47,13 @@ jobs:
         if: ${{ inputs.publish_to_r2 == true }}
         shell: bash
         env:
-          SIGN_UPDATES: ${{ inputs.sign_updates }}
-          UPIC_PLUGIN_SIGNING_KEY: ${{ secrets.UPIC_PLUGIN_SIGNING_KEY }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          if [ "${SIGN_UPDATES}" != "true" ]; then
-            echo "::error::publish_to_r2=true requires sign_updates=true."
-            exit 1
-          fi
           missing=()
-          [ -n "${UPIC_PLUGIN_SIGNING_KEY}" ] || missing+=("UPIC_PLUGIN_SIGNING_KEY")
           [ -n "${R2_ACCOUNT_ID}" ] || missing+=("R2_ACCOUNT_ID")
           [ -n "${R2_BUCKET}" ] || missing+=("R2_BUCKET")
           [ -n "${R2_ACCESS_KEY_ID}" ] || missing+=("R2_ACCESS_KEY_ID")
@@ -163,13 +150,12 @@ jobs:
             if (
               sourceManifest.id !== archiveManifest.id ||
               sourceManifest.version !== archiveManifest.version ||
-              sourceManifest.updateURL !== archiveManifest.updateURL ||
-              sourceManifest.updatePublicKey !== archiveManifest.updatePublicKey
+              sourceManifest.updateURL !== archiveManifest.updateURL
             ) {
               throw new Error(`Source manifest disagrees with packaged archive for ${plugin.id}`);
             }
-            if (!sourceManifest.updateURL || !sourceManifest.updatePublicKey) {
-              throw new Error(`Missing updateURL or updatePublicKey in ${plugin.id} manifest`);
+            if (!sourceManifest.updateURL) {
+              throw new Error(`Missing updateURL in ${plugin.id} manifest`);
             }
             const updateURL = secureURL(sourceManifest.updateURL);
             const packageURL = secureURL(`${normalizedBaseURL}/${plugin.file}`);
@@ -181,14 +167,12 @@ jobs:
               packageFile: plugin.file,
               packageURL,
               updateURL,
-              updatePublicKey: sourceManifest.updatePublicKey,
               sha256,
             });
           }
 
           const updateCatalog = {
             schemaVersion: 1,
-            signed: false,
             packageBaseURL: normalizedBaseURL,
             plugins: catalogEntries,
           };
@@ -198,51 +182,12 @@ jobs:
           );
           console.log(`Prepared ${catalogEntries.length} package(s) in ${packagesDir}; nothing was published.`);
           JS
-      - name: Sign and verify update metadata
-        shell: bash
-        env:
-          SIGN_UPDATES: ${{ inputs.sign_updates }}
-          PUBLISH_TO_R2: ${{ inputs.publish_to_r2 }}
-          UPIC_PLUGIN_SIGNING_KEY: ${{ secrets.UPIC_PLUGIN_SIGNING_KEY }}
+      - name: Generate and verify update metadata
         run: |
-          set -euo pipefail
-          if [ "${SIGN_UPDATES}" != "true" ]; then
-            if [ "${PUBLISH_TO_R2}" = "true" ]; then
-              echo "::error::publish_to_r2=true requires sign_updates=true."
-              exit 1
-            fi
-            echo "Signing disabled by sign_updates input; skipping Ed25519 update metadata."
-            exit 0
-          fi
-          if [ -z "${UPIC_PLUGIN_SIGNING_KEY}" ]; then
-            if [ "${PUBLISH_TO_R2}" = "true" ]; then
-              echo "::error::UPIC_PLUGIN_SIGNING_KEY secret is required when publish_to_r2=true."
-              exit 1
-            fi
-            echo "::notice::UPIC_PLUGIN_SIGNING_KEY secret is not configured; skipping Ed25519 update signing."
-            exit 0
-          fi
-
-          umask 077
-          KEY_FILE="$(mktemp "${RUNNER_TEMP}/upic-signing-key.XXXXXX")"
-          chmod 600 "${KEY_FILE}"
-          echo "UPIC_SIGNING_KEY_FILE=${KEY_FILE}" >> "${GITHUB_ENV}"
-          printf '%s\n' "${UPIC_PLUGIN_SIGNING_KEY}" > "${KEY_FILE}"
-          unset UPIC_PLUGIN_SIGNING_KEY
-
-          KEY_FILE="${KEY_FILE}" node --input-type=module <<'JS'
-          import { readFile, writeFile } from 'node:fs/promises';
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
           import { execFileSync } from 'node:child_process';
           import { join } from 'node:path';
-
-          const keyFile = process.env.KEY_FILE;
-          if (!keyFile) throw new Error('Missing temporary signing key path');
-
-          const derivedPublicKey = execFileSync(
-            process.execPath,
-            ['PluginSDK/scripts/sign-update.mjs', 'public-key', '--private-key', keyFile],
-            { encoding: 'utf8' }
-          ).trim();
 
           const updatesDir = 'artifacts/plugin-release/updates';
           const packagesDir = 'artifacts/plugin-release/packages';
@@ -250,26 +195,15 @@ jobs:
           const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
 
           for (const plugin of catalog.plugins) {
-            const slug = plugin.id.replace(/^app\.upic\./, '');
-            const manifest = JSON.parse(
-              await readFile(join('OfficialPlugins', slug, 'manifest.json'), 'utf8')
-            );
-            if (manifest.updatePublicKey !== derivedPublicKey || plugin.updatePublicKey !== derivedPublicKey) {
-              throw new Error(
-                `Signing key public key does not match manifest updatePublicKey for ${plugin.id}`
-              );
-            }
-
             const packagePath = join(packagesDir, plugin.packageFile);
             const metadataPath = join(updatesDir, `${plugin.id}.json`);
             execFileSync(
               process.execPath,
               [
-                'PluginSDK/scripts/sign-update.mjs',
-                'sign',
+                'PluginSDK/scripts/update-metadata.mjs',
+                'generate',
                 '--package', packagePath,
                 '--package-url', plugin.packageURL,
-                '--private-key', keyFile,
                 '--out', metadataPath,
               ],
               { stdio: 'inherit' }
@@ -277,49 +211,27 @@ jobs:
             execFileSync(
               process.execPath,
               [
-                'PluginSDK/scripts/sign-update.mjs',
+                'PluginSDK/scripts/update-metadata.mjs',
                 'verify',
                 '--metadata', metadataPath,
-                '--public-key', manifest.updatePublicKey,
                 '--package', packagePath,
               ],
               { stdio: 'inherit' }
             );
           }
 
-          catalog.signed = true;
-          await writeFile(catalogPath, JSON.stringify(catalog, null, 2) + '\n');
-          console.log(`Signed and verified ${catalog.plugins.length} update metadata file(s).`);
+          console.log(`Generated and verified ${catalog.plugins.length} update metadata file(s).`);
           JS
-      - name: Scrub temporary signing key
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          candidates=()
-          if [ -n "${UPIC_SIGNING_KEY_FILE:-}" ]; then
-            candidates+=("${UPIC_SIGNING_KEY_FILE}")
-          fi
-          if [ -n "${RUNNER_TEMP:-}" ]; then
-            candidates+=("${RUNNER_TEMP}"/upic-signing-key.*)
-          fi
-          for path in ${candidates[@]+"${candidates[@]}"}; do
-            if [ -f "${path}" ]; then
-              node -e 'const fs = require("node:fs"); const p = process.argv[1]; const size = fs.statSync(p).size; fs.writeFileSync(p, Buffer.alloc(size)); fs.unlinkSync(p);' "${path}"
-            fi
-          done
       - uses: actions/upload-artifact@v7
         with:
           name: plugin-release-candidate-${{ inputs.plugin }}-${{ github.run_number }}
           path: artifacts/plugin-release/
           if-no-files-found: error
           retention-days: 14
-      - name: Publish signed packages and update metadata to Cloudflare R2
+      - name: Publish packages and update metadata to Cloudflare R2
         if: ${{ success() && inputs.publish_to_r2 == true }}
         shell: bash
         env:
-          SIGN_UPDATES: ${{ inputs.sign_updates }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -330,10 +242,6 @@ jobs:
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
           set -euo pipefail
-          if [ "${SIGN_UPDATES}" != "true" ]; then
-            echo "::error::Refusing to publish unsigned artifacts; sign_updates must be true."
-            exit 1
-          fi
           for var in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
             if [ -z "${!var:-}" ]; then
               echo "::error::Missing required R2 credential environment variable."
@@ -349,12 +257,10 @@ jobs:
           import { readFile } from 'node:fs/promises';
           import { createHash } from 'node:crypto';
           import { join, basename } from 'node:path';
+          import { verifyUpdateMetadata } from './PluginSDK/scripts/update-metadata.mjs';
 
           const catalogPath = 'artifacts/plugin-release/updates/catalog.json';
           const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-          if (catalog.signed !== true) {
-            throw new Error('Refusing to publish: updates/catalog.json is not marked signed.');
-          }
           if (!Array.isArray(catalog.plugins) || catalog.plugins.length === 0) {
             throw new Error('Refusing to publish: updates/catalog.json contains no plugins.');
           }
@@ -373,18 +279,15 @@ jobs:
               throw new Error(`Package SHA-256 mismatch for ${plugin.id}`);
             }
             const metaPath = join('artifacts/plugin-release/updates', `${plugin.id}.json`);
-            const envelope = JSON.parse(await readFile(metaPath, 'utf8'));
-            if (typeof envelope.payload !== 'string' || typeof envelope.signature !== 'string') {
-              throw new Error(`Missing signed update envelope for ${plugin.id}`);
-            }
-            const offer = JSON.parse(Buffer.from(envelope.payload, 'base64').toString('utf8'));
+            const rawOffer = JSON.parse(await readFile(metaPath, 'utf8'));
+            const offer = verifyUpdateMetadata(rawOffer, pkgBytes);
             if (
               offer.id !== plugin.id ||
               offer.version !== plugin.version ||
               offer.packageURL !== plugin.packageURL ||
               offer.sha256 !== plugin.sha256
             ) {
-              throw new Error(`Signed metadata does not match catalog for ${plugin.id}`);
+              throw new Error(`Update metadata does not match catalog for ${plugin.id}`);
             }
             console.log(`${plugin.id}\t${plugin.packageFile}`);
           }
@@ -392,7 +295,7 @@ jobs:
           )"
 
           if [ -z "${publish_list}" ]; then
-            echo "::error::No signed plugins found to publish."
+            echo "::error::No plugins found to publish."
             exit 1
           fi
 
@@ -413,7 +316,7 @@ jobs:
             echo "Uploaded package: ${package_file}"
           done <<< "${publish_list}"
 
-          # Upload signed per-plugin update metadata (excluding catalog.json) AFTER
+          # Upload per-plugin update metadata (excluding catalog.json) AFTER
           # all corresponding .upicplugin packages exist in R2.
           while IFS=$'\t' read -r plugin_id package_file; do
             [ -n "${plugin_id}" ] || continue
@@ -428,4 +331,4 @@ jobs:
             published_count=$((published_count + 1))
           done <<< "${publish_list}"
 
-          echo "Published ${published_count} signed plugin package(s) and update metadata file(s) to Cloudflare R2."
+          echo "Published ${published_count} plugin package(s) and update metadata file(s) to Cloudflare R2."

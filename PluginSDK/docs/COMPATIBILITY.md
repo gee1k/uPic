@@ -1,6 +1,6 @@
 # 插件协议与运行时能力
 
-SDK 0.14.0，核查日期 2026-10-04。`sdkVersion` 是 manifest 的协议版本，不是 npm 版本、App 营销版本或功能数量。原生宿主支持协议 1、2；协议 2 增加可靠的运行时能力门禁，继续使用相同的同步 `prepareUpload(ctx)` / `finishUpload(ctx)`、JSON 字段，原有 crypto 位置参数保持兼容；新原语使用命名选项对象。
+SDK 0.15.0，核查日期 2026-12-03。`sdkVersion` 是 manifest 的协议版本，不是 npm 版本、App 营销版本或功能数量。原生宿主支持协议 1、2；协议 2 增加可靠的运行时能力门禁，继续使用相同的同步 `prepareUpload(ctx)` / `finishUpload(ctx)`、JSON 字段，原有 crypto 位置参数保持兼容；新原语使用命名选项对象。
 
 ## 声明和拒绝规则
 
@@ -64,23 +64,23 @@ SDK 0.14.0 的插件语言目录使当前六个官方包都要求协议 2 的 `m
 
 文件缺失或损坏时，可重新导入原始版本包：只有内容摘要与本机原登记值完全一致，宿主才以完整临时目录原子恢复该版本。同版本不同内容仍拒绝；失败时不改变原目录或登记状态。精确原包恢复保留信任、权限、更新来源、停用状态、自动更新设置和固定版本；撤销过的信任不会恢复。修复后的旧任务继续使用自己的固定版本并通过完整执行授权。详见[原包修复](UPDATES.md)。
 
-也可手动安装一个新的、内容完整的修复版本。若旧可信 manifest 无法核实，宿主移除该插件的更新来源授权并关闭自动更新，保留已撤销标记；即使新包声明相同公钥，也不会自动重新绑定。信任新版本与重新确认更新来源是不同操作，新包不改变旧任务引用的版本。宿主不会自动删除旧损坏包。
+也可手动安装一个新的、内容完整的修复版本。若旧可信 manifest 无法核实，宿主移除该插件的更新来源授权并关闭自动更新，保留已撤销标记；即使新包声明相同更新地址，也不会自动重新绑定。信任新版本与重新确认更新来源是不同操作，新包不改变旧任务引用的版本。宿主不会自动删除旧损坏包。
 
 ## 作者工具和验证范围
 
-`bundlePlugin`、单插件 CLI、ZIP 校验与签名发布工具共享同一份协议/能力声明检查。类型 `UPicRuntimeCapability` 仅暴露已实现名称；JSDoc 检查不能替代 JSON manifest 校验。运行时仍由 Swift 独立验证，不把 Node 工具当作安全边界。
+`bundlePlugin`、单插件 CLI、ZIP 校验与更新元数据工具共享同一份协议/能力声明检查。类型 `UPicRuntimeCapability` 仅暴露已实现名称；JSDoc 检查不能替代 JSON manifest 校验。运行时仍由 Swift 独立验证，不把 Node 工具当作安全边界。
 
 协议 1 的源码生成格式与 banner 保持 0.3.0 的确定性输出，以免工具元数据变化重写已冻结安装包；当前 SDK 工具版本从 package.json 读取。协议 2 使用新 banner，运行接口仍兼容 hook ABI 1。
 
-回归覆盖旧 manifest 解码、协议 1 / 2 的真实 QuickJS 调用、未知/重复/超长能力拒绝、能力要求与信任/网络权限相互独立、签名升级审查和 checkpoint 授权复查。旧 App 的拒绝依据已核查的 `sdkVersion == 1` 实现；没有运行历史 App 二进制，也没有据此宣称完成真实设备自动更新验收。
+回归覆盖旧 manifest 解码、协议 1 / 2 的真实 QuickJS 调用、未知/重复/超长能力拒绝、能力要求与信任/网络权限相互独立、更新升级审查和 checkpoint 授权复查。旧 App 的拒绝依据已核查的 `sdkVersion == 1` 实现；没有运行历史 App 二进制，也没有据此宣称完成真实设备自动更新验收。
 
 ## 独立工程与平台边界
 
-独立插件工程可直接通过 `npm install --save-dev @upic/plugin-sdk` 安装 SDK（完整流程见[模板说明](../template/README.md)），无需克隆 `gee1k/uPic`；如需测试未发布的 SDK 源码变更，仍可在 `PluginSDK/` 运行 `npm pack` 生成本地 tarball 安装。所需 Node 范围是 22.13 及以上的 22.x，或 24 及以上。已安装包包含 `src/`、生成的 `.d.mts`、`types.d.ts`、`template/`、`examples/`、作者脚本（含 `upic-plugin-build`、`upic-plugin-package`、`upic-plugin-sign` 三个 CLI）与文档，不包含仓库测试、Python/OpenSSL oracle、顶层 TypeScript 配置或 `OfficialPlugins/`。第三方插件可在社区扩展仓库与注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins) 发布与登记。
+独立插件工程可直接通过 `npm install --save-dev @upic/plugin-sdk` 安装 SDK（完整流程见[模板说明](../template/README.md)），无需克隆 `gee1k/uPic`；如需测试未发布的 SDK 源码变更，仍可在 `PluginSDK/` 运行 `npm pack` 生成本地 tarball 安装。所需 Node 范围是 22.13 及以上的 22.x，或 24 及以上。已安装包包含 `src/`、生成的 `.d.mts`、`types.d.ts`、`template/`、`examples/`、作者脚本（含 `upic-plugin-build`、`upic-plugin-package`、`upic-plugin-update` 三个 CLI）与文档，不包含仓库测试、Python/OpenSSL oracle、顶层 TypeScript 配置或 `OfficialPlugins/`。第三方插件可在社区扩展仓库与注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins) 发布与登记。
 
 | 使用位置 | 正确入口 |
 | --- | --- |
-| 独立插件工程 | 模板 `tsconfig.json` + 自己安装的 TypeScript；`npx --no-install tsc --project tsconfig.json`，然后 `npx --no-install upic-plugin-build --plugin .`、`npx --no-install upic-plugin-package --plugin . --out ./dist` 与 `npx --no-install upic-plugin-sign ...` |
+| 独立插件工程 | 模板 `tsconfig.json` + 自己安装的 TypeScript；`npx --no-install tsc --project tsconfig.json`，然后 `npx --no-install upic-plugin-build --plugin .`、`npx --no-install upic-plugin-package --plugin . --out ./dist` 与可选的 `npx --no-install upic-plugin-update generate ...` |
 | 已安装的合成示例 | 将 `examples/<name>/manifest.json` 和 `plugin.mjs` 复制到自己的工程，同时复制 `template/tsconfig.json`；按模板安装依赖并执行同样命令，不直接修改 `node_modules` |
 | SDK 源码仓库 | `npm ci` 后运行 `npm run check`；独立 Python/OpenSSL 校验从该目录的 `tests/` 运行；省略 `--plugin` 才表示构建仓库的官方集合 |
 

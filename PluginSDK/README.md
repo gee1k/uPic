@@ -1,8 +1,8 @@
-# uPic Plugin SDK 0.14.0
+# uPic Plugin SDK 0.15.0
 
 SDK 提供服务商无关的 ESM 工具、完整 JSDoc/ABI 类型、构建和发布工具。每个插件自己实现请求、签名、规范化和响应处理；SDK 不包含 S3、OSS、COS、七牛或其他服务商协议。
 
-源代码使用 `.mjs`。开发时由锁定版本的 esbuild 静态打包与 tree shaking，输出 QuickJS 可执行的独立 `plugin.js`。用户设备不需要 Node、npm、模块加载器或单独安装 SDK。SDK `0.14.0` 是开发工具版本，manifest 的 `sdkVersion` 是插件协议版本；两者独立。宿主接受协议 1 和 2，二者共享原有同步 hook / JSON 接口。
+源代码使用 `.mjs`。开发时由锁定版本的 esbuild 静态打包与 tree shaking，输出 QuickJS 可执行的独立 `plugin.js`。用户设备不需要 Node、npm、模块加载器或单独安装 SDK。SDK `0.15.0` 是开发工具版本，manifest 的 `sdkVersion` 是插件协议版本；两者独立。宿主接受协议 1 和 2，二者共享原有同步 hook / JSON 接口。
 
 此前 `UPicSDK` 已经随每个插件内嵌，因此服务商修改原本就可以通过独立插件更新交付。本次重构修正的是代码归属与多余依赖：删除全局 `UPicSDK`，服务协议只存在于对应插件，产物只内嵌实际使用的通用函数。已有 ABI 1 安装包仍能由宿主执行；宿主接口不变。
 
@@ -29,7 +29,7 @@ SDK 提供服务商无关的 ESM 工具、完整 JSDoc/ABI 类型、构建和发
 | `examples/binary-metadata/` | 显式编码小数据摘要/HMAC 的合成签名示例 |
 | `examples/ecdsa-metadata/` | P-256/SHA-256 签名与验签的合成示例 |
 | `examples/password-metadata/` | PBKDF2-HMAC-SHA256 派生的合成示例 |
-| `scripts/` | 单插件/官方集合的 ESM 构建、确定性 ZIP、签名更新工具 |
+| `scripts/` | 单插件/官方集合的 ESM 构建、确定性 ZIP、HTTPS 更新元数据工具 |
 | `../OfficialPlugins/<service>/` | 自己的 `plugin.mjs`、可选 `signing.mjs`、manifest 和生成产物 |
 
 ## 编写插件
@@ -72,7 +72,7 @@ export function finishUpload(ctx) {
 
 这些是作者工具的静态约束，不执行插件代码，不证明所有返回路径都是合法 JSON，也不承诺识别任意间接代码生成。开发和 CI 必须继续执行 JSDoc `checkJs`；原生宿主在真正执行时检查返回类型、权限、内存和时间限制。打包器不是运行时沙箱。
 
-所有公共工具及重要内部函数都有 JSDoc。`npm run typecheck` 使用 TypeScript 严格 `checkJs` 检查公共运行时工具、官方插件和模板，文档中的参数类型参与检查。完整字段说明见 [types.d.ts](types.d.ts)，工具参数与异常见对应 `.mjs`；不需要另写重复的函数类型声明。分发包携带 TypeScript 从 JSDoc 生成的 `.d.mts`，外部项目无需检查 `node_modules` 内的 JS 源码。修改公共 JSDoc 后运行 `npm run build:types`；`npm run check:types` 和 `npm pack` 的 prepack 检查会拒绝过期声明。真实 tarball 安装回归覆盖模板的严格类型检查、全部公共导出及本地 `upic-plugin-build` / `upic-plugin-package` / `upic-plugin-sign`。`endpoint`/`target` 拒绝基址中的编码斜杠 `%2F`、编码反斜杠 `%5C` 和原始反斜杠，不会静默改变路由层级。层级分隔符必须写为 `/`；空格、Unicode、`%25` 及表示字面 `%2F` 的 `%252F` 仍保留。需要把编码分隔符作为路由数据的服务应自行实现 URL 处理，不使用这两个 helper。
+所有公共工具及重要内部函数都有 JSDoc。`npm run typecheck` 使用 TypeScript 严格 `checkJs` 检查公共运行时工具、官方插件和模板，文档中的参数类型参与检查。完整字段说明见 [types.d.ts](types.d.ts)，工具参数与异常见对应 `.mjs`；不需要另写重复的函数类型声明。分发包携带 TypeScript 从 JSDoc 生成的 `.d.mts`，外部项目无需检查 `node_modules` 内的 JS 源码。修改公共 JSDoc 后运行 `npm run build:types`；`npm run check:types` 和 `npm pack` 的 prepack 检查会拒绝过期声明。真实 tarball 安装回归覆盖模板的严格类型检查、全部公共导出及本地 `upic-plugin-build` / `upic-plugin-package` / `upic-plugin-update`。`endpoint`/`target` 拒绝基址中的编码斜杠 `%2F`、编码反斜杠 `%5C` 和原始反斜杠，不会静默改变路由层级。层级分隔符必须写为 `/`；空格、Unicode、`%25` 及表示字面 `%2F` 的 `%252F` 仍保留。需要把编码分隔符作为路由数据的服务应自行实现 URL 处理，不使用这两个 helper。
 
 ## 通用工具
 
@@ -166,7 +166,7 @@ npm --prefix PluginSDK run package
 
 `check` 依次检查 JSDoc 类型、产物是否过期、协议/发布/构建回归。构建测试还验证各包没有其他服务的代码、未使用工具被移除、模块依赖不可跨插件、两个 ABI globals、不同绝对目录构建及 ZIP 字节一致。Node VM 中不注入 Node、DOM、URL、fetch 或定时器；这不替代 QuickJS、URLSession 和实际云端验证。
 
-第三方开发不需要克隆 `gee1k/uPic`、复制官方目录或写仓库相对 SDK 导入。在独立工程中直接从 npm 安装 `@upic/plugin-sdk` 与 TypeScript，使用包内三个 CLI（完整起步步骤见[模板说明](template/README.md)）：
+第三方开发不需要克隆 `gee1k/uPic`、复制官方目录或写仓库相对 SDK 导入。在独立工程中直接从 npm 安装 `@upic/plugin-sdk` 与 TypeScript，构建打包后直接把 `.upicplugin` 上传到 **GitHub Releases**（或 Cloudflare R2 / CDN）；如需支持自动检查更新，可在 `manifest.json` 填写 HTTPS `updateURL`，再用 `upic-plugin-update generate` 生成明文 `{ id, version, packageURL, sha256 }` JSON（无需维护任何签名密钥，完整步骤见[模板说明](template/README.md)与[更新发布](docs/UPDATES.md)）：
 
 ```sh
 npm init -y
@@ -175,7 +175,7 @@ npx --no-install tsc --project tsconfig.json
 npx --no-install upic-plugin-build --plugin .
 npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
-npx --no-install upic-plugin-sign --help
+npx --no-install upic-plugin-update --help
 ```
 
 安装包内含 `template/` 与 `examples/` 作为起步参考。第三方插件可通过社区扩展仓库与插件注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins) 发布、索引与分享。若在 `gee1k/uPic` 源码仓库内联调未发布的 SDK，也可直接调用仓库脚本：
@@ -184,12 +184,12 @@ npx --no-install upic-plugin-sign --help
 node PluginSDK/scripts/build.mjs --plugin /path/to/my-plugin
 node PluginSDK/scripts/build.mjs --plugin /path/to/my-plugin --check
 node PluginSDK/scripts/package.mjs --plugin /path/to/my-plugin --out /path/to/releases
-node PluginSDK/scripts/sign-update.mjs --help
+node PluginSDK/scripts/update-metadata.mjs --help
 ```
 
-单插件命令只处理指定目录。省略 `--plugin` 则处理源码仓库中的官方集合；tarball 不含这个兄弟目录，独立作者必须传 `--plugin`。上方 `npm run check` / Python 命令也仅用于源码仓库，不能在已安装的 `node_modules` 包中运行完整测试。示例复用、运行环境和平台边界见[独立工程说明](docs/COMPATIBILITY.md#独立工程与平台边界)。`package` 先重新构建，输出 ZIP 包含根目录 `manifest.json`、`plugin.js` 及可选声明的 `locales/*.json`；固定时间戳、文件顺序、ZIP STORE 编码保证同输入同字节。输出的 `catalog.json` 只是本地校验清单，不是已部署更新源或发布者签名。
+单插件命令只处理指定目录。省略 `--plugin` 则处理源码仓库中的官方集合；tarball 不含这个兄弟目录，独立作者必须传 `--plugin`。上方 `npm run check` / Python 命令也仅用于源码仓库，不能在已安装的 `node_modules` 包中运行完整测试。示例复用、运行环境和平台边界见[独立工程说明](docs/COMPATIBILITY.md#独立工程与平台边界)。`package` 先重新构建，输出 ZIP 包含根目录 `manifest.json`、`plugin.js` 及可选声明的 `locales/*.json`；固定时间戳、文件顺序、ZIP STORE 编码保证同输入同字节。输出的 `catalog.json` 只是本地校验清单，不是已部署的 `updateURL` 元数据。
 
-同路径已有完全相同的 ZIP 时可重复打包；同 ID/version 但字节不同则默认拒绝，提示增加 `manifest.version`。只为尚未发布的本地开发产物提供 `--overwrite`；它不会让宿主 catalog 接受同版本异内容，也不能覆盖已经部署的发行规则。签名更新工具不启用这个选项。成功输出通过同目录临时文件及原子链接/替换写入，失败不会把半个 ZIP 留在最终路径。
+同路径已有完全相同的 ZIP 时可重复打包；同 ID/version 但字节不同则默认拒绝，提示增加 `manifest.version`。只为尚未发布的本地开发产物提供 `--overwrite`；它不会让宿主 catalog 接受同版本异内容，也不能覆盖已经部署的发行规则。`upic-plugin-update generate` 默认也拒绝覆盖已有元数据文件，仅在显式传入 `--force` 时覆盖本地文件。成功输出通过同目录临时文件及原子链接/替换写入，失败不会把半个 ZIP 留在最终路径。
 
 构建和打包都校验 manifest 的字段类型。`defaultValue` 包括 toggle 的默认值均为字符串（例如 `"true"`），不能写 JSON 布尔值；`placeholder` / `help` 为字符串，choice `options` 是最多 100 个 `{value:string,label:string}`。不兼容值会报告具体字段路径，不会生成看似成功、宿主却无法解码的包。
 
@@ -197,11 +197,11 @@ node PluginSDK/scripts/sign-update.mjs --help
 
 ## 版本与发布
 
-App、SDK、每个插件分别管理版本。当前官方 S3 为 `0.1.8`，OSS / COS / 七牛为 `0.1.7`（声明 `upload.naming` 与 `metadata.localization`），S.EE / Imgur 为 `0.1.6`（声明 `metadata.localization`），六个官方插件均使用协议 `2`，保留原有基础加密算法与 SDK 0.9.0 引入的结果 URL 校验。既有旧版本 ZIP 原字节保留，固定旧版本的任务继续使用旧包。构建器保留协议 1 的 0.3.0 生成格式与 banner；这是稳定输出格式，不是对当前开发工具版本的查询。新协议 2 输出注明协议 2 及原有 hook ABI 1。
+App、SDK、每个插件分别管理版本。十个官方插件当前均为 `1.0.0`（均使用协议 `2` 与 `metadata.localization`，官方更新源位于 `https://plugins.upic.svend.cc/updates/<id>.json`）。既有旧版本 ZIP 原字节保留，固定旧版本的任务继续使用旧包。构建器保留协议 1 的 0.3.0 生成格式与 banner；这是稳定输出格式，不是对当前开发工具版本的查询。新协议 2 输出注明协议 2 及原有 hook ABI 1。
 
 已安装版本不可原地换内容；增加能力声明或改变产物时，由发布者增加受影响插件的版本，既有任务继续引用旧版本。无需用户单独更新 SDK。SDK 0.3.0 的 `urlBase64` 在保留合法输入 padding 结果的同时，开始拒绝非法字母、缺失 padding 与非零尾位；需要无 padding 的输入时，明确使用 `convertBytes` 的 `from: 'base64url'`。
 
-构建、打包不执行发布，也不生成发行私钥。没有真实更新服务时不填虚构的 `updateURL`。Ed25519 元数据和独立发行步骤见[签名更新发布](docs/UPDATES.md)，协议依据与边界见[协议说明](docs/PROTOCOLS.md)。
+构建、打包和更新元数据生成都不执行网络发布，也不需要管理任何签名私钥。没有真实更新服务时不填虚构的 `updateURL`。HTTPS + SHA-256 更新元数据与 GitHub Releases / R2 发布步骤见[更新发布](docs/UPDATES.md)，协议依据与边界见[协议说明](docs/PROTOCOLS.md)。
 
 SDK 0.5.0 新增有明确大小上限的 `randomBytes` 与 `hkdfSHA256`，分别要求协议 2 的 `crypto.randombytes` / `crypto.hkdf.sha256`。原生与 SDK 都独立校验编码和参数；详见[安全随机字节与 HKDF](docs/KEY-MATERIAL.md)。官方 0.1.4 内容保持不变。
 
@@ -223,7 +223,9 @@ SDK 0.12.0 增加密码派生 `pbkdf2SHA256`，固定 CommonCrypto PBKDF2-HMAC-S
 
 SDK 0.13.0 增加文件保存能力声明与 `upload.naming` 兼容性门槛。宿主传入固定的上传 basename / objectKey，插件继续负责服务协议与路径编码；[合同](docs/FILE-SAVING.md)。四个官方对象存储包独立升级，旧 ZIP 保留。
 
-SDK 0.14.0 增加插件自己的静态语言目录、`metadata.localization` 门槛与构建/ZIP/签名更新校验（[合同](docs/LOCALIZATION.md)），并导出 `upic-plugin-build`、`upic-plugin-package`、`upic-plugin-sign` 三个 CLI 以支持 `@upic/plugin-sdk` 独立公开 npm 发布。语言文件属于插件版本内容，内联默认文案与旧包继续保留。
+SDK 0.14.0 增加插件自己的静态语言目录、`metadata.localization` 门槛与构建/ZIP 校验（[合同](docs/LOCALIZATION.md)），并开始通过 npm 公开分发 `@upic/plugin-sdk`。语言文件属于插件版本内容，内联默认文案与旧包继续保留。
+
+SDK 0.15.0 简化插件更新发布流程：移除 `updatePublicKey`、`UPicSignedPluginUpdate` 与 Ed25519 更新签名层，全面改用轻量的明文 HTTPS + SHA-256 更新元数据（`{ id, version, packageURL, sha256 }`，直接兼容 GitHub Releases 与 R2/CDN），并以 `upic-plugin-update`（`generate` / `verify`）替代旧的 `upic-plugin-sign` CLI。
 
 ## 许可
 

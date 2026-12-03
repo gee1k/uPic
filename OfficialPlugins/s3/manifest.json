@@ -60,7 +60,6 @@
   "description": "支持 Cloudflare R2、Amazon S3、MinIO 与其他 S3 兼容服务。",
   "homepage": "https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sig-v4-header-based-auth.html",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.s3.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "requiredCapabilities": [
     "upload.naming",
     "metadata.localization",

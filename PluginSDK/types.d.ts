@@ -227,10 +227,8 @@ export interface UPicPluginManifest {
   entry: string;
   /** Optional HTTPS project/documentation URL. */
   homepage?: string;
-  /** Optional HTTPS signed-update metadata endpoint, bound during local trust. */
+  /** Optional HTTPS update metadata endpoint returning plain UPicPluginUpdateOffer JSON. */
   updateURL?: string;
-  /** 32 raw Ed25519 public-key bytes in standard padded Base64. Never a private key. */
-  updatePublicKey?: string;
   /** Permitted hostname patterns; wildcard suffixes exclude their root hostname. */
   allowedHosts: string[];
   /** Ordinary text field IDs whose HTTPS origins may receive requests. */
@@ -239,24 +237,16 @@ export interface UPicPluginManifest {
   fields: UPicPluginField[];
 }
 
-/** Publisher's authenticated offer for one immutable package version. */
+/** Plain HTTPS update metadata for one immutable package version. */
 export interface UPicPluginUpdateOffer {
-  /** Plugin ID matching the trusted publisher/package. */
+  /** Plugin ID matching the installed plugin and downloaded archive. */
   id: string;
   /** Strict version of the offered archive. */
   version: string;
-  /** HTTPS download URL; the downloaded bytes must match sha256. */
+  /** HTTPS download URL (such as GitHub Releases or R2/CDN); downloaded bytes must match sha256. */
   packageURL: string;
   /** Lowercase SHA-256 of the exact downloadable ZIP bytes. */
   sha256: string;
-}
-
-/** Signed-update envelope; signature covers decoded payload bytes, not this outer JSON. */
-export interface UPicSignedPluginUpdate {
-  /** Standard padded Base64 of exact UTF-8 UPicPluginUpdateOffer JSON bytes. */
-  payload: string;
-  /** Standard padded Base64 of the Ed25519 signature over the decoded payload. */
-  signature: string;
 }
 
 /** Metadata for exact staged upload bytes; no local URL/path or byte-read capability. */

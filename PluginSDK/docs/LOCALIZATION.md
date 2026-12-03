@@ -68,8 +68,8 @@ npx upic-plugin-build --plugin . --check
 npx upic-plugin-package --plugin . --out ./dist
 ```
 
-构建（包括 `--check`）会读取并校验所有声明的目录文件。打包将 `manifest.json`、`plugin.js` 和声明的 JSON 文件按路径排序，使用固定时间戳和 ZIP STORE。只声明的语言文件会进入 ZIP；未声明的源目录文件不自动打包。打包验证器和签名更新读取器也校验目录，不会签署缺少文件或含无效显示键的包。
+构建（包括 `--check`）会读取并校验所有声明的目录文件。打包将 `manifest.json`、`plugin.js` 和声明的 JSON 文件按路径排序，使用固定时间戳和 ZIP STORE。只声明的语言文件会进入 ZIP；未声明的源目录文件不自动打包。打包验证器和更新元数据工具（`upic-plugin-update`）也校验目录，不会为缺少文件或含无效显示键的包生成更新元数据。
 
-SHA-256 与更新签名覆盖语言文件的实际 ZIP 字节。修改任何翻译时也必须增加插件版本；既有 ID/版本的不同 ZIP 默认不能被替换。SDK 版本、插件版本、manifest 的协议版本仍分别管理。旧版本的脚本输出 profile 和已经归档的包保持原字节。
+SHA-256 覆盖语言文件的实际 ZIP 字节。修改任何翻译时也必须增加插件版本；既有 ID/版本的不同 ZIP 默认不能被替换。SDK 版本、插件版本、manifest 的协议版本仍分别管理。旧版本的脚本输出 profile 和已经归档的包保持原字节。
 
 模板已附带 `template/locales/en.json` 与 `zh-Hans.json`，但基础 manifest 仍使用协议 1，未声明目录。复制模板后按上面的声明显式启用；继续维护你的默认内联文案，并仅为需要的语言和显示键提供翻译。

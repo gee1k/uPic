@@ -7,7 +7,6 @@
   "description": "连接自建兰空图床 (Lsky Pro v2)，支持存储策略选择与远端删除。",
   "homepage": "https://docs.lsky.pro/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.lsky.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "entry": "plugin.js",
   "allowedHosts": [],
   "endpointFields": [

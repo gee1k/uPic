@@ -120,11 +120,11 @@ npm --prefix PluginSDK run package
 
 插件生命周期控制保存在本机。手动选择已安装且可信的版本会固定新任务版本并关闭自动更新；显式重新开启自动更新会解除固定。停用阻止新任务，并保留目标配置、安装包及已排队任务的固定版本；重新启用不会自动打开更新。这里没有物理删除插件包，旧版本仍用于完成和恢复既有任务。停用与撤销执行信任分开：撤销信任后，即使已有 prepared checkpoint，也不能发起新的网络传输或执行该版本。撤销更新来源只撤销未来更新的发布者授权。App 常驻运行时每 24 小时再次检查自动更新，不申请额外后台调度。
 
-[插件产物工作流](../.github/workflows/plugin-artifacts.yml) 提供手动示例：选择一个插件或全部插件，在测试通过后生成可下载的 Actions artifact。它不创建 GitHub Release、不部署更新地址，也不向 npm 发布。正式发布前单独评审版本、兼容性和目标地址。
+[插件产物工作流](../.github/workflows/plugin-artifacts.yml) 支持手动选择单个或全部官方插件：在测试通过后打包 `.upicplugin`，通过 `PluginSDK/scripts/update-metadata.mjs` 生成并校验明文 `{ id, version, packageURL, sha256 }` 更新 JSON 与 `updates/catalog.json`，上传为可下载的 Actions artifact；当显式勾选 `publish_to_r2=true` 时，按先 `.upicplugin` 后 `updates/<id>.json` 的顺序发布到 Cloudflare R2（默认关闭，不自动推送仓库或 npm）。
 
-宿主的签名更新协议使用 Ed25519：manifest 中可选的 `updatePublicKey` 为 32 字节公钥的 Base64，`updateURL` 返回 `{ "payload": "…", "signature": "…" }`；payload 为 UTF-8 `PluginUpdateOffer` JSON 的 Base64，signature 为对解码后 payload 原始字节的签名。offer 包含 `id`、`version`、HTTPS `packageURL` 和包的 `sha256`。首次本机信任时绑定来源和公钥；更新仍需经过签名、包哈希、兼容性和权限检查。当前官方插件没有部署这些字段或在线更新源，本地产物清单只负责完整性校验。运行契约见 [PluginSDK](../PluginSDK/README.md)。
+宿主的更新协议采用轻量的明文 **HTTPS + SHA-256** 机制（类似 Bob 插件工作流，无需 Ed25519 密钥对）：`manifest.json` 中可选的 `updateURL` 指向一个 HTTPS JSON 文件，直接返回 `{ "id": "…", "version": "…", "packageURL": "https://…", "sha256": "…" }`。`packageURL` 支持 **GitHub Releases**（宿主下载器安全跟随 HTTPS→HTTPS 重定向并阻断 `http://` 降级、凭据与私网地址）或 Cloudflare R2 / CDN 静态直链。十个官方插件（`1.0.0`）使用 `https://plugins.upic.svend.cc/updates/<id>.json` 与 `https://plugins.upic.svend.cc/updates/packages/<id>-<version>.upicplugin`。社区作者只需 `npm i -D @upic/plugin-sdk`、`upic-plugin-build`、`upic-plugin-package`，将 `.upicplugin` 上传至 GitHub Releases，并可选运行 `upic-plugin-update generate` 发布更新 JSON。首次本机信任时绑定 HTTPS `updateURL`；每次更新仍严格核对 SHA-256、包内 `id`/`version`/`updateURL`、协议兼容性与权限变更审查。运行契约与发布步骤见 [PluginSDK](../PluginSDK/README.md) 与 [更新发布](../PluginSDK/docs/UPDATES.md)。
 
-正式发行的 Apple 签名凭据、App Store Connect 密钥和插件 Ed25519 私钥须保存在受保护的发行环境或密钥服务中，不能进入仓库、测试 fixture、日志或下载产物。当前 CI 不读取签名密钥；PR 检查与正式发行权限应分开。
+正式发行的 Apple 签名凭据、App Store Connect 密钥和 Cloudflare R2 访问凭据须保存在受保护的发行环境或密钥服务中，不能进入仓库、测试 fixture、日志或下载产物；`@upic/plugin-sdk` 的 npm 发布工作流采用 GitHub OIDC Trusted Publishing，不需要长期保存的 npm Token。PR 检查与正式发行权限应分开。
 
 ## 签名和 iCloud 联调
 

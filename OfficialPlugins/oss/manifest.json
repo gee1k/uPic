@@ -65,7 +65,6 @@
   "description": "上传到阿里云 OSS 存储桶，使用自己的域名分享。",
   "homepage": "https://help.aliyun.com/en/oss/developer-reference/recommend-to-use-signature-version-4",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.oss.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "requiredCapabilities": [
     "upload.naming",
     "metadata.localization",

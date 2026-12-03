@@ -1,6 +1,6 @@
 {
   "name": "@upic/plugin-sdk",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "license": "Apache-2.0",
   "description": "Provider-neutral ESM helpers, documented ABI types and portable uPic plugin build tools",
   "homepage": "https://upic.svend.cc/plugins/",
@@ -27,7 +27,7 @@
     "test": "node --test tests/*.test.mjs",
     "check": "npm run typecheck && npm run check:types && node scripts/build.mjs --check && node --test tests/*.test.mjs",
     "package": "node scripts/package.mjs",
-    "update": "node scripts/sign-update.mjs",
+    "update": "node scripts/update-metadata.mjs",
     "typecheck": "tsc --project tsconfig.json",
     "build:types": "node scripts/types.mjs",
     "check:types": "node scripts/types.mjs --check",
@@ -50,7 +50,7 @@
   "bin": {
     "upic-plugin-build": "./scripts/build.mjs",
     "upic-plugin-package": "./scripts/package.mjs",
-    "upic-plugin-sign": "./scripts/sign-update.mjs"
+    "upic-plugin-update": "./scripts/update-metadata.mjs"
   },
   "dependencies": {
     "acorn": "8.18.0",

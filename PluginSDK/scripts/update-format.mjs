@@ -18,11 +18,12 @@ export function secureURL(value) {
   return value;
 }
 export function validateOffer(offer) {
-  if (!offer || typeof offer.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,79}$/.test(offer.id) || offer.id.includes('..') || offer.id.endsWith('.')) throw new Error('Invalid plugin ID');
+  if (!offer || typeof offer !== 'object' || Array.isArray(offer)) throw new Error('Invalid update metadata');
+  if (typeof offer.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,79}$/.test(offer.id) || offer.id.includes('..') || offer.id.endsWith('.')) throw new Error('Invalid plugin ID');
   if (typeof offer.version !== 'string' || !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(offer.version)) throw new Error('Version must be major.minor.patch');
   if (typeof offer.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(offer.sha256)) throw new Error('Invalid package SHA-256');
   secureURL(offer.packageURL);
-  return offer;
+  return { id: offer.id, version: offer.version, packageURL: offer.packageURL, sha256: offer.sha256 };
 }
 export function crc32(bytes) {
   let crc = 0xffffffff;
@@ -93,12 +94,6 @@ export function validateManifest(manifest) {
         (host.startsWith('*.') && !host.slice(2).includes('.'))) throw new Error('Invalid allowedHosts');
   }
   if (manifest.updateURL != null) secureURL(manifest.updateURL);
-  if (manifest.updatePublicKey != null) {
-    if (!manifest.updateURL) throw new Error('updatePublicKey requires an HTTPS updateURL');
-    if (typeof manifest.updatePublicKey !== 'string') throw new Error('Invalid updatePublicKey');
-    const key = Buffer.from(manifest.updatePublicKey, 'base64');
-    if (key.length !== 32 || key.toString('base64') !== manifest.updatePublicKey) throw new Error('Invalid updatePublicKey');
-  }
 }
 function safePath(name) {
   const path = name.endsWith('/') ? name.slice(0, -1) : name;
@@ -106,7 +101,7 @@ function safePath(name) {
   return path;
 }
 // Publishing must hash the exact archive and derive identity from its manifest,
-// rather than accidentally signing a different manifest supplied on the CLI.
+// rather than accidentally emitting metadata for a different manifest supplied on the CLI.
 export function readPackage(bytes) {
   if (bytes.length < 22 || bytes.length > packageLimit) throw new Error('Invalid package size');
   let end = -1;

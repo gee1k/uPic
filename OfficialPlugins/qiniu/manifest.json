@@ -52,7 +52,6 @@
   "description": "连接七牛云存储空间，生成可直接访问的分享链接。",
   "homepage": "https://developer.qiniu.com/kodo/manual/upload-token",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.qiniu.json",
-  "updatePublicKey": "l9IMzf9dc2yGEBlmqrBJMaFC0YEqltAVWfHkTcRlWp4=",
   "requiredCapabilities": [
     "upload.naming",
     "metadata.localization",

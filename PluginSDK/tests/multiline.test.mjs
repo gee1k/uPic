@@ -14,7 +14,7 @@ const cases = JSON.parse(await readFile(new URL('fixtures/multiline-manifests.js
 function metadata(fixture) {
   const field = { id: 'payload', label: 'Payload', type: fixture.type, required: false };
   if (Object.hasOwn(fixture, 'multiline')) field.multiline = fixture.multiline;
-  return manifest(undefined, { sdkVersion: fixture.sdkVersion, requiredCapabilities: fixture.requiredCapabilities,
+  return manifest({ sdkVersion: fixture.sdkVersion, requiredCapabilities: fixture.requiredCapabilities,
     fields: [field], endpointFields: [] });
 }
 

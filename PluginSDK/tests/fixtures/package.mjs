@@ -1,9 +1,9 @@
-// Test-only deterministic STORE ZIP fixture; never reads publisher credentials.
+// Test-only deterministic STORE ZIP fixture.
 import { crc32 } from '../../scripts/update-format.mjs';
-export function manifest(publicKey, overrides = {}) {
-  return { id: 'test.signed', name: 'Test', version: '1.2.3', sdkVersion: 1,
+export function manifest(overrides = {}) {
+  return { id: 'test.plugin', name: 'Test', version: '1.2.3', sdkVersion: 1,
     publisher: 'Test fixture', description: '', entry: 'plugin.js',
-    updateURL: 'https://example.invalid/update.json', updatePublicKey: publicKey,
+    updateURL: 'https://example.invalid/update.json',
     allowedHosts: ['example.invalid'], endpointFields: [], fields: [], ...overrides };
 }
 export function packageBytes(manifest, extraEntries = []) {

@@ -14,7 +14,7 @@ npx --no-install upic-plugin-build --plugin . --check
 npx --no-install upic-plugin-package --plugin . --out ./dist
 ```
 
-安装包已包含构建依赖、预生成的 `.d.mts` 类型声明以及三个 CLI：`upic-plugin-build`、`upic-plugin-package` 和用于 Ed25519 更新签名的 `upic-plugin-sign`（详见 `node_modules/@upic/plugin-sdk/docs/UPDATES.md`）。不需要克隆 `gee1k/uPic` 源码仓库。保留插件工程自己的 `package-lock.json`。
+安装包已包含构建依赖、预生成的 `.d.mts` 类型声明以及三个 CLI：`upic-plugin-build`、`upic-plugin-package` 和用于生成与校验明文 HTTPS + SHA-256 更新元数据的 `upic-plugin-update`（详见 `node_modules/@upic/plugin-sdk/docs/UPDATES.md`）。不需要克隆 `gee1k/uPic` 源码仓库，也不需要管理任何签名私钥。保留插件工程自己的 `package-lock.json`。
 
 如需本地联调尚未发布的 SDK 变更，可在 `gee1k/uPic/PluginSDK` 中运行 `npm ci && npm pack --pack-destination /path/to/sdk-packages` 生成本地 `.tgz` 后再安装；若为了联合开发而改用 `npm install --save-dev /path/to/uPic/PluginSDK`，npm 会链接源码目录，须先在该 SDK 目录运行 `npm ci`，修改 JSDoc 后运行 `npm run build:types`。仅在插件目录安装 TypeScript 不会为链接的 SDK 补齐构建依赖。
 
@@ -30,7 +30,7 @@ CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`
 
 模板附带两份可选 `locales/*.json`。启用它们时设置 `sdkVersion: 2`、`requiredCapabilities: ["metadata.localization"]`、`defaultLocale: "zh-Hans"`、`localizations: {"en": "locales/en.json", "zh-Hans": "locales/zh-Hans.json"}`；有其他功能则合并所需能力。目录中的 key 只能覆盖现有字段的显示文案，未声明文件不进入 ZIP，修改翻译也要增加插件版本。文案中的 `%` 与 `{}` 保持字面值；详见安装包内 `docs/LOCALIZATION.md`。不启用时基础模板继续使用协议 1 的默认内联文字。
 
-每次改动已发布的产物都增加自己的 manifest.version。需要独立自动更新时按 SDK 的 UPDATES.md 设置发布者签名；构建、打包不会自动发布，也不会生成发行私钥。
+每次改动已发布的产物都增加自己的 `manifest.version`。发布时只需把 `.upicplugin` 上传到 **GitHub Releases**（或 Cloudflare R2 / CDN）；如需启用 uPic 的更新检查与自动更新，在 `manifest.json` 中填写自己的 HTTPS `updateURL`，再运行 `npx --no-install upic-plugin-update generate` 生成明文 `{ id, version, packageURL, sha256 }` JSON 并托管到该地址（详见 SDK 的 `docs/UPDATES.md`）。无需生成或保管任何签名密钥；构建和打包命令不会自动上传发布。
 
 打包到已有路径时，相同 ZIP 字节可重复写入，不同字节默认拒绝并要求版本递增。尚未发布的开发产物可以显式加 `--overwrite`；已安装的宿主仍会拒绝同版本不同内容，所以它不是发行版本更新方法。ZIP 固定时间和顺序，不会仅因文件修改时间改变而触发冲突。
 
@@ -42,7 +42,7 @@ CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`
 
 解密结果保持编码字节。需要 UTF-8 JSON 时使用 `decodeUTF8(encoded, { encoding: 'base64' })` 后再解析；它严格拒绝非法序列、保留 BOM，不需要新的宿主能力。完整合成响应流程见 SDK 的 examples/aead-metadata。
 
-显式字节摘要/HMAC、P-256 签名、密码派生分别需要 `crypto.bytes`、`crypto.ecdsa.p256.sha256`、`crypto.pbkdf2.sha256`。完整能力表与限制见安装包内 `node_modules/@upic/plugin-sdk/docs/COMPATIBILITY.md`；不要把 SDK 的 `0.14.0` 填入 manifest 的 `sdkVersion`。
+显式字节摘要/HMAC、P-256 签名、密码派生分别需要 `crypto.bytes`、`crypto.ecdsa.p256.sha256`、`crypto.pbkdf2.sha256`。完整能力表与限制见安装包内 `node_modules/@upic/plugin-sdk/docs/COMPATIBILITY.md`；不要把 SDK 的 `0.15.0` 填入 manifest 的 `sdkVersion`。
 
 ## 构建和安装遇到错误时
 
@@ -56,6 +56,6 @@ CLI 使用 AST 与词法作用域检查本插件及其模块，动态 `import()`
 | 打包或 App 拒绝同版本不同内容 | 增加自己的 `manifest.version` 后重新构建/打包。`--overwrite` 仅覆盖开发输出，不会绕过宿主检查。 |
 | 用户修复旧任务固定的损坏版本 | 提供当时发布的原始 `.upicplugin`；重新编译的同版本新内容不能修复该版本。发布新版只供新任务或明确切换，旧任务仍需要原版本。 |
 
-先通过类型检查，再构建，最后把 `dist/` 中的 `.upicplugin` 通过 uPic 插件页的文件安装入口导入。模板地址是合成域名；本地构建和 hook 检查不证明真实服务上传成功，接入后仍需用自己的测试服务完成实际上传验证。完成测试后，可将插件发布并提交到社区扩展仓库与注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)，并使用 `npx --no-install upic-plugin-sign` 生成签名更新元数据。
+先通过类型检查，再构建，最后把 `dist/` 中的 `.upicplugin` 通过 uPic 插件页的文件安装入口导入（或直接双击 `.upicplugin` 安装）。模板地址是合成域名；本地构建和 hook 检查不证明真实服务上传成功，接入后仍需用自己的测试服务完成实际上传验证。完成测试后，可将 `.upicplugin` 上传到 **GitHub Releases**（或 R2/CDN），可选使用 `npx --no-install upic-plugin-update generate` 发布明文 `{ id, version, packageURL, sha256 }` 更新 JSON，并提交到社区扩展仓库与注册表 [gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)。
 
 服务支持客户端改名或对象路径时，声明 `fileSaveCapability: "filename"` 或 `"objectKey"`，同时要求协议 2 与 `upload.naming`；不支持时省略。不要在插件中重新生成名称，使用固定 `ctx.file.name` / `ctx.objectKey`，详见安装包中的 `docs/FILE-SAVING.md`。
