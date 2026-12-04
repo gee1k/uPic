@@ -277,6 +277,132 @@ struct ShareUploadSessionTests {
         await session.close()
     }
 
+    @Test func shareCopyFormattingRendersSingleFileAcrossAllFormatsAndPresetsWithoutMutatingPreferences() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let generation = try await fixture.model.store.accountGeneration()
+        let destination = try await fixture.model.store.saveDestination(
+            Destination(name: "Cloudflare R2", pluginID: "test.share.session", urlSuffix: "?w=1200"),
+            intent: .create,
+            expectedGeneration: generation
+        )
+        let bbcode = OutputTemplatePreset(name: "BBCode", template: "[img]{url}[/img]")
+        let captioned = OutputTemplatePreset(name: "Figure", template: "<figure alt=\"{filename}\">{url}</figure>")
+        try await fixture.model.store.updatePreferences(
+            changes: [
+                .outputFormat(.url),
+                .outputTemplate("custom:{filename}=>{url}"),
+                .encodeURLPath(true),
+                .customOutputTemplates([bbcode, captioned])
+            ],
+            expectedGeneration: generation
+        )
+        await fixture.model.refresh()
+
+        let job = UploadJob(
+            destination: destination,
+            pluginVersion: "1.0.0",
+            filename: "IMG 1278.PNG",
+            stagedFileName: "staged.png",
+            objectKey: "IMG 1278.PNG",
+            state: .succeeded,
+            resultURL: "https://cdn.example.invalid/photos/IMG 1278.PNG"
+        )
+        let encoded = "https://cdn.example.invalid/photos/IMG%201278.PNG?w=1200"
+
+        #expect(ShareCopyFormatting.render(job: job, model: fixture.model) == encoded)
+        #expect(ShareCopyFormatting.render(job: job, format: .url, model: fixture.model) == encoded)
+        #expect(ShareCopyFormatting.render(job: job, format: .markdown, model: fixture.model) == "![IMG 1278.PNG](<\(encoded)>)")
+        #expect(ShareCopyFormatting.render(job: job, format: .html, model: fixture.model) == "<img src=\"\(encoded)\" alt=\"IMG 1278.PNG\" />")
+        #expect(ShareCopyFormatting.render(job: job, format: .custom, model: fixture.model) == "custom:IMG 1278.PNG=>\(encoded)")
+        #expect(ShareCopyFormatting.render(job: job, format: .custom, customTemplate: bbcode.template, model: fixture.model) == "[img]\(encoded)[/img]")
+        #expect(ShareCopyFormatting.render(job: job, format: .custom, customTemplate: captioned.template, model: fixture.model) == "<figure alt=\"IMG 1278.PNG\">\(encoded)</figure>")
+
+        let failedWithStaleURL = UploadJob(
+            destination: destination,
+            pluginVersion: "1.0.0",
+            filename: "failed.png",
+            stagedFileName: "failed.png",
+            objectKey: "failed.png",
+            state: .failed,
+            resultURL: "https://cdn.example.invalid/photos/failed.png"
+        )
+        #expect(ShareCopyFormatting.render(job: failedWithStaleURL, format: .markdown, model: fixture.model) == nil)
+
+        // One-shot Copy As formatting must not mutate global preferences.
+        #expect(fixture.model.snapshot.preferences.outputFormat == .url)
+        #expect(fixture.model.snapshot.preferences.outputTemplate == "custom:{filename}=>{url}")
+    }
+
+    @Test func shareCopyFormattingRendersMultiFileBatchInPositionOrderAndFallsBackToCurrentSuffix() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        let generation = try await fixture.model.store.accountGeneration()
+        let savedDestination = try await fixture.model.store.saveDestination(
+            Destination(name: "CDN", pluginID: "test.share.session", urlSuffix: "!webp"),
+            intent: .create,
+            expectedGeneration: generation
+        )
+        var snapshotDestination = savedDestination
+        snapshotDestination.urlSuffix = ""
+
+        let linkPreset = OutputTemplatePreset(name: "Markdown Link", template: "[{filename}]({url})")
+        try await fixture.model.store.updatePreferences(
+            changes: [
+                .outputFormat(.markdown),
+                .outputTemplate("{filename} -> {url}"),
+                .encodeURLPath(true),
+                .customOutputTemplates([linkPreset])
+            ],
+            expectedGeneration: generation
+        )
+        await fixture.model.refresh()
+
+        let third = UploadJob(
+            position: 2,
+            destination: snapshotDestination,
+            pluginVersion: "1.0.0",
+            filename: "c 3.png",
+            stagedFileName: "c.png",
+            objectKey: "c.png",
+            state: .succeeded,
+            resultURL: "https://cdn.example.invalid/c 3.png"
+        )
+        let failed = UploadJob(
+            position: 1,
+            destination: snapshotDestination,
+            pluginVersion: "1.0.0",
+            filename: "bad.png",
+            stagedFileName: "bad.png",
+            objectKey: "bad.png",
+            state: .failed,
+            resultURL: "https://cdn.example.invalid/bad.png"
+        )
+        let first = UploadJob(
+            position: 0,
+            destination: snapshotDestination,
+            pluginVersion: "1.0.0",
+            filename: "a 1.png",
+            stagedFileName: "a.png",
+            objectKey: "a.png",
+            state: .succeeded,
+            resultURL: "https://cdn.example.invalid/a 1.png"
+        )
+
+        let url1 = "https://cdn.example.invalid/a%201.png!webp"
+        let url3 = "https://cdn.example.invalid/c%203.png!webp"
+        let batch = [third, failed, first]
+
+        #expect(ShareCopyFormatting.renderBatch(batch, model: fixture.model) == "![a 1.png](<\(url1)>)\n![c 3.png](<\(url3)>)")
+        #expect(ShareCopyFormatting.renderBatch(batch, format: .url, model: fixture.model) == "\(url1)\n\(url3)")
+        #expect(ShareCopyFormatting.renderBatch(batch, format: .markdown, model: fixture.model) == "![a 1.png](<\(url1)>)\n![c 3.png](<\(url3)>)")
+        #expect(ShareCopyFormatting.renderBatch(batch, format: .html, model: fixture.model) == "<img src=\"\(url1)\" alt=\"a 1.png\" />\n<img src=\"\(url3)\" alt=\"c 3.png\" />")
+        #expect(ShareCopyFormatting.renderBatch(batch, format: .custom, model: fixture.model) == "a 1.png -> \(url1)\nc 3.png -> \(url3)")
+        #expect(ShareCopyFormatting.renderBatch(batch, format: .custom, customTemplate: linkPreset.template, model: fixture.model) == "[a 1.png](\(url1))\n[c 3.png](\(url3))")
+
+        // Verify global preferences stay unchanged.
+        #expect(fixture.model.snapshot.preferences.outputFormat == .markdown)
+        #expect(fixture.model.snapshot.preferences.outputTemplate == "{filename} -> {url}")
+    }
+
     private func provider(_ file: URL) -> NSItemProvider {
         NSItemProvider(item: file as NSURL, typeIdentifier: UTType.fileURL.identifier)
     }

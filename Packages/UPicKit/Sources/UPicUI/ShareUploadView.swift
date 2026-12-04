@@ -14,12 +14,23 @@ public struct ShareUploadView: View {
     }
 
     private var successfulOutput: String {
-        successfulJobs.compactMap { job in
-            job.resultURL.map { model.output(url: $0, for: job) }
-        }.joined(separator: "\n")
+        session.formattedOutput()
     }
     private var successfulJobs: [UploadJob] {
-        session.ownJobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+        session.successfulJobs
+    }
+    private var customTemplates: [OutputTemplatePreset] {
+        model.snapshot.preferences.customOutputTemplates
+    }
+    private func copyAllSuccessful(format: OutputFormat, customTemplate: String?) -> Bool {
+        let text = session.formattedOutput(format: format, customTemplate: customTemplate)
+        guard !text.isEmpty else { return false }
+        return model.copy(text)
+    }
+    private func copyJob(_ job: UploadJob, format: OutputFormat, customTemplate: String?) -> Bool {
+        guard let text = session.formattedOutput(for: job, format: format, customTemplate: customTemplate),
+              !text.isEmpty else { return false }
+        return model.copy(text)
     }
     private var closeTitle: String {
         if requiresMainApp { return L10n.tr("完成") }
@@ -110,7 +121,9 @@ public struct ShareUploadView: View {
                       upload: { session.submit() },
                       resultOutput: successfulOutput, successfulCount: successfulJobs.count,
                       resultIsFinal: session.phase == .submitted && !session.hasActiveUploads,
-                      copy: { model.copy(successfulOutput) }) {
+                      copy: { model.copy(successfulOutput) },
+                      customTemplates: customTemplates,
+                      copyAs: { format, template in copyAllSuccessful(format: format, customTemplate: template) }) {
             if requiresMainApp { mainAppInstruction.padding(24).frame(maxHeight: .infinity, alignment: .topLeading) }
             else { macFields }
         }
@@ -176,10 +189,14 @@ public struct ShareUploadView: View {
                     IOSShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
                                     successfulOutput: successfulOutput,
                                     notice: uploadAccessNotice,
-                                    copyAll: { model.copy(successfulOutput) }) { job in
+                                    customTemplates: customTemplates,
+                                    copyAll: { model.copy(successfulOutput) },
+                                    copyAllAs: { format, template in copyAllSuccessful(format: format, customTemplate: template) },
+                                    copy: { job in
                         guard let result = job.resultURL else { return false }
                         return model.copy(model.output(url: result, for: job))
-                    }
+                    },
+                                    copyAs: { job, format, template in copyJob(job, format: format, customTemplate: template) })
                 } else {
                     Section {
                         if session.phase == .preparing {
@@ -307,10 +324,13 @@ public struct ShareUploadView: View {
                         }
                     }
                 } else if session.phase == .submitted {
-                    MacShareResults(jobs: session.ownJobs, destination: session.submissionTarget) { job in
+                    MacShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
+                                    customTemplates: customTemplates,
+                                    copy: { job in
                         guard let result = job.resultURL else { return false }
                         return model.copy(model.output(url: result, for: job))
-                    }
+                    },
+                                    copyAs: { job, format, template in copyJob(job, format: format, customTemplate: template) })
                     if session.hasActiveUploads {
                         Label(L10n.tr("请保持窗口打开，直到上传完成。"), systemImage: "info.circle")
                             .font(.caption).foregroundStyle(.secondary)
@@ -484,6 +504,8 @@ struct MacSharePanel<Content: View>: View {
     var successfulCount: Int = 0
     var resultIsFinal: Bool = false
     var copy: () -> Bool = { false }
+    var customTemplates: [OutputTemplatePreset] = []
+    var copyAs: ((OutputFormat, String?) -> Bool)? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -491,34 +513,22 @@ struct MacSharePanel<Content: View>: View {
             DesktopPanelHeader(title: L10n.tr("通过 uPic 上传"), symbol: "square.and.arrow.up", showsBrandMark: true)
             content().frame(maxWidth: .infinity, maxHeight: .infinity)
             DesktopPanelFooter {
-                if !resultOutput.isEmpty && !isClosing {
-                    ShareCopyButton(title: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("复制 \(successfulCount) 个链接"),
-                                    hint: L10n.tr("按所选文件顺序合并"), identifier: "share.copySuccessful",
-                                    prominent: true, isDefault: resultIsFinal, action: copy)
-                    ShareLink(item: resultOutput) {
-                        Image(systemName: "square.and.arrow.up")
+                if !resultOutput.isEmpty && !isClosing, let copyAs {
+                    ViewThatFits(in: .horizontal) {
+                        macResultFooterRow(copyAs: copyAs, compactCopyAs: false)
+                        macResultFooterRow(copyAs: copyAs, compactCopyAs: true)
                     }
-                    .buttonStyle(.bordered)
-                    .help(L10n.tr("分享链接"))
-                    .accessibilityLabel(L10n.tr("分享链接"))
-                    .accessibilityIdentifier("share.shareSuccessful")
-                }
-                if isClosing {
-                    ProgressView().controlSize(.small)
-                        .accessibilityLabel(L10n.tr("正在关闭"))
-                }
-                Spacer(minLength: 0)
-                Button(closeTitle, action: close)
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(!canClose)
-                    .accessibilityIdentifier("share.close")
-                if showsUpload && !isClosing {
-                    Button(L10n.tr("上传"), action: upload)
-                        .buttonStyle(.borderedProminent)
-                        .tint(UPicTheme.brandAzure)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canUpload)
-                        .accessibilityIdentifier("share.upload")
+                } else {
+                    if !resultOutput.isEmpty && !isClosing {
+                        macCopyButton
+                        macShareButton
+                    }
+                    if isClosing {
+                        ProgressView().controlSize(.small)
+                            .accessibilityLabel(L10n.tr("正在关闭"))
+                    }
+                    Spacer(minLength: 0)
+                    macCloseAndUploadButtons
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -526,6 +536,59 @@ struct MacSharePanel<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MacCanvasBackground())
+    }
+
+    private func macResultFooterRow(copyAs: @escaping (OutputFormat, String?) -> Bool, compactCopyAs: Bool) -> some View {
+        HStack(spacing: compactCopyAs ? 6 : 10) {
+            macCopyButton
+                .fixedSize()
+            ShareCopyAsMenu(
+                title: L10n.tr("复制为"),
+                hint: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("按所选文件顺序合并"),
+                identifier: "share.copyAsSuccessful",
+                customTemplates: customTemplates,
+                prominentFooter: true,
+                compactLabel: compactCopyAs,
+                action: copyAs
+            )
+            macShareButton
+                .fixedSize()
+            Spacer(minLength: 0)
+            macCloseAndUploadButtons
+        }
+    }
+
+    private var macCopyButton: some View {
+        ShareCopyButton(title: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("复制 \(successfulCount) 个链接"),
+                        hint: L10n.tr("按所选文件顺序合并"), identifier: "share.copySuccessful",
+                        prominent: true, isDefault: resultIsFinal, action: copy)
+    }
+
+    private var macShareButton: some View {
+        ShareLink(item: resultOutput) {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .buttonStyle(.bordered)
+        .help(L10n.tr("分享链接"))
+        .accessibilityLabel(L10n.tr("分享链接"))
+        .accessibilityIdentifier("share.shareSuccessful")
+    }
+
+    @ViewBuilder private var macCloseAndUploadButtons: some View {
+        Button(closeTitle, action: close)
+            .keyboardShortcut(.cancelAction)
+            .disabled(!canClose)
+            .fixedSize()
+            .accessibilityIdentifier("share.close")
+        if showsUpload && !isClosing {
+            Button(L10n.tr("上传"), action: upload)
+                .buttonStyle(.borderedProminent)
+                .tint(UPicTheme.brandAzure)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canUpload)
+                .fixedSize()
+                .accessibilityIdentifier("share.upload")
+        }
     }
 }
 
@@ -593,7 +656,9 @@ struct ShareResultSummary: View {
 struct MacShareResults: View {
     let jobs: [UploadJob]
     let destination: Destination?
+    var customTemplates: [OutputTemplatePreset] = []
     let copy: (UploadJob) -> Bool
+    var copyAs: ((UploadJob, OutputFormat, String?) -> Bool)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -603,7 +668,13 @@ struct MacShareResults: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(jobs) { job in
                     if job.id != jobs.first?.id { Divider().padding(.horizontal, 14) }
-                    ShareJobStatusView(job: job, showsCopy: jobs.count > 1) { copy(job) }
+                    ShareJobStatusView(
+                        job: job,
+                        showsCopy: jobs.count > 1,
+                        customTemplates: customTemplates,
+                        copy: { copy(job) },
+                        copyAs: copyAs.map { handler in { format, template in handler(job, format, template) } }
+                    )
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                 }
@@ -622,8 +693,11 @@ struct IOSShareResults: View {
     let destination: Destination?
     let successfulOutput: String
     var notice: String? = nil
+    var customTemplates: [OutputTemplatePreset] = []
     let copyAll: () -> Bool
+    var copyAllAs: ((OutputFormat, String?) -> Bool)? = nil
     let copy: (UploadJob) -> Bool
+    var copyAs: ((UploadJob, OutputFormat, String?) -> Bool)? = nil
 
     var body: some View {
         Section {
@@ -632,7 +706,13 @@ struct IOSShareResults: View {
         }
         Section {
             ForEach(jobs) { job in
-                ShareJobStatusView(job: job, showsCopy: jobs.count > 1) { copy(job) }
+                ShareJobStatusView(
+                    job: job,
+                    showsCopy: jobs.count > 1,
+                    customTemplates: customTemplates,
+                    copy: { copy(job) },
+                    copyAs: copyAs.map { handler in { format, template in handler(job, format, template) } }
+                )
             }
         } header: { Text(L10n.tr("上传状态")) } footer: {
             VStack(alignment: .leading, spacing: 6) {
@@ -647,6 +727,16 @@ struct IOSShareResults: View {
                 ShareCopyButton(title: jobs.count == 1 ? L10n.tr("复制链接") : L10n.tr("复制全部链接"),
                                 hint: jobs.count == 1 ? (jobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并"),
                                 identifier: "share.copySuccessful", isFormRow: true, action: copyAll)
+                if let copyAllAs {
+                    ShareCopyAsMenu(
+                        title: jobs.count == 1 ? L10n.tr("复制为") : L10n.tr("复制全部为"),
+                        hint: jobs.count == 1 ? (jobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并"),
+                        identifier: "share.copyAsSuccessful",
+                        customTemplates: customTemplates,
+                        isFormRow: true,
+                        action: copyAllAs
+                    )
+                }
                 ShareLink(item: successfulOutput) {
                     FormActionLabel(title: L10n.tr("分享链接"), symbol: "square.and.arrow.up")
                 }
@@ -660,7 +750,9 @@ struct IOSShareResults: View {
 struct ShareJobStatusView: View {
     let job: UploadJob
     var showsCopy: Bool = true
+    var customTemplates: [OutputTemplatePreset] = []
     let copy: () -> Bool
+    var copyAs: ((OutputFormat, String?) -> Bool)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -691,8 +783,30 @@ struct ShareJobStatusView: View {
                     .accessibilityIdentifier("share.job.savings.\(job.id.uuidString)")
             }
             if showsCopy && job.state == .succeeded && job.resultURL != nil {
-                ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
-                                identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+                if let copyAs {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                            identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+                                .fixedSize()
+                            ShareCopyAsMenu(title: L10n.tr("复制为"), hint: job.filename,
+                                            identifier: "share.job.copyAs.\(job.id.uuidString)",
+                                            customTemplates: customTemplates, action: copyAs)
+                                .fixedSize()
+                            Spacer(minLength: 0)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                            identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+                            ShareCopyAsMenu(title: L10n.tr("复制为"), hint: job.filename,
+                                            identifier: "share.job.copyAs.\(job.id.uuidString)",
+                                            customTemplates: customTemplates, action: copyAs)
+                        }
+                    }
+                } else {
+                    ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                    identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -764,19 +878,180 @@ struct ShareCopyButton: View {
     }
 }
 
+struct ShareCopyAsMenu: View {
+    let title: String
+    let hint: String
+    let identifier: String
+    var customTemplates: [OutputTemplatePreset] = []
+    var isFormRow: Bool = false
+    var prominentFooter: Bool = false
+    var compactLabel: Bool = false
+    let action: (OutputFormat, String?) -> Bool
+    @State private var feedback = ShareCopyFeedback()
+
+    private var copiedTitle: String {
+        if let label = feedback.copiedLabel {
+            return L10n.tr("已复制 \(label)")
+        }
+        return L10n.tr("已复制")
+    }
+
+    var body: some View {
+        #if os(iOS)
+        iosBody
+            .task(id: feedback.revision) {
+                guard feedback.isCopied else { return }
+                let revision = feedback.revision
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                feedback.clear(revision: revision)
+            }
+        #else
+        macBody
+            .task(id: feedback.revision) {
+                guard feedback.isCopied else { return }
+                let revision = feedback.revision
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                feedback.clear(revision: revision)
+            }
+        #endif
+    }
+
+    #if os(iOS)
+    @ViewBuilder private var iosBody: some View {
+        if isFormRow {
+            // Avoid SwiftUI's Form + default Menu vertical expansion (~250pt) by
+            // using button menu style with plain row chrome matching FormActionLabel.
+            Menu {
+                CopyAsMenuItems(customTemplates: customTemplates) { format, template, label in
+                    feedback.record(success: action(format, template), label: label)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
+                        .font(.system(size: 20))
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                    Text(feedback.isCopied ? copiedTitle : title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if !feedback.isCopied {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .foregroundStyle(feedback.isCopied ? Color.green : Color.accentColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel(feedback.isCopied ? copiedTitle : title)
+            .accessibilityHint(hint)
+            .accessibilityIdentifier(identifier)
+        } else {
+            // Inside a multi-file job row (within a Form section), bordered + small
+            // prevents Form Menu vertical expansion and keeps independent tap targets.
+            Menu {
+                CopyAsMenuItems(customTemplates: customTemplates) { format, template, label in
+                    feedback.record(success: action(format, template), label: label)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(feedback.isCopied ? copiedTitle : title)
+                        .lineLimit(1)
+                    if !feedback.isCopied {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(feedback.isCopied ? .green : UPicTheme.brandAzure)
+            .accessibilityLabel(feedback.isCopied ? copiedTitle : title)
+            .accessibilityHint(hint)
+            .accessibilityIdentifier(identifier)
+        }
+    }
+    #endif
+
+    #if os(macOS)
+    @ViewBuilder private var macBody: some View {
+        if prominentFooter {
+            Menu {
+                CopyAsMenuItems(customTemplates: customTemplates) { format, template, label in
+                    feedback.record(success: action(format, template), label: label)
+                }
+            } label: {
+                if compactLabel {
+                    HStack(spacing: 3) {
+                        Image(systemName: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
+                        if !feedback.isCopied {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(feedback.isCopied ? AnyShapeStyle(Color.green) : AnyShapeStyle(.primary))
+                } else {
+                    Label(feedback.isCopied ? L10n.tr("已复制") : title,
+                          systemImage: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(feedback.isCopied ? AnyShapeStyle(Color.green) : AnyShapeStyle(.primary))
+                }
+            }
+            .menuStyle(.borderedButton)
+            .menuIndicator(compactLabel ? .hidden : .visible)
+            .fixedSize()
+            .help(feedback.isCopied ? copiedTitle : title)
+            .accessibilityLabel(feedback.isCopied ? copiedTitle : title)
+            .accessibilityHint(hint)
+            .accessibilityIdentifier(identifier)
+        } else {
+            Menu {
+                CopyAsMenuItems(customTemplates: customTemplates) { format, template, label in
+                    feedback.record(success: action(format, template), label: label)
+                }
+            } label: {
+                Label(feedback.isCopied ? L10n.tr("已复制") : title,
+                      systemImage: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .foregroundStyle(feedback.isCopied ? Color.green : .secondary)
+            .fixedSize()
+            .help(feedback.isCopied ? copiedTitle : title)
+            .accessibilityLabel(feedback.isCopied ? copiedTitle : title)
+            .accessibilityHint(hint)
+            .accessibilityIdentifier(identifier)
+        }
+    }
+    #endif
+}
+
 /// Each acknowledgement belongs to one copy attempt. A delayed reset from a
 /// previous attempt must not remove a newer acknowledgement.
 struct ShareCopyFeedback {
     private(set) var isCopied = false
+    private(set) var copiedLabel: String?
     private(set) var revision = UUID()
 
-    mutating func record(success: Bool) {
+    mutating func record(success: Bool, label: String? = nil) {
         revision = UUID()
         isCopied = success
+        copiedLabel = success ? label : nil
     }
 
     mutating func clear(revision expected: UUID) {
         guard revision == expected else { return }
         isCopied = false
+        copiedLabel = nil
     }
 }

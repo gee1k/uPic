@@ -43,6 +43,15 @@ import UPicDomain
         observedJobs = Dictionary(uniqueKeysWithValues: ownJobs.map { ($0.id, $0) })
     }
     var hasActiveUploads: Bool { ownJobs.contains { !$0.state.isTerminal } }
+    var successfulJobs: [UploadJob] {
+        ownJobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+    }
+    func formattedOutput(format: OutputFormat? = nil, customTemplate: String? = nil) -> String {
+        ShareCopyFormatting.renderBatch(successfulJobs, format: format, customTemplate: customTemplate, model: model)
+    }
+    func formattedOutput(for job: UploadJob, format: OutputFormat? = nil, customTemplate: String? = nil) -> String? {
+        ShareCopyFormatting.render(job: job, format: format, customTemplate: customTemplate, model: model)
+    }
     var selectedDestination: Destination? { submissionTarget ?? model.selectedDestination }
     var hasImageFiles: Bool {
         files.contains { url in
@@ -281,5 +290,53 @@ enum ShareAttemptPresentation {
             if let old = retained[id], old.executionAttemptID == attempt, old.state.isTerminal { return old }
             return nil
         }.sorted { $0.position < $1.position }
+    }
+}
+
+/// Formats completed share jobs in the active preference format or a one-shot
+/// Copy As format/preset without mutating global `AppPreferences`.
+@MainActor
+enum ShareCopyFormatting {
+    static func render(
+        job: UploadJob,
+        format: OutputFormat? = nil,
+        customTemplate: String? = nil,
+        model: AppModel
+    ) -> String? {
+        guard job.state == .succeeded, let url = job.resultURL else { return nil }
+        if format == nil && customTemplate == nil {
+            return model.output(url: url, for: job)
+        }
+        let targetFormat = customTemplate != nil ? .custom : (format ?? model.snapshot.preferences.outputFormat)
+        return UploadOutputFormatting.render(
+            url: url,
+            for: job,
+            format: targetFormat,
+            customTemplate: customTemplate,
+            model: model
+        )
+    }
+
+    static func renderBatch(
+        _ jobs: [UploadJob],
+        format: OutputFormat? = nil,
+        customTemplate: String? = nil,
+        model: AppModel
+    ) -> String {
+        let successful = jobs
+            .filter { $0.state == .succeeded && $0.resultURL != nil }
+            .sorted { $0.position < $1.position }
+        if format == nil && customTemplate == nil {
+            return successful.compactMap { job in
+                job.resultURL.map { model.output(url: $0, for: job) }
+            }.joined(separator: "\n")
+        }
+        let targetFormat = customTemplate != nil ? .custom : (format ?? model.snapshot.preferences.outputFormat)
+        return UploadOutputFormatting.renderBatch(
+            successful,
+            format: targetFormat,
+            customTemplate: customTemplate,
+            model: model
+        )
     }
 }
