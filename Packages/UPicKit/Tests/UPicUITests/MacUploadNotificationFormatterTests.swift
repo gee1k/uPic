@@ -101,6 +101,26 @@ struct MacUploadNotificationFormatterTests {
         #expect(payload.categoryIdentifier == MacUploadNotificationCategory.singleCopyURL)
     }
 
+    @Test func formatsOpaqueExtensionlessImageWithSingularLabel() {
+        let job = makeJob(
+            filename: "b5245bfe-5332-4e8a-a050-ddbcfad387d0",
+            destinationName: "Cloudflare R2",
+            uploadedByteCount: 64_000
+        )
+        let record = makeRecord(for: job, mimeType: "image/x-custom-unknown", byteCount: 64_000)
+        let completion = UploadCompletion(batchID: job.batchID, jobs: [job])
+
+        let payload = MacUploadNotificationFormatter.format(
+            completion,
+            recordsByID: [record.id: record],
+            copiedToClipboard: true,
+            outputFormat: .url
+        )
+
+        #expect(payload.body.hasPrefix(L10n.tr("图片文件") + " · "))
+        #expect(!payload.body.hasPrefix("Images"))
+    }
+
     @Test func formatsSingleHumanFilenameWithAndWithoutCompression() {
         let plainJob = makeJob(filename: "hero-banner.png", destinationName: "OSS", uploadedByteCount: 92_000)
         let plain = MacUploadNotificationFormatter.format(

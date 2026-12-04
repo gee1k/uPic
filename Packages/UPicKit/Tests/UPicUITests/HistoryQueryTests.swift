@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import UPicDomain
+import UPicLocalization
 @testable import UPicUI
 
 @Suite struct HistoryQueryTests {
@@ -55,6 +56,7 @@ import UPicDomain
         #expect(HistoryQuery(fileType: .files).apply(to: records).map(\.id) == [doc.id, archive.id])
         #expect(HistoryQuery(search: "photo", fileType: .images).apply(to: records).map(\.id) == [img.id])
         #expect(HistoryQuery(search: "photo", fileType: .videos).apply(to: records).isEmpty)
+        #expect(HistoryQuery.FileTypeFilter.files.label == L10n.tr("其他文件"))
     }
 
     @Test func batchSelectionPreservesVisibleOrderReconcilesFiltersAndFormatsLines() {

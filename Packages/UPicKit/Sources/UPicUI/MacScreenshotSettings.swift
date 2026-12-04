@@ -322,19 +322,22 @@ struct MacScreenshotSettingsControl: View {
 
             if preferences.tool == .area {
                 Divider().padding(.horizontal, 16)
-                HStack(spacing: 10) {
-                    Text(L10n.tr("屏幕录制权限"))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 12)
-                    if hasScreenPermission {
-                        MacMetadataPill(text: L10n.tr("已授权"), tint: .green, prominent: true)
-                    } else {
-                        MacMetadataPill(text: L10n.tr("需授权"), tint: .orange, prominent: true)
-                        Button(L10n.tr("前往系统设置…")) {
-                            _ = MacScreenshotPreferences.requestScreenRecordingPermission()
-                            MacScreenshotPreferences.openScreenRecordingSettings()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Text(L10n.tr("屏幕录制权限"))
+                            .foregroundStyle(.primary)
+                            .fixedSize()
+                        Spacer(minLength: 12)
+                        screenPermissionControls
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.tr("屏幕录制权限"))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            Spacer(minLength: 0)
+                            screenPermissionControls
                         }
-                        .controlSize(.small)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -401,6 +404,23 @@ struct MacScreenshotSettingsControl: View {
         .onAppear { refreshRuntimeState() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshRuntimeState()
+        }
+    }
+
+    @ViewBuilder
+    private var screenPermissionControls: some View {
+        if hasScreenPermission {
+            MacMetadataPill(text: L10n.tr("已授权"), tint: .green, prominent: true)
+                .fixedSize()
+        } else {
+            MacMetadataPill(text: L10n.tr("需授权"), tint: .orange, prominent: true)
+                .fixedSize()
+            Button(L10n.tr("前往系统设置…")) {
+                _ = MacScreenshotPreferences.requestScreenRecordingPermission()
+                MacScreenshotPreferences.openScreenRecordingSettings()
+            }
+            .controlSize(.small)
+            .fixedSize()
         }
     }
 

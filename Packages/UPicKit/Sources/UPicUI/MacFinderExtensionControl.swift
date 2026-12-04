@@ -18,10 +18,12 @@ struct MacFinderExtensionControl: View {
                     .accessibilityHidden(true)
                 Text(isEnabled ? L10n.tr("已启用") : L10n.tr("未启用"))
                     .foregroundStyle(isEnabled ? .primary : .secondary)
+                    .fixedSize()
                     .accessibilityIdentifier("settings.finderExtensionStatus")
             }
             Button(L10n.tr("管理扩展…")) { FIFinderSyncController.showExtensionManagementInterface() }
                 .controlSize(.small)
+                .fixedSize()
                 .accessibilityIdentifier("settings.manageFinderExtension")
         }
         .onAppear { refresh() }

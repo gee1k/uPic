@@ -187,6 +187,7 @@
 "关闭" = "Close";
 "其中 %@ 项已存在于当前资料库，导入时会自动跳过。" = "%@ item(s) already exist in your current library and will be skipped.";
 "其他 S3 兼容服务" = "Other S3 Services";
+"其他文件" = "Files";
 "其余 %@ 个已取消" = "%@ cancelled";
 "内置" = "Built-in";
 "内置 · 窗口或屏幕" = "Built-in · Window or Display";
@@ -278,6 +279,7 @@
 "图片" = "Images";
 "图片-%@.%@" = "Image-%@.%@";
 "图片处理" = "Image Processing";
+"图片文件" = "Image";
 "图片最大尺寸必须大于零。" = "The maximum image dimension must be greater than zero.";
 "图片格式" = "Image Format";
 "图片较大，请在浏览器中查看原图。" = "This image is too large to preview. Open the original in your browser.";
@@ -701,7 +703,8 @@
 "模板预设" = "Template Presets";
 "横幅未开启" = "Banners Not Enabled";
 "正在上传 %@ 个文件" = "Uploading files: %@";
-"正在上传 %@ 个文件…" = "Uploading %@ file(s)…";
+"正在上传 %@ 个文件…" = "Uploading %@ files…";
+"正在上传 1 个文件…" = "Uploading 1 file…";
 "正在上传…" = "Uploading…";
 "正在下载并加入队列…" = "Downloading and queueing…";
 "正在下载远端文件…" = "Downloading remote file…";

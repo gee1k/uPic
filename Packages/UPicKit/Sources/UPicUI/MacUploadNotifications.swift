@@ -239,7 +239,7 @@ enum MacUploadNotificationFormatter {
         if let ext = formattedExtensionLabel(for: job, record: record) {
             return (isImage ? L10n.tr("\(ext) 图片") : L10n.tr("\(ext) 文件"), true)
         }
-        return (isImage ? L10n.tr("图片") : L10n.tr("文件"), true)
+        return (isImage ? L10n.tr("图片文件") : L10n.tr("文件"), true)
     }
 
     private static func isImageJob(_ job: UploadJob, record: UploadRecord?) -> Bool {
@@ -604,13 +604,14 @@ struct MacUploadNotificationControl: View {
                     .accessibilityHidden(true)
                 Text(status)
                     .foregroundStyle(isFullyEnabled ? .primary : .secondary)
+                    .fixedSize()
                     .accessibilityIdentifier("settings.uploadNotificationStatus")
             }
             Button(notifications.authorizationStatus == .notDetermined ? L10n.tr("开启通知…") : L10n.tr("通知设置…")) {
                 if notifications.authorizationStatus == .notDetermined {
                     Task { await notifications.requestAuthorizationIfNeeded() }
                 } else { notifications.openSystemSettings() }
-            }.controlSize(.small).disabled(notifications.requestingAuthorization)
+            }.controlSize(.small).fixedSize().disabled(notifications.requestingAuthorization)
                 .accessibilityIdentifier("settings.manageUploadNotifications")
         }
         .task { await notifications.refreshSettings() }

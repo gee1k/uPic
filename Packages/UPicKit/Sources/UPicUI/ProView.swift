@@ -23,7 +23,7 @@ struct ProView: View {
             }
         }
         .background(MacCanvasBackground())
-        .frame(width: 520, height: 610)
+        .frame(width: 520, height: 648)
         .task { if !model.entitlements.isPro { await model.entitlements.loadProducts() } }
         #if DEBUG
         .task { await readTrialTransactionEvidence() }
@@ -388,14 +388,20 @@ struct ProView: View {
                             Divider()
                         }
                         HStack(spacing: 12) {
-                            macPurchase
+                            if model.entitlements.productsLoading || model.entitlements.proProduct != nil {
+                                macPurchase
+                            } else if shouldOfferReload {
+                                reloadProductsButton.buttonStyle(.borderless)
+                            }
                             Spacer(minLength: 8)
                             Button(L10n.tr("恢复购买")) { Task { await model.entitlements.restore() } }
                                 .buttonStyle(.borderless)
                                 .disabled(model.entitlements.busy)
                                 .accessibilityIdentifier("pro.restore")
                         }
-                        if shouldOfferReload { reloadProductsButton.buttonStyle(.borderless) }
+                        if (model.entitlements.productsLoading || model.entitlements.proProduct != nil) && shouldOfferReload {
+                            reloadProductsButton.buttonStyle(.borderless)
+                        }
                         if model.entitlements.busy {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)

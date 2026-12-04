@@ -26,7 +26,7 @@ struct HistoryQuery: Equatable {
             case .all: L10n.tr("全部")
             case .images: L10n.tr("图片")
             case .videos: L10n.tr("视频")
-            case .files: L10n.tr("文件")
+            case .files: L10n.tr("其他文件")
             }
         }
         var symbol: String {

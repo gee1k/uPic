@@ -631,6 +631,7 @@ struct MacPreferencesView: View {
                 MacSettingsBadge(symbol: symbol, color: color, size: 24)
             }
             Text(title)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             content()
         }.frame(minHeight: 44).padding(.horizontal, 16)

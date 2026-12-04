@@ -1146,7 +1146,7 @@ struct UploadView: View {
                     HStack(spacing: 6) {
                         if activeCount > 0 {
                             ProgressView().controlSize(.mini)
-                            Text(L10n.tr("正在上传 \(activeCount) 个文件…"))
+                            Text(activeCount == 1 ? L10n.tr("正在上传 1 个文件…") : L10n.tr("正在上传 \(activeCount) 个文件…"))
                         } else if failedCount > 0 && succeededCount == 0 {
                             Circle().fill(Color.red).frame(width: 6, height: 6)
                             Text(L10n.tr("\(failedCount) 个文件上传失败"))
