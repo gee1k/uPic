@@ -55,6 +55,8 @@ struct DestinationEditor: View {
     @State private var testTask: Task<Void, Never>?
     @State private var testRunID = UUID()
     @State private var copiedTestURL = false
+    @State private var copyFeedbackToken = 0
+    @State private var registeredErrorPresenter = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -164,11 +166,23 @@ struct DestinationEditor: View {
         }
         .interactiveDismissDisabled(preventsInteractiveDismiss)
         .onAppear {
-            if !embedded { model.modalErrorPresenterCount += 1 }
+            if !embedded, !registeredErrorPresenter {
+                registeredErrorPresenter = true
+                model.modalErrorPresenterCount += 1
+            }
         }
         .onDisappear {
             cancelTestUpload(clearState: false)
-            if !embedded { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
+            if registeredErrorPresenter {
+                registeredErrorPresenter = false
+                model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+            }
+        }
+        .task(id: copyFeedbackToken) {
+            guard copiedTestURL else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            copiedTestURL = false
         }
         .task {
             if !loaded {
@@ -575,12 +589,14 @@ struct DestinationEditor: View {
                         Text(service.name)
                             .font(.headline)
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                         if !service.subtitle.isEmpty {
                             Text(service.subtitle)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Spacer(minLength: 8)
@@ -699,13 +715,13 @@ struct DestinationEditor: View {
                     VStack(alignment: .leading, spacing: 14) {
                         macFieldCard(L10n.tr("基本信息"), symbol: "tag.fill", color: UPicTheme.brandAzure) {
                             ConfigurationFieldRow(L10n.tr("名称")) {
-                                TextField(L10n.tr("目标名称"), text: $name, prompt: Text(service?.name ?? ""))
+                                TextField(L10n.tr("目标名称"), text: $name, prompt: Text(verbatim: service?.name ?? ""))
                                     .accessibilityIdentifier("destination.name")
                             }
                             ConfigurationFieldRow(L10n.tr("链接后缀"),
                                                   help: L10n.tr("可选。自动附加在生成链接末尾，用于 CDN 样式处理（如 ?x-oss-process=... 或 !style）。"),
                                                   longValue: true) {
-                                TextField(L10n.tr("链接后缀"), text: $urlSuffix, prompt: Text("?x-oss-process=image/format,webp"))
+                                TextField(L10n.tr("链接后缀"), text: $urlSuffix, prompt: Text(verbatim: "?x-oss-process=image/format,webp"))
                                     .autocorrectionDisabled()
                                     .accessibilityIdentifier("destination.urlSuffix")
                             }
@@ -748,6 +764,7 @@ struct DestinationEditor: View {
                                     Spacer(minLength: 8)
                                     if resize || compress || convert || stripLocation || outputFormat != .original {
                                         MacMetadataPill(text: L10n.tr("已开启"), tint: .purple, prominent: true)
+                                            .fixedSize()
                                     }
                                     Image(systemName: advanced ? "chevron.down" : "chevron.right")
                                         .font(.system(size: 10, weight: .semibold))
@@ -847,7 +864,7 @@ struct DestinationEditor: View {
         Form {
             if let service {
                 Section {
-                    HStack(spacing: 12) {
+                    HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(UPicTheme.elevatedSurface)
@@ -857,12 +874,14 @@ struct DestinationEditor: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(service.name)
                                 .font(.headline)
-                                .lineLimit(1)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .fixedSize(horizontal: false, vertical: true)
                             if !service.subtitle.isEmpty {
                                 Text(service.subtitle)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         Spacer(minLength: 8)
@@ -876,19 +895,31 @@ struct DestinationEditor: View {
                                     .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .fixedSize()
                             .accessibilityIdentifier("destination.changeService")
                         }
                     }
                     .padding(.vertical, 2)
                     ConfigurationFieldRow(L10n.tr("名称")) {
-                        TextField(L10n.tr("目标名称"), text: $name, prompt: Text(service.name))
+                        TextField(
+                            L10n.tr("目标名称"),
+                            text: $name,
+                            prompt: Text(verbatim: service.name)
+                                .foregroundStyle(Color(uiColor: .placeholderText))
+                        )
                             #if os(iOS)
                             .focused($focusedInput, equals: .name)
                             #endif
                             .accessibilityIdentifier("destination.name")
                     }
                     ConfigurationFieldRow(L10n.tr("链接后缀"), longValue: true) {
-                        TextField(L10n.tr("链接后缀"), text: $urlSuffix, prompt: Text("?x-oss-process=image/format,webp"))
+                        TextField(
+                            L10n.tr("链接后缀"),
+                            text: $urlSuffix,
+                            prompt: Text(verbatim: "?x-oss-process=image/format,webp")
+                                .foregroundStyle(Color(uiColor: .placeholderText))
+                        )
+                            .foregroundStyle(Color.primary)
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
@@ -1041,14 +1072,30 @@ struct DestinationEditor: View {
             validatedField("endpoint") {
                 ConfigurationFieldRow(service?.id == "r2" ? L10n.tr("账户 API 地址") : L10n.tr("服务地址"),
                                       help: inlineBucketHelp, longValue: true) {
-                    TextField(L10n.tr("HTTPS 地址"), text: Binding(get: { apiAddress }, set: { apiAddress = $0; endpointEdited = true }),
-                              prompt: Text(service?.id == "r2" ? "https://account-id.r2.cloudflarestorage.com" : "https://minio.example.com"))
+                    let endpointPlaceholder = service?.id == "r2"
+                        ? "https://account-id.r2.cloudflarestorage.com"
+                        : "https://minio.example.com"
+                    #if os(iOS)
+                    TextField(
+                        L10n.tr("HTTPS 地址"),
+                        text: Binding(get: { apiAddress }, set: { apiAddress = $0; endpointEdited = true }),
+                        prompt: Text(verbatim: endpointPlaceholder)
+                            .foregroundStyle(Color(uiColor: .placeholderText))
+                    )
+                        .foregroundStyle(Color.primary)
                         .textContentType(.URL).autocorrectionDisabled()
-                        #if os(iOS)
                         .textInputAutocapitalization(.never).keyboardType(.URL)
                         .focused($focusedInput, equals: .apiAddress)
-                        #endif
                         .accessibilityIdentifier("destination.field.endpoint")
+                    #else
+                    TextField(
+                        L10n.tr("HTTPS 地址"),
+                        text: Binding(get: { apiAddress }, set: { apiAddress = $0; endpointEdited = true }),
+                        prompt: Text(verbatim: endpointPlaceholder)
+                    )
+                        .textContentType(.URL).autocorrectionDisabled()
+                        .accessibilityIdentifier("destination.field.endpoint")
+                    #endif
                 }
             }
             validatedField("storageBucket") {
@@ -1136,14 +1183,24 @@ struct DestinationEditor: View {
             case .text:
                 ConfigurationFieldRow(fieldLabel(field), help: inlineFieldHelp(field),
                                       longValue: field.id == "endpoint" || field.id == "publicBaseURL") {
-                    TextField(fieldLabel(field), text: value(field.id), prompt: Text(fieldPlaceholder(field)))
+                    #if os(iOS)
+                    TextField(
+                        fieldLabel(field),
+                        text: value(field.id),
+                        prompt: Text(verbatim: fieldPlaceholder(field))
+                            .foregroundStyle(Color(uiColor: .placeholderText))
+                    )
+                        .foregroundStyle(Color.primary)
                         .autocorrectionDisabled()
-                        #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .keyboardType(field.id == "endpoint" || field.id == "publicBaseURL" ? .URL : .default)
                         .focused($focusedInput, equals: .pluginField(field.id))
-                        #endif
                         .accessibilityIdentifier("destination.field.\(field.id)")
+                    #else
+                    TextField(fieldLabel(field), text: value(field.id), prompt: Text(verbatim: fieldPlaceholder(field)))
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("destination.field.\(field.id)")
+                    #endif
                 }
             case .choice:
                 #if os(macOS)
@@ -1443,6 +1500,7 @@ struct DestinationEditor: View {
         UIPasteboard.general.string = url
         #endif
         copiedTestURL = true
+        copyFeedbackToken &+= 1
     }
 
     private func save() async {

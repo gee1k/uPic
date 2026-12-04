@@ -51,6 +51,7 @@ struct MacDestinationsView: View {
                         ForEach(filteredDestinations) { destination in
                             let service = StorageService.identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID })
                             let state = model.configurationState(for: destination)
+                            let subtitle = summary(for: destination, service: service, state: state)
                             let isDefault = destination.id == model.snapshot.preferences.defaultDestinationID
                             let isSelected = selectedID == destination.id
                             HStack(spacing: 10) {
@@ -61,11 +62,11 @@ struct MacDestinationsView: View {
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                         .help(destination.name)
-                                    Text(summary(for: destination, service: service))
+                                    Text(subtitle)
                                         .font(.caption)
                                         .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
                                         .lineLimit(1)
-                                        .help(summary(for: destination, service: service))
+                                        .help(subtitle)
                                 }
                                 Spacer(minLength: 0)
                                 if isDefault {
@@ -239,18 +240,8 @@ struct MacDestinationsView: View {
         }
     }
 
-    private func summary(for destination: Destination, service: StorageService) -> String {
-        let state = model.configurationState(for: destination)
-        let matchesServiceName = destination.name
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .localizedCaseInsensitiveCompare(service.name) == .orderedSame
-        if state != .ready {
-            return matchesServiceName ? state.label : "\(service.name) · \(state.label)"
-        }
-        if let address = destination.configuration["publicBaseURL"], let host = URL(string: address)?.host, !host.isEmpty {
-            return host
-        }
-        return service.name
+    private func summary(for destination: Destination, service: StorageService, state: ConfigurationState? = nil) -> String {
+        service.destinationSubtitle(for: destination, state: state ?? model.configurationState(for: destination))
     }
 
     private func request(_ navigation: Navigation) {
@@ -498,6 +489,7 @@ struct MacPreferencesView: View {
                             Text("uPic Pro").font(.body.weight(.semibold))
                             if model.entitlements.isPro {
                                 MacMetadataPill(text: L10n.tr("已解锁"), tint: .green, prominent: true)
+                                    .fixedSize()
                             }
                         }
                         Text(model.entitlements.status).font(.callout).foregroundStyle(.secondary)
@@ -656,17 +648,15 @@ struct MacPreferencesView: View {
                         UPicCloudMark(size: 72)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text("uPic").font(.system(size: 24, weight: .bold))
-                            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-                                MacMetadataPill(
-                                    text: build.map { L10n.tr("版本 \(version)（Build \($0)）") } ?? L10n.tr("版本 \(version)"),
-                                    tint: UPicTheme.brandAzure,
-                                    prominent: true
-                                )
-                            } else if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-                                MacMetadataPill(text: "Build \(build)")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                Text("uPic").font(.system(size: 24, weight: .bold))
+                                    .fixedSize()
+                                aboutVersionPill
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("uPic").font(.system(size: 24, weight: .bold))
+                                aboutVersionPill
                             }
                         }
                         Text(L10n.tr("上传文件，复制分享链接。")).font(.callout).foregroundStyle(.secondary)
@@ -689,7 +679,7 @@ struct MacPreferencesView: View {
                         MacSettingsBadge(symbol: "globe", color: UPicTheme.brandAzure, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L10n.tr("官方网站")).foregroundStyle(.primary)
-                            Text("upic.svend.cc").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "upic.svend.cc").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 12)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -701,7 +691,7 @@ struct MacPreferencesView: View {
                         MacSettingsBadge(symbol: "questionmark.circle.fill", color: .teal, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L10n.tr("使用与支持")).foregroundStyle(.primary)
-                            Text("upic.svend.cc/support").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "upic.svend.cc/support").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 12)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -713,7 +703,7 @@ struct MacPreferencesView: View {
                         MacSettingsBadge(symbol: "chevron.left.forwardslash.chevron.right", color: .indigo, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L10n.tr("uPic 项目主页")).foregroundStyle(.primary)
-                            Text("GitHub · gee1k/uPic").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "GitHub · gee1k/uPic").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 12)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -724,6 +714,21 @@ struct MacPreferencesView: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.top, 2)
+        }
+    }
+
+    @ViewBuilder private var aboutVersionPill: some View {
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+            MacMetadataPill(
+                text: build.map { L10n.tr("版本 \(version)（Build \($0)）") } ?? L10n.tr("版本 \(version)"),
+                tint: UPicTheme.brandAzure,
+                prominent: true
+            )
+            .fixedSize()
+        } else if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+            MacMetadataPill(text: "Build \(build)")
+                .fixedSize()
         }
     }
 }

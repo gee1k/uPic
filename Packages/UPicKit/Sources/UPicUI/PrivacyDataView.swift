@@ -232,7 +232,7 @@ struct PrivacyDataView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                         Spacer(minLength: 8)
-                        Text("upic.svend.cc")
+                        Text(verbatim: "upic.svend.cc")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Image(systemName: "arrow.up.right")

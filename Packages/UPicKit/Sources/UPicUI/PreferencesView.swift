@@ -176,12 +176,26 @@ struct PreferencesView: View {
                     HStack(spacing: 14) {
                         UPicCloudMark(size: 46)
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text("uPic Pro")
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                if model.entitlements.isPro {
-                                    IOSMetadataPill(text: L10n.tr("已解锁"), symbol: "checkmark.seal.fill", tint: .green, prominent: true)
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) {
+                                    Text("uPic Pro")
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                        .fixedSize()
+                                    if model.entitlements.isPro {
+                                        IOSMetadataPill(text: L10n.tr("已解锁"), symbol: "checkmark.seal.fill", tint: .green, prominent: true)
+                                            .fixedSize()
+                                    }
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("uPic Pro")
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if model.entitlements.isPro {
+                                        IOSMetadataPill(text: L10n.tr("已解锁"), symbol: "checkmark.seal.fill", tint: .green, prominent: true)
+                                            .fixedSize()
+                                    }
                                 }
                             }
                             Text(model.entitlements.isPro
@@ -350,7 +364,7 @@ struct PreferencesView: View {
                         Text(L10n.tr("官方网站"))
                             .foregroundStyle(.primary)
                         Spacer(minLength: 8)
-                        Text("upic.svend.cc")
+                        Text(verbatim: "upic.svend.cc")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Image(systemName: "arrow.up.right")

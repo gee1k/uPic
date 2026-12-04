@@ -79,6 +79,7 @@ struct MultilineConfigurationEditor: View {
             DesktopPanelFooter {
                 if hasChanges {
                     MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
+                        .fixedSize()
                 }
                 Spacer()
                 Button(L10n.tr("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -219,6 +220,7 @@ struct MultilineConfigurationEditor: View {
                 draft = value
             } catch is CancellationError { }
             catch let issue as CocoaError where issue.code == .userCancelled { }
+            catch let issue as NSError where issue.domain == NSCocoaErrorDomain && issue.code == NSUserCancelledError { }
             catch { self.error = error.localizedDescription }
         }
     }
@@ -229,7 +231,21 @@ struct MultilineConfigurationEditor: View {
         let onImport: (Result<URL, Error>) -> Void
         let onDisappear: () -> Void
         func body(content: Content) -> some View {
-            content.fileImporter(isPresented: $importing, allowedContentTypes: [.text, .data], onCompletion: onImport)
+            content.fileImporter(
+                isPresented: $importing,
+                allowedContentTypes: [.text, .data],
+                allowsMultipleSelection: false,
+                onCompletion: { result in
+                    switch result {
+                    case .success(let urls):
+                        guard let url = urls.first else { return }
+                        onImport(.success(url))
+                    case .failure(let error):
+                        onImport(.failure(error))
+                    }
+                },
+                onCancellation: {}
+            )
                 .alert(L10n.tr("未能导入文本"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                     Button(L10n.tr("好"), role: .cancel) { error = nil }
                 } message: { Text(error ?? "") }

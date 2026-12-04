@@ -76,6 +76,7 @@ struct LegacyImportView: View {
     @State private var probeTask: Task<Void, Never>?
     @State private var readRevision = UUID()
     @State private var didAutoLoad = false
+    @State private var registeredErrorPresenter = false
 
     private var isLoadingOrImporting: Bool { busy || cleaningUp || readTask != nil }
 
@@ -259,10 +260,25 @@ struct LegacyImportView: View {
                     LabeledContent(L10n.tr("数据来源"), value: sourceLabel)
                     Divider()
                 }
-                HStack(spacing: 10) {
-                    MacMetadataPill(text: L10n.tr("上传目标") + " \(preview.destinations.count)", symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
-                    MacMetadataPill(text: L10n.tr("历史记录") + " \(preview.records.count)", symbol: "clock.fill", tint: .teal, prominent: true)
-                    MacMetadataPill(text: L10n.tr("访问凭据") + " \(preview.credentialCount)", symbol: "key.fill", tint: .orange, prominent: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        MacMetadataPill(text: L10n.tr("上传目标") + " \(preview.destinations.count)", symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
+                            .fixedSize()
+                        MacMetadataPill(text: L10n.tr("历史记录") + " \(preview.records.count)", symbol: "clock.fill", tint: .teal, prominent: true)
+                            .fixedSize()
+                        MacMetadataPill(text: L10n.tr("访问凭据") + " \(preview.credentialCount)", symbol: "key.fill", tint: .orange, prominent: true)
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            MacMetadataPill(text: L10n.tr("上传目标") + " \(preview.destinations.count)", symbol: "externaldrive.fill", tint: UPicTheme.brandAzure, prominent: true)
+                                .fixedSize()
+                            MacMetadataPill(text: L10n.tr("历史记录") + " \(preview.records.count)", symbol: "clock.fill", tint: .teal, prominent: true)
+                                .fixedSize()
+                        }
+                        MacMetadataPill(text: L10n.tr("访问凭据") + " \(preview.credentialCount)", symbol: "key.fill", tint: .orange, prominent: true)
+                            .fixedSize()
+                    }
                 }
                 if !preview.destinations.isEmpty {
                     Divider()
@@ -274,7 +290,9 @@ struct LegacyImportView: View {
                                 MacServiceIconTile(service: service, tileSize: 32, iconSize: 19)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(destination.name).font(.callout.weight(.medium))
-                                    Text(service.name).font(.caption).foregroundStyle(.secondary)
+                                    if let subtitle = previewSubtitle(for: destination, service: service) {
+                                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
@@ -519,7 +537,9 @@ struct LegacyImportView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(destination.name).font(.body.weight(.medium))
-                        Text(service.name).font(.caption).foregroundStyle(.secondary)
+                        if let subtitle = previewSubtitle(for: destination, service: service) {
+                            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.vertical, 2)
@@ -578,6 +598,24 @@ struct LegacyImportView: View {
         return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。此操作无法撤销。")
     }
 
+    private func previewSubtitle(for destination: Destination, service: StorageService) -> String? {
+        let matchesServiceName = destination.name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .localizedCaseInsensitiveCompare(service.name) == .orderedSame
+        if !matchesServiceName {
+            return service.name
+        }
+        if let address = destination.configuration["publicBaseURL"],
+           let host = URL(string: address)?.host, !host.isEmpty {
+            return host
+        }
+        if let endpoint = destination.configuration["endpoint"],
+           let host = URL(string: endpoint)?.host, !host.isEmpty {
+            return host
+        }
+        return nil
+    }
+
     private var importLifecycle: ImportLifecycle {
         ImportLifecycle(choosing: $choosing, confirmingCleanup: $confirmingCleanup,
                         cleanupMessage: onDeviceSummary.map(cleanupConfirmationMessage(for:)) ?? "",
@@ -586,12 +624,24 @@ struct LegacyImportView: View {
                         onConfirmCleanup: { Task { await performOnDeviceCleanup() } },
                         onAppear: handleAppear,
                         onGenerationChanged: resetForAccountChange, onEpochChanged: updatePreview,
-                        onDisappear: cancelPendingWork, epoch: epoch)
+                        onDisappear: handleDisappear, epoch: epoch)
     }
 
     private func handleAppear() {
+        if !registeredErrorPresenter {
+            registeredErrorPresenter = true
+            model.modalErrorPresenterCount += 1
+        }
         if generation == nil { generation = model.snapshotGeneration }
         startOnDeviceProbe()
+    }
+
+    private func handleDisappear() {
+        cancelPendingWork()
+        if registeredErrorPresenter {
+            registeredErrorPresenter = false
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+        }
     }
 
     private func startOnDeviceProbe() {
@@ -637,6 +687,7 @@ struct LegacyImportView: View {
         let url: URL
         do { url = try result.get() }
         catch let error as CocoaError where error.code == .userCancelled { return }
+        catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError { return }
         catch {
             preview = nil; data = nil; source = .none; completed = nil
             self.error = error.localizedDescription
@@ -737,7 +788,21 @@ struct LegacyImportView: View {
         func body(content: Content) -> some View {
             content
                 .interactiveDismissDisabled(isLoadingOrImporting)
-                .fileImporter(isPresented: $choosing, allowedContentTypes: [.json], onCompletion: onFileSelected)
+                .fileImporter(
+                    isPresented: $choosing,
+                    allowedContentTypes: [.json],
+                    allowsMultipleSelection: false,
+                    onCompletion: { result in
+                        switch result {
+                        case .success(let urls):
+                            guard let url = urls.first else { return }
+                            onFileSelected(.success(url))
+                        case .failure(let error):
+                            onFileSelected(.failure(error))
+                        }
+                    },
+                    onCancellation: {}
+                )
                 .alert(L10n.tr("清理本机旧版数据？"), isPresented: $confirmingCleanup) {
                     Button(L10n.tr("清理旧版数据"), role: .destructive, action: onConfirmCleanup)
                     Button(L10n.tr("取消"), role: .cancel) {}

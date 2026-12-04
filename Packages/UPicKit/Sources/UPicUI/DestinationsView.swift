@@ -124,6 +124,7 @@ struct DestinationsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             if !dynamicTypeSize.isAccessibilitySize && isDefault {
                                 IOSMetadataPill(text: L10n.tr("默认"), symbol: "checkmark.circle.fill", tint: UPicTheme.brandAzure, prominent: true)
+                                    .fixedSize()
                             }
                         }
                         Text(summary(for: destination, service: service, state: state))
@@ -133,6 +134,7 @@ struct DestinationsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         if dynamicTypeSize.isAccessibilitySize && isDefault {
                             IOSMetadataPill(text: L10n.tr("默认"), symbol: "checkmark.circle.fill", tint: UPicTheme.brandAzure, prominent: true)
+                                .fixedSize()
                         }
                     }
 
@@ -147,6 +149,7 @@ struct DestinationsView: View {
                         HStack(spacing: 6) {
                             ForEach(tags, id: \.text) { tag in
                                 IOSMetadataPill(text: tag.text, symbol: tag.symbol, tint: tag.tint, prominent: tag.prominent)
+                                    .fixedSize()
                             }
                         }
                     }

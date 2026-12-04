@@ -193,8 +193,12 @@ struct OutputTemplateEditor: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(L10n.tr("当前模板为空，复制时使用原始链接。"))
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button(L10n.tr("恢复为链接")) { save("{url}") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize()
                         .disabled(saving || generation == nil)
                         .accessibilityIdentifier("settings.outputTemplate.recover")
                 }
@@ -204,8 +208,10 @@ struct OutputTemplateEditor: View {
                 if saving { ProgressView().controlSize(.small) }
                 else if draft.isModified {
                     MacMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
+                        .fixedSize()
                 } else if savedMessage {
                     MacMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
+                        .fixedSize()
                 }
                 Spacer()
                 if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
@@ -425,12 +431,19 @@ struct OutputTemplateEditor: View {
                 .onSubmit { saveNewPreset() }
                 .accessibilityIdentifier("settings.outputTemplate.presetName")
             Button(L10n.tr("添加")) { saveNewPreset() }
+                .buttonStyle(.borderedProminent)
+                .tint(UPicTheme.brandAzure)
+                .controlSize(.small)
+                .fixedSize()
                 .disabled(saving || generation == nil || newPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !OutputFormat.isValidCustomTemplate(draft.text))
                 .accessibilityIdentifier("settings.outputTemplate.confirmPreset")
             Button(L10n.tr("取消")) {
                 addingPreset = false
                 newPresetName = ""
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
             .disabled(saving)
         }
         #if os(macOS)

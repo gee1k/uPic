@@ -23,20 +23,63 @@ extension PluginsView {
                                 Text(plugin.localizedManifest().name)
                                     .font(.title3.weight(.semibold))
                                     .fixedSize(horizontal: false, vertical: true)
-                                HStack(spacing: 6) {
-                                    IOSMetadataPill(
-                                        text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
-                                        tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
-                                        prominent: true
-                                    )
-                                    IOSMetadataPill(
-                                        text: isDisabled(plugin) ? L10n.tr("已停用") : L10n.tr("已启用"),
-                                        tint: isDisabled(plugin) ? .secondary : .green,
-                                        prominent: !isDisabled(plugin)
-                                    )
-                                    Text("v\(plugin.manifest.version)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 6) {
+                                        IOSMetadataPill(
+                                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                                            prominent: true
+                                        )
+                                        .fixedSize()
+                                        IOSMetadataPill(
+                                            text: isDisabled(plugin) ? L10n.tr("已停用") : L10n.tr("已启用"),
+                                            tint: isDisabled(plugin) ? .secondary : .green,
+                                            prominent: !isDisabled(plugin)
+                                        )
+                                        .fixedSize()
+                                        Text("v\(plugin.manifest.version)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize()
+                                    }
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(spacing: 6) {
+                                            IOSMetadataPill(
+                                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                                tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                                                prominent: true
+                                            )
+                                            .fixedSize()
+                                            IOSMetadataPill(
+                                                text: isDisabled(plugin) ? L10n.tr("已停用") : L10n.tr("已启用"),
+                                                tint: isDisabled(plugin) ? .secondary : .green,
+                                                prominent: !isDisabled(plugin)
+                                            )
+                                            .fixedSize()
+                                        }
+                                        Text("v\(plugin.manifest.version)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize()
+                                    }
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        IOSMetadataPill(
+                                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                                            prominent: true
+                                        )
+                                        .fixedSize()
+                                        IOSMetadataPill(
+                                            text: isDisabled(plugin) ? L10n.tr("已停用") : L10n.tr("已启用"),
+                                            tint: isDisabled(plugin) ? .secondary : .green,
+                                            prominent: !isDisabled(plugin)
+                                        )
+                                        .fixedSize()
+                                        Text("v\(plugin.manifest.version)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize()
+                                    }
                                 }
                             }
                             Spacer(minLength: 0)
@@ -140,6 +183,9 @@ extension PluginsView {
                         HStack(spacing: 12) {
                             IOSSettingsBadge(symbol: "square.stack.3d.up.fill", color: .teal)
                             versionMenu(plugin)
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .fixedSize()
                         }
                     }
                 }
@@ -147,7 +193,11 @@ extension PluginsView {
                 Section {
                     if model.disabledPlugins.contains(where: { $0.manifest.id == plugin.manifest.id }) {
                         Button {
-                            Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
+                            Task {
+                                let enabled = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true)
+                                if !enabled { consumeModelErrorIntoChildSheetIfNeeded() }
+                                await refresh()
+                            }
                         } label: {
                             Text(L10n.tr("重新启用插件"))
                                 .font(.body.weight(.medium))
@@ -198,8 +248,14 @@ extension PluginsView {
                     }
                     .padding(.vertical, 4)
 
-                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.upicplugin"))
+                    TextField(
+                        L10n.tr("HTTPS 插件包地址"),
+                        text: $remoteURL,
+                        prompt: Text(verbatim: "https://example.com/plugin.upicplugin")
+                            .foregroundStyle(Color(uiColor: .placeholderText))
+                    )
                         .font(.callout.monospaced())
+                        .foregroundStyle(Color.primary)
                         .accessibilityIdentifier("plugin.install.url")
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         .disabled(installing)
@@ -210,6 +266,13 @@ extension PluginsView {
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(urlValidationMessage)
                             .accessibilityIdentifier("plugin.install.url.validation")
+                    } else if let urlInstallError {
+                        Label(urlInstallError, systemImage: "exclamationmark.circle.fill")
+                            .font(.footnote).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(urlInstallError)
+                            .accessibilityIdentifier("plugin.install.error")
                     }
                     if installing {
                         HStack(spacing: 10) {
@@ -226,6 +289,7 @@ extension PluginsView {
                 }
             }
             .formStyle(.grouped)
+            .onChange(of: remoteURL) { _, _ in urlInstallError = nil }
             .navigationTitle(repairTarget.map { L10n.tr("恢复版本 \($0.version)") } ?? L10n.tr("从网址安装"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -249,22 +313,15 @@ extension PluginsView {
         NavigationStack {
             Form {
                 Section {
-                    HStack(spacing: 10) {
-                        pluginRow(plugin)
-                        if permissionMode(plugin) == .inspection {
-                            IOSMetadataPill(
-                                text: L10n.tr("已授权"),
-                                symbol: "checkmark.shield.fill",
-                                tint: .green,
-                                prominent: true
-                            )
-                        } else if permissionMode(plugin) == .versionApproval || permissionMode(plugin) == .updateSourceApproval {
-                            IOSMetadataPill(
-                                text: L10n.tr("待确认"),
-                                symbol: "exclamationmark.shield.fill",
-                                tint: .orange,
-                                prominent: true
-                            )
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 8) {
+                            pluginRow(plugin)
+                            iosPermissionStatusPill(plugin)
+                        }
+                    } else {
+                        HStack(spacing: 10) {
+                            pluginRow(plugin)
+                            iosPermissionStatusPill(plugin)
                         }
                     }
                 }
@@ -288,6 +345,28 @@ extension PluginsView {
         .interactiveDismissDisabled(busy.contains(plugin.manifest.id))
         #endif
     }
+
+    #if !os(macOS)
+    @ViewBuilder private func iosPermissionStatusPill(_ plugin: PluginPackage) -> some View {
+        if permissionMode(plugin) == .inspection {
+            IOSMetadataPill(
+                text: L10n.tr("已授权"),
+                symbol: "checkmark.shield.fill",
+                tint: .green,
+                prominent: true
+            )
+            .fixedSize()
+        } else if permissionMode(plugin) == .versionApproval || permissionMode(plugin) == .updateSourceApproval {
+            IOSMetadataPill(
+                text: L10n.tr("待确认"),
+                symbol: "exclamationmark.shield.fill",
+                tint: .orange,
+                prominent: true
+            )
+            .fixedSize()
+        }
+    }
+    #endif
 
     @ViewBuilder var batchPermissionReview: some View {
         #if os(macOS)
@@ -446,7 +525,11 @@ extension PluginsView {
             DesktopPanelFooter {
                 if model.disabledPlugins.contains(where: { $0.manifest.id == plugin.manifest.id }) {
                     Button(L10n.tr("重新启用")) {
-                        Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
+                        Task {
+                            let enabled = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true)
+                            if !enabled { consumeModelErrorIntoChildSheetIfNeeded() }
+                            await refresh()
+                        }
                     }.disabled(busy.contains(plugin.manifest.id))
                 } else {
                     Button(L10n.tr("停用插件"), role: .destructive) { deactivating = plugin }
@@ -475,7 +558,11 @@ extension PluginsView {
                 guard let candidate = model.installedPluginVersions[plugin.manifest.id]?.first(where: { $0.manifest.version == version }),
                       !unavailableVersions.contains(versionKey(candidate)) else { return }
                 if trusted.contains(versionKey(candidate)) {
-                    Task { _ = await model.selectPluginVersion(id: plugin.manifest.id, version: version); await refresh() }
+                    Task {
+                        let selected = await model.selectPluginVersion(id: plugin.manifest.id, version: version)
+                        if !selected { consumeModelErrorIntoChildSheetIfNeeded() }
+                        await refresh()
+                    }
                 } else { review(candidate, useAfterApproval: true) }
             })) {
                 ForEach(model.installedPluginVersions[plugin.manifest.id] ?? [], id: \.directory) { candidate in
@@ -494,15 +581,27 @@ extension PluginsView {
             VStack(alignment: .leading, spacing: 12) {
                 DesktopPanelGroup {
                     Text(L10n.tr("插件包地址")).font(.callout.weight(.medium))
-                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text("https://example.com/plugin.upicplugin"))
+                    TextField(L10n.tr("HTTPS 插件包地址"), text: $remoteURL, prompt: Text(verbatim: "https://example.com/plugin.upicplugin"))
                         .font(.callout.monospaced())
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel(L10n.tr("HTTPS 插件包地址")).accessibilityIdentifier("plugin.install.url")
                         .disabled(installing)
-                    Text(urlValidationMessage ?? repairTarget?.instruction ?? L10n.tr("从发布者提供的 HTTPS .upicplugin 地址安装，随后核对来源和访问权限。"))
-                        .font(.caption).foregroundStyle(urlValidationMessage == nil ? Color.secondary : .red)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("plugin.install.url.validation")
+                    if let urlValidationMessage {
+                        Text(urlValidationMessage)
+                            .font(.caption).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("plugin.install.url.validation")
+                    } else if let urlInstallError {
+                        Label(urlInstallError, systemImage: "exclamationmark.circle.fill")
+                            .font(.caption).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("plugin.install.error")
+                    } else {
+                        Text(repairTarget?.instruction ?? L10n.tr("从发布者提供的 HTTPS .upicplugin 地址安装，随后核对来源和访问权限。"))
+                            .font(.caption).foregroundStyle(Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("plugin.install.url.validation")
+                    }
                 }
                 if installing {
                     HStack(spacing: 8) {
@@ -524,6 +623,7 @@ extension PluginsView {
         }.background(MacCanvasBackground())
             .frame(width: 480)
             .frame(minHeight: 292)
+            .onChange(of: remoteURL) { _, _ in urlInstallError = nil }
             .interactiveDismissDisabled(installing)
     }
 
@@ -541,8 +641,10 @@ extension PluginsView {
                                         .fixedSize(horizontal: false, vertical: true)
                                     if permissionMode(plugin) == .inspection {
                                         MacMetadataPill(text: L10n.tr("已授权"), symbol: "checkmark.shield.fill", tint: .green, prominent: true)
+                                            .fixedSize()
                                     } else if permissionMode(plugin) == .versionApproval || permissionMode(plugin) == .updateSourceApproval {
                                         MacMetadataPill(text: L10n.tr("待确认"), symbol: "exclamationmark.shield.fill", tint: .orange, prominent: true)
+                                            .fixedSize()
                                     }
                                 }
                                 Text(L10n.tr("\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装")) · \(plugin.manifest.version) · 发布者：\(plugin.manifest.publisher)"))
@@ -860,21 +962,47 @@ struct DesktopPluginIdentity: View {
                     Text(plugin.localizedManifest().name)
                         .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        MacMetadataPill(
-                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
-                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
-                            prominent: true
-                        )
-                        MacMetadataPill(
-                            text: isDisabled ? L10n.tr("已停用") : L10n.tr("已启用"),
-                            symbol: isDisabled ? "pause.circle.fill" : "checkmark.circle.fill",
-                            tint: isDisabled ? .secondary : .green,
-                            prominent: !isDisabled
-                        )
-                        Text("v\(plugin.manifest.version)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            MacMetadataPill(
+                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                                prominent: true
+                            )
+                            .fixedSize()
+                            MacMetadataPill(
+                                text: isDisabled ? L10n.tr("已停用") : L10n.tr("已启用"),
+                                symbol: isDisabled ? "pause.circle.fill" : "checkmark.circle.fill",
+                                tint: isDisabled ? .secondary : .green,
+                                prominent: !isDisabled
+                            )
+                            .fixedSize()
+                            Text("v\(plugin.manifest.version)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                MacMetadataPill(
+                                    text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                    tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                                    prominent: true
+                                )
+                                .fixedSize()
+                                MacMetadataPill(
+                                    text: isDisabled ? L10n.tr("已停用") : L10n.tr("已启用"),
+                                    symbol: isDisabled ? "pause.circle.fill" : "checkmark.circle.fill",
+                                    tint: isDisabled ? .secondary : .green,
+                                    prominent: !isDisabled
+                                )
+                                .fixedSize()
+                            }
+                            Text("v\(plugin.manifest.version)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
                     }
                 }
                 Spacer(minLength: 8)

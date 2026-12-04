@@ -13,6 +13,9 @@ struct PluginsView: View {
         self.model = model; self.isModalSheet = isModalSheet; self.onClose = onClose
     }
 
+    #if !os(macOS)
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    #endif
     @State private var viewID = UUID()
     @State var importing = false
     @State var remoteURL = ""
@@ -39,6 +42,12 @@ struct PluginsView: View {
     @State var deactivating: PluginPackage?
     @State var selectedPlugin: PluginPackage?
     @State var showingURLInstall = false
+    @State var sheetError: String?
+    @State var urlInstallError: String?
+
+    var isChildSheetPresented: Bool {
+        pending != nil || !batchReview.isEmpty || selectedPlugin != nil || showingURLInstall
+    }
 
     enum PermissionMode {
         case loading, inspection, versionApproval, updateSourceApproval
@@ -67,26 +76,44 @@ struct PluginsView: View {
 
     var body: some View {
         pageContent
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.upicPlugin]) { result in
-            switch result {
-            case .success(let url):
-                guard AppModel.isPluginPackageFileURL(url) else {
-                    model.error = L10n.tr("仅支持安装 .upicplugin 格式的插件包。")
+        .fileImporter(
+            isPresented: $importing,
+            allowedContentTypes: [.upicPlugin],
+            allowsMultipleSelection: false,
+            onCompletion: { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else {
+                        repairTarget = nil
+                        return
+                    }
+                    guard AppModel.isPluginPackageFileURL(url) else {
+                        model.error = L10n.tr("仅支持安装 .upicplugin 格式的插件包。")
+                        repairTarget = nil
+                        return
+                    }
+                    install(url, repair: repairTarget)
+                case .failure(let error):
+                    let nsError = error as NSError
+                    if (error as? CocoaError)?.code != .userCancelled,
+                       !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) {
+                        model.error = error.localizedDescription
+                    }
                     repairTarget = nil
-                    return
                 }
-                install(url, repair: repairTarget)
-            case .failure(let error):
-                if (error as? CocoaError)?.code != .userCancelled { model.error = error.localizedDescription }
+            },
+            onCancellation: {
                 repairTarget = nil
             }
-        }
-        .sheet(isPresented: Binding(get: { pending != nil || !batchReview.isEmpty || selectedPlugin != nil || showingURLInstall },
-            set: { if !$0 { dismissReview(); batchReview = []; selectedPlugin = nil; showingURLInstall = false; repairTarget = nil } })) {
-            if let pending { permissionReview(pending) }
-            else if !batchReview.isEmpty { batchPermissionReview }
-            else if let selectedPlugin { pluginDetails(currentVersion(of: selectedPlugin)) }
-            else { urlInstall }
+        )
+        .sheet(isPresented: Binding(get: { isChildSheetPresented },
+            set: { if !$0 { dismissReview(); batchReview = []; selectedPlugin = nil; showingURLInstall = false; repairTarget = nil; sheetError = nil; urlInstallError = nil } })) {
+            PluginChildSheetContainer(model: model, error: $sheetError) {
+                if let pending { permissionReview(pending) }
+                else if !batchReview.isEmpty { batchPermissionReview }
+                else if let selectedPlugin { pluginDetails(currentVersion(of: selectedPlugin)) }
+                else { urlInstall }
+            }
         }
         .task(id: versions) { await loadState() }
         .onAppear {
@@ -125,6 +152,7 @@ struct PluginsView: View {
                 MacTintedBadge(symbol: "puzzlepiece.extension.fill", color: .indigo, size: 26)
                 Text(L10n.tr("已安装插件")).font(.headline)
                 MacMetadataPill(text: L10n.tr("\(model.plugins.count + model.disabledPlugins.count) 个插件"))
+                    .fixedSize()
                 Spacer()
                 installMenu
                     .menuStyle(.button)
@@ -247,8 +275,10 @@ struct PluginsView: View {
                                 HStack(spacing: 6) {
                                     Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
                                         .font(.callout.weight(.semibold))
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if let version = issue.version {
                                         MacMetadataPill(text: "v\(version)", tint: .orange, prominent: true)
+                                            .fixedSize()
                                     }
                                 }
                                 Text(issue.message).font(.callout).foregroundStyle(.secondary)
@@ -297,6 +327,7 @@ struct PluginsView: View {
                             HStack(spacing: 10) {
                                 detailRowLabel(plugin)
                                 MacMetadataPill(text: L10n.tr("待确认"), symbol: "exclamationmark.shield.fill", tint: .orange, prominent: true)
+                                    .fixedSize()
                                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                             }
                             .padding(.horizontal, 12)
@@ -353,10 +384,12 @@ struct PluginsView: View {
                         HStack(spacing: 10) {
                             Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }.buttonStyle(.plain)
                             MacMetadataPill(text: L10n.tr("已停用"))
+                                .fixedSize()
                             Button(L10n.tr("启用")) {
                                 Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
                             }
                             .controlSize(.small)
+                            .fixedSize()
                             .disabled(busy.contains(plugin.manifest.id))
                             .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
                         }
@@ -394,11 +427,24 @@ struct PluginsView: View {
                     HStack(alignment: .top, spacing: 12) {
                         IOSTintedSymbolBadge(symbol: "exclamationmark.triangle.fill", color: .orange, size: 36)
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
-                                    .font(.subheadline.weight(.semibold))
-                                if let version = issue.version {
-                                    IOSMetadataPill(text: "v\(version)", tint: .orange, prominent: true)
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) {
+                                    Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    if let version = issue.version {
+                                        IOSMetadataPill(text: "v\(version)", tint: .orange, prominent: true)
+                                            .fixedSize()
+                                    }
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(issue.pluginID ?? issue.bundleName ?? L10n.tr("插件无法读取"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if let version = issue.version {
+                                        IOSMetadataPill(text: "v\(version)", tint: .orange, prominent: true)
+                                            .fixedSize()
+                                    }
                                 }
                             }
                             Text(issue.message)
@@ -417,6 +463,9 @@ struct PluginsView: View {
                                         .padding(.vertical, 6)
                                         .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                                 }
+                                .menuStyle(.button)
+                                .buttonStyle(.plain)
+                                .fixedSize()
                                 .disabled(installing)
                                 .accessibilityIdentifier("plugin.repair.\(target.id)@\(target.version)")
                             }
@@ -431,6 +480,9 @@ struct PluginsView: View {
                 Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
                     .font(.caption).foregroundStyle(.secondary)
                 installMenu
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
             } header: { Text(L10n.tr("需要修复")) }
         }
         if authorizationLoadError != nil {
@@ -491,6 +543,7 @@ struct PluginsView: View {
                                 .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .fixedSize()
                         .disabled(busy.contains(plugin.manifest.id))
                         .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
                     }
@@ -515,15 +568,31 @@ struct PluginsView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
-                    IOSMetadataPill(
-                        text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
-                        tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
-                        prominent: true
-                    )
-                    Text("v\(plugin.manifest.version)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        IOSMetadataPill(
+                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                            prominent: true
+                        )
+                        .fixedSize()
+                        Text("v\(plugin.manifest.version)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        IOSMetadataPill(
+                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                            prominent: true
+                        )
+                        .fixedSize()
+                        Text("v\(plugin.manifest.version)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -544,9 +613,11 @@ struct PluginsView: View {
                         tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                         prominent: true
                     )
+                    .fixedSize()
                     Text("v\(plugin.manifest.version)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
                 let desc = serviceDescription(plugin)
                 if !desc.isEmpty {
@@ -583,6 +654,10 @@ struct PluginsView: View {
                     .frame(width: 28, height: 28).contentShape(Rectangle())
                 #endif
             }.menuStyle(.borderlessButton).menuIndicator(.hidden)
+                #if os(iOS)
+                .buttonStyle(.plain)
+                #endif
+                .fixedSize()
                 .accessibilityLabel(L10n.tr("管理插件"))
                 .disabled(busy.contains(plugin.manifest.id))
                 .accessibilityIdentifier("plugin.manage.\(plugin.manifest.id)")
@@ -620,7 +695,11 @@ struct PluginsView: View {
                         Button(L10n.tr("\(candidate.manifest.version) · 暂不可用")) { }.disabled(true)
                     } else if trusted.contains(versionKey(candidate)) {
                         Button(candidate.manifest.version + (candidate.manifest.version == plugin.manifest.version ? L10n.tr(" · 当前版本") : "")) {
-                            Task { _ = await model.selectPluginVersion(id: plugin.manifest.id, version: candidate.manifest.version); await refresh() }
+                            Task {
+                                let selected = await model.selectPluginVersion(id: plugin.manifest.id, version: candidate.manifest.version)
+                                if !selected { consumeModelErrorIntoChildSheetIfNeeded() }
+                                await refresh()
+                            }
                         }.disabled(candidate.manifest.version == plugin.manifest.version)
                     } else { Button(L10n.tr("\(candidate.manifest.version) · 先审核权限")) { review(candidate, useAfterApproval: true) } }
                 }
@@ -640,6 +719,7 @@ struct PluginsView: View {
                     let disabled = await model.setPluginEnabled(id: plugin.manifest.id, enabled: false)
                     deactivating = nil
                     if disabled { selectedPlugin = nil }
+                    else { consumeModelErrorIntoChildSheetIfNeeded() }
                     await refresh()
                 }
             }
@@ -840,6 +920,7 @@ struct PluginsView: View {
         guard !installing else { return }
         repairTarget = repair
         installationNotice = nil
+        urlInstallError = nil
         if fromURL { remoteURL = ""; showingURLInstall = true }
         else { importing = true }
     }
@@ -853,7 +934,13 @@ struct PluginsView: View {
                     } else { review(candidate, useAfterApproval: true) }
                 }.disabled(unavailableVersions.contains(versionKey(candidate)))
             }
-        }.disabled(!trustStateLoaded || busy.contains(id))
+        }
+        #if os(iOS)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        #endif
+        .disabled(!trustStateLoaded || busy.contains(id))
             .accessibilityIdentifier("plugin.repair.version.\(id)")
     }
 
@@ -897,6 +984,12 @@ struct PluginsView: View {
         authorizationLoadError = unavailable.isEmpty ? nil : L10n.tr("部分插件的授权状态无法读取，请重试。")
     }
 
+    func consumeModelErrorIntoChildSheetIfNeeded() {
+        guard isChildSheetPresented, let error = model.error else { return }
+        sheetError = error
+        model.error = nil
+    }
+
     func refresh() async { await model.refresh(); await loadState() }
 
     private func trust(_ plugin: PluginPackage) {
@@ -931,7 +1024,10 @@ struct PluginsView: View {
                         reviewNotices[versionKey(plugin)] = message
                     }
                 }
-            } catch { model.error = error.localizedDescription }
+            } catch {
+                if isChildSheetPresented { sheetError = error.localizedDescription }
+                else { model.error = error.localizedDescription }
+            }
             await refresh()
         }
     }
@@ -1031,6 +1127,7 @@ struct PluginsView: View {
 
     func install(_ url: URL, expectedID: String? = nil, repair: PluginRepairTarget? = nil) {
         guard !installing else { return }
+        urlInstallError = nil
         let revision = UUID()
         installationRevision = revision
         installing = true
@@ -1074,7 +1171,13 @@ struct PluginsView: View {
                 if error is CancellationError { return }
                 let message = repair?.failureMessage(error) ?? error.localizedDescription
                 if let id = repair?.id ?? expectedID { model.pluginUpdateMessages[id] = message }
-                model.error = message
+                if showingURLInstall {
+                    urlInstallError = message
+                } else if isChildSheetPresented {
+                    sheetError = message
+                } else {
+                    model.error = message
+                }
             }
         }
     }
@@ -1087,6 +1190,41 @@ struct PluginsView: View {
         installing = false
         showingURLInstall = false
         repairTarget = nil
+        urlInstallError = nil
         if wasInstalling { Task { await loadState() } }
+    }
+}
+
+/// Keeps `AppModel.modalErrorPresenterCount` balanced across the full lifetime
+/// of `PluginsView`'s child sheet (including internal transitions such as URL
+/// installation opening permission review) and hosts child-sheet error alerts.
+private struct PluginChildSheetContainer<Content: View>: View {
+    let model: AppModel
+    @Binding var error: String?
+    @ViewBuilder let content: () -> Content
+    @State private var registeredErrorPresenter = false
+
+    var body: some View {
+        ZStack {
+            content()
+        }
+        .onAppear {
+            guard !registeredErrorPresenter else { return }
+            registeredErrorPresenter = true
+            model.modalErrorPresenterCount += 1
+        }
+        .onDisappear {
+            guard registeredErrorPresenter else { return }
+            registeredErrorPresenter = false
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+        }
+        .alert(L10n.tr("未能完成插件操作"), isPresented: Binding(
+            get: { error != nil },
+            set: { if !$0 { error = nil } }
+        )) {
+            Button(L10n.tr("好"), role: .cancel) { error = nil }
+        } message: {
+            Text(error ?? "")
+        }
     }
 }

@@ -104,14 +104,25 @@ struct FileSaveOptionsEditor: View {
                                kind: TemplateKind) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ConfigurationFieldRow(title, longValue: true) {
-                TextField(title, text: text, prompt: Text(placeholder))
+                #if os(iOS)
+                TextField(
+                    title,
+                    text: text,
+                    prompt: Text(verbatim: placeholder)
+                        .foregroundStyle(Color(uiColor: .placeholderText))
+                )
                     .autocorrectionDisabled()
                     .focused($focusedTemplate, equals: kind)
                     .onSubmit { focusedTemplate = nil }
-                    #if os(iOS)
                     .textInputAutocapitalization(.never)
-                    #endif
                     .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Template")
+                #else
+                TextField(title, text: text, prompt: Text(verbatim: placeholder))
+                    .autocorrectionDisabled()
+                    .focused($focusedTemplate, equals: kind)
+                    .onSubmit { focusedTemplate = nil }
+                    .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Template")
+                #endif
             }
             HStack(spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -154,11 +165,14 @@ struct FileSaveOptionsEditor: View {
                     Label(L10n.tr("添加变量"), systemImage: "plus")
                     #endif
                 }
-                .fixedSize()
-                .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Variables")
-                #if os(macOS)
+                #if os(iOS)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                #else
                 .controlSize(.small)
                 #endif
+                .fixedSize()
+                .accessibilityIdentifier("destination.fileSave.\(kind.rawValue)Variables")
             }
             #if os(macOS)
             .padding(.leading, 128)

@@ -7,6 +7,7 @@ import StoreKit
 struct ProView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var registeredErrorPresenter = false
     #if DEBUG
     @State private var trialTransactionEvidence = ""
     #endif
@@ -24,6 +25,8 @@ struct ProView: View {
         }
         .background(MacCanvasBackground())
         .frame(width: 520, height: 648)
+        .onAppear(perform: registerErrorPresenter)
+        .onDisappear(perform: unregisterErrorPresenter)
         .task { if !model.entitlements.isPro { await model.entitlements.loadProducts() } }
         #if DEBUG
         .task { await readTrialTransactionEvidence() }
@@ -35,11 +38,26 @@ struct ProView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("完成")) { dismiss() }.accessibilityIdentifier("pro.done")
                 } }
-        }.task { if !model.entitlements.isPro { await model.entitlements.loadProducts() } }
+        }
+        .onAppear(perform: registerErrorPresenter)
+        .onDisappear(perform: unregisterErrorPresenter)
+        .task { if !model.entitlements.isPro { await model.entitlements.loadProducts() } }
             #if DEBUG
             .task { await readTrialTransactionEvidence() }
             #endif
         #endif
+    }
+
+    private func registerErrorPresenter() {
+        guard !registeredErrorPresenter else { return }
+        registeredErrorPresenter = true
+        model.modalErrorPresenterCount += 1
+    }
+
+    private func unregisterErrorPresenter() {
+        guard registeredErrorPresenter else { return }
+        registeredErrorPresenter = false
+        model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
     }
 
     #if !os(macOS)
@@ -65,11 +83,21 @@ struct ProView: View {
                             .multilineTextAlignment(.center)
                     }
 
-                    IOSMetadataPill(
-                        text: model.entitlements.status,
-                        symbol: model.entitlements.isPro ? "checkmark.seal.fill" : "sparkles",
-                        tint: model.entitlements.isPro ? .green : UPicTheme.brandAzure,
-                        prominent: true
+                    let statusTint: Color = model.entitlements.isPro ? .green : UPicTheme.brandAzure
+                    HStack(spacing: 5) {
+                        Image(systemName: model.entitlements.isPro ? "checkmark.seal.fill" : "sparkles")
+                            .font(.caption2.weight(.semibold))
+                        Text(model.entitlements.status)
+                            .font(.caption.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(statusTint)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(statusTint.opacity(0.13))
                     )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L10n.tr("当前状态"))
@@ -126,9 +154,13 @@ struct ProView: View {
                                         HStack(spacing: 8) {
                                             Image(systemName: "checkmark.seal.fill")
                                             Text(L10n.tr("永久解锁 · \(product.displayPrice)"))
+                                                .multilineTextAlignment(.center)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(.white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
                                         .frame(maxWidth: .infinity, minHeight: 54)
                                         .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     }
@@ -146,14 +178,17 @@ struct ProView: View {
                                                 Text(L10n.tr("永久解锁"))
                                                     .font(.headline)
                                                     .foregroundStyle(.primary)
+                                                    .fixedSize(horizontal: false, vertical: true)
                                                 Text(L10n.tr("一次买断，本平台永久使用"))
                                                     .font(.caption)
                                                     .foregroundStyle(.secondary)
+                                                    .fixedSize(horizontal: false, vertical: true)
                                             }
                                             Spacer(minLength: 8)
                                             Text(product.displayPrice)
                                                 .font(.headline.monospacedDigit())
                                                 .foregroundStyle(UPicTheme.brandAzure)
+                                                .fixedSize()
                                         }
                                         .padding(16)
                                         .contentShape(Rectangle())
@@ -269,9 +304,13 @@ struct ProView: View {
             HStack(spacing: 8) {
                 Image(systemName: "gift.fill")
                 Text(L10n.tr("开始 7 天免费体验"))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .font(.body.weight(.semibold))
             .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -343,6 +382,7 @@ struct ProView: View {
                         tint: model.entitlements.isPro ? .green : UPicTheme.brandAzure,
                         prominent: true
                     )
+                    .fixedSize()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L10n.tr("当前状态"))
                     .accessibilityValue(macStatusAccessibilityValue)
