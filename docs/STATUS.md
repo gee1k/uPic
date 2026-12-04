@@ -1,6 +1,6 @@
 # uPic 工程与发行状态
 
-更新日期：2026-12-03。
+更新日期：2026-12-04。
 
 ## 核心能力
 
@@ -9,7 +9,7 @@
 | 原生主应用（macOS / iOS / iPadOS 26+） | 已完成 | 共享 `UPicKit` 核心与原生界面；macOS 统一 Liquid Glass 标题栏导航，iOS / iPadOS 自适应标签栏布局 |
 | 品牌图标与视觉体系 | 已完成 | 沿用经典蓝云母版（`Brand/Sources/`），覆盖 `AppIcon.icon`、macOS 菜单栏矢量路径、Finder 彩色图标与应用内标识 |
 | 上传流水线、图片处理与历史画廊 | 已完成 | 原生直传与断点恢复、按目标目录与命名模板（`{shortid}` / `{timestamp}` / `{md5}`）、WebP / AVIF / JPEG / PNG 转换压缩与省流统计、网络 URL 转存、URL 路径编码 / CDN 后缀 / 输出模板预设、可选远端删除；历史宫格/表格双视图、批量复制分享、类型筛选、跨目标转存与原图预览 |
-| 系统入口与生态集成 | 已完成 | macOS 菜单栏拖拽与缩略图（`⌥ Option` 复制备用格式）、内置与第三方截图接入、Finder 右键扩展、系统分享、全局快捷键、`upic://` 与 `Scripts/upic-upload.sh`（[生态集成指南](integrations/README-cn.md)）；iOS / iPadOS 支持相册/文件/剪贴板/拖拽/URL 转存、系统分享、小组件、控制中心、实时活动与快捷指令 |
+| 系统入口与生态集成 | 已完成 | macOS 菜单栏拖拽与缩略图（`⌥ Option` 复制备用格式）、带缩略图与压缩统计的上传完成通知、内置与第三方截图接入、Finder 右键扩展、系统分享、全局快捷键、「设置 → 集成」引导页（一键导入快捷指令与内置/导出 `upic-upload.sh`，[生态集成指南](integrations/README-cn.md)）；iOS / iPadOS 支持相册/文件/剪贴板/拖拽/URL 转存、系统分享、小组件、控制中心、实时活动与快捷指令 |
 | iCloud 同步 | 已完成 | 上传目标、偏好与历史跨设备自动同步；原文件与上传队列留在本机 |
 | 插件系统与 10 个官方插件 | 已完成 | 内置 S3 兼容、OSS、COS、七牛云、GitHub、Imgur、兰空图床、S.EE、WebDAV、自定义 HTTP（7 个支持远端删除），支持 `.upicplugin` 安装与 HTTPS + SHA-256 更新 |
 | 中英文双语 | 已完成 | 主应用、全部系统扩展与 10 个官方插件均提供完整中英文资源（`Scripts/check-localization.py` 校验 0 错误） |
@@ -34,5 +34,6 @@ CI（`.github/workflows/ci.yml`）与本地发布前检查：
 
 - [x] 完成双语商店元数据、截图、内购商品与年龄分级配置。
 - [x] 上线双语官网、支持页与隐私政策并接入应用内入口。
-- [x] 完成 TestFlight 构建上传与分发准备。
-- [ ] 核对 App Privacy 声明并提交正式版与关联内购项目审核。
+- [x] 完成 TestFlight 构建（Build 123）上传与外部测试提审。
+- [x] 核对并生效 App Privacy 声明、中国大陆合规声明（AIGC / 安全评估）、2.0 双语商店文案及审核备注，并预关联 Build 123。
+- [ ] 完成 TestFlight 真机验收后，提交 2.0.0 正式版与关联内购项目审核。
