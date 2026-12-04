@@ -29,10 +29,18 @@ public final class MacShortcutTestProbe: @unchecked Sendable {
         let filename: String
         let expectedStem: String
         let expectedSHA256: String
-        let expiresAt: Date
+        let expiresAt: Date?
         var claimed = false
         var cancelled = false
         var outcome: Outcome?
+
+        func isActive(at current: Date) -> Bool {
+            guard !claimed, !cancelled else { return false }
+            if let expiresAt {
+                return current <= expiresAt
+            }
+            return true
+        }
     }
 
     private let lock = NSLock()
@@ -46,7 +54,7 @@ public final class MacShortcutTestProbe: @unchecked Sendable {
     func begin(
         filename: String,
         expectedSHA256: String = DestinationTestUploader.samplePNGSHA256,
-        ttl: TimeInterval = 90
+        ttl: TimeInterval? = nil
     ) -> UUID {
         let token = UUID()
         let stem = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
@@ -56,7 +64,7 @@ public final class MacShortcutTestProbe: @unchecked Sendable {
                 filename: filename,
                 expectedStem: stem,
                 expectedSHA256: expectedSHA256.lowercased(),
-                expiresAt: now().addingTimeInterval(ttl)
+                expiresAt: ttl.map { now().addingTimeInterval($0) }
             )
         }
         return token
@@ -66,7 +74,7 @@ public final class MacShortcutTestProbe: @unchecked Sendable {
         let stem = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
         let current = now()
         return lock.withLock {
-            guard let session = active, !session.claimed, !session.cancelled, current <= session.expiresAt else {
+            guard let session = active, session.isActive(at: current) else {
                 return false
             }
             return filename == session.filename || (!stem.isEmpty && stem == session.expectedStem)
@@ -78,7 +86,7 @@ public final class MacShortcutTestProbe: @unchecked Sendable {
         let normalizedSHA = sha256.lowercased()
         let current = now()
         return lock.withLock {
-            guard var session = active, !session.claimed, !session.cancelled, current <= session.expiresAt else {
+            guard var session = active, session.isActive(at: current) else {
                 return nil
             }
             let nameMatches = filename == session.filename || (!stem.isEmpty && stem == session.expectedStem)

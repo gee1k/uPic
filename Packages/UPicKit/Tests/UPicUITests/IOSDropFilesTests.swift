@@ -281,18 +281,33 @@ import UPicPlugins
         let pluginByUTI = DropProvider(types: [UTType.zip.identifier, UTType.upicPluginIdentifier, UTType.data.identifier])
         let pluginByName = DropProvider(types: [UTType.data.identifier])
         pluginByName.suggestedName = "custom-s3.upicplugin"
+        let webLinkNamedPlugin = DropProvider(types: [UTType.url.identifier, UTType.plainText.identifier, UTType.data.identifier])
+        webLinkNamedPlugin.suggestedName = "fake-web-link.upicplugin"
         let photo = DropProvider(types: [UTType.heic.identifier])
         let webLink = DropProvider(types: [UTType.url.identifier, UTType.plainText.identifier, UTType.data.identifier])
 
         #expect(IOSDropFiles.classify([pluginByUTI]) == .pluginInstall)
         #expect(IOSDropFiles.classify([pluginByName]) == .pluginInstall)
+        #expect(IOSDropFiles.classify([webLinkNamedPlugin]) == .unsupported)
         #expect(IOSDropFiles.classify([photo]) == .upload)
         #expect(IOSDropFiles.classify([pluginByUTI, photo]) == .mixed)
         #expect(IOSDropFiles.classify([webLink]) == .unsupported)
         #expect(pluginByUTI.requests.isEmpty)
         #expect(pluginByName.requests.isEmpty)
+        #expect(webLinkNamedPlugin.requests.isEmpty)
         #expect(photo.requests.isEmpty)
         #expect(webLink.requests.isEmpty)
+    }
+
+    @Test func stagePluginPackageForInstallClampsOverlongFilenames() throws {
+        let fixture = try DropFixture(); defer { fixture.clean() }
+        let longStem = String(repeating: "a", count: 220)
+        let source = try fixture.file("\(longStem).upicplugin", bytes: [0x50, 0x4B, 0x03, 0x04])
+        let inbox = source.deletingLastPathComponent().appendingPathComponent("Inbox", isDirectory: true)
+        let staged = try IOSDropFiles.stagePluginPackageForInstall(source, inboxDirectory: inbox)
+        #expect(FileManager.default.fileExists(atPath: staged.path))
+        #expect(staged.pathExtension == "upicplugin")
+        #expect(staged.lastPathComponent.utf8.count <= 255)
     }
 
     @Test func canAcceptBlocksModalSheetsBusyStateAndUnreadyUploadTargets() {

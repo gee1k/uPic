@@ -155,6 +155,7 @@ public struct RootView: View {
             || model.showPro
             || model.showFilePicker
             || model.modalErrorPresenterCount > 0
+            || model.error != nil
             || windowModalObserver.hasPresentedModal
     }
     #endif
@@ -591,12 +592,22 @@ final class IOSWindowModalObserver {
     weak var window: UIWindow?
 
     var hasPresentedModal: Bool {
-        var current = window?.rootViewController?.presentedViewController
+        guard let root = window?.rootViewController else { return false }
+        return containsPresentedModal(in: root)
+    }
+
+    private func containsPresentedModal(in controller: UIViewController) -> Bool {
+        var current = controller.presentedViewController
         while let presented = current {
             if !(presented is UISearchController) && !presented.isBeingDismissed {
                 return true
             }
             current = presented.presentedViewController
+        }
+        for child in controller.children where !(child is UISearchController) {
+            if containsPresentedModal(in: child) {
+                return true
+            }
         }
         return false
     }

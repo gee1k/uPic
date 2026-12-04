@@ -507,6 +507,8 @@ struct MacSharePanel<Content: View>: View {
     var customTemplates: [OutputTemplatePreset] = []
     var copyAs: ((OutputFormat, String?) -> Bool)? = nil
     @ViewBuilder let content: () -> Content
+    @State private var copyFeedback = ShareCopyFeedback()
+    @State private var copyAsFeedback = ShareCopyFeedback()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -536,19 +538,22 @@ struct MacSharePanel<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MacCanvasBackground())
+        .shareCopyFeedbackReset($copyFeedback)
+        .shareCopyFeedbackReset($copyAsFeedback)
     }
 
     private func macResultFooterRow(copyAs: @escaping (OutputFormat, String?) -> Bool, compactCopyAs: Bool) -> some View {
         HStack(spacing: compactCopyAs ? 6 : 10) {
             macCopyButton
                 .fixedSize()
-            ShareCopyAsMenu(
+            ShareBoundCopyAsMenu(
                 title: L10n.tr("复制为"),
                 hint: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("按所选文件顺序合并"),
                 identifier: "share.copyAsSuccessful",
                 customTemplates: customTemplates,
                 prominentFooter: true,
                 compactLabel: compactCopyAs,
+                feedback: $copyAsFeedback,
                 action: copyAs
             )
             macShareButton
@@ -559,9 +564,9 @@ struct MacSharePanel<Content: View>: View {
     }
 
     private var macCopyButton: some View {
-        ShareCopyButton(title: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("复制 \(successfulCount) 个链接"),
-                        hint: L10n.tr("按所选文件顺序合并"), identifier: "share.copySuccessful",
-                        prominent: true, isDefault: resultIsFinal, action: copy)
+        ShareBoundCopyButton(title: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("复制 \(successfulCount) 个链接"),
+                             hint: L10n.tr("按所选文件顺序合并"), identifier: "share.copySuccessful",
+                             prominent: true, isDefault: resultIsFinal, feedback: $copyFeedback, action: copy)
     }
 
     private var macShareButton: some View {
@@ -723,14 +728,17 @@ struct IOSShareResults: View {
             }
         }
         if !successfulOutput.isEmpty {
+            let successfulJobs = jobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+            let singleSuccess = successfulJobs.count == 1
+            let copyHint = singleSuccess ? (successfulJobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并")
             Section {
-                ShareCopyButton(title: jobs.count == 1 ? L10n.tr("复制链接") : L10n.tr("复制全部链接"),
-                                hint: jobs.count == 1 ? (jobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并"),
+                ShareCopyButton(title: singleSuccess ? L10n.tr("复制链接") : L10n.tr("复制全部链接"),
+                                hint: copyHint,
                                 identifier: "share.copySuccessful", isFormRow: true, action: copyAll)
                 if let copyAllAs {
                     ShareCopyAsMenu(
-                        title: jobs.count == 1 ? L10n.tr("复制为") : L10n.tr("复制全部为"),
-                        hint: jobs.count == 1 ? (jobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并"),
+                        title: singleSuccess ? L10n.tr("复制为") : L10n.tr("复制全部为"),
+                        hint: copyHint,
                         identifier: "share.copyAsSuccessful",
                         customTemplates: customTemplates,
                         isFormRow: true,
@@ -753,6 +761,8 @@ struct ShareJobStatusView: View {
     var customTemplates: [OutputTemplatePreset] = []
     let copy: () -> Bool
     var copyAs: ((OutputFormat, String?) -> Bool)? = nil
+    @State private var copyFeedback = ShareCopyFeedback()
+    @State private var copyAsFeedback = ShareCopyFeedback()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -784,33 +794,42 @@ struct ShareJobStatusView: View {
             }
             if showsCopy && job.state == .succeeded && job.resultURL != nil {
                 if let copyAs {
+                    // Lift feedback state above ViewThatFits so widened copy confirmation
+                    // labels switching from HStack to VStack never destroy confirmation state.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) {
-                            ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
-                                            identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+                            ShareBoundCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                                 identifier: "share.job.copy.\(job.id.uuidString)",
+                                                 feedback: $copyFeedback, action: copy)
                                 .fixedSize()
-                            ShareCopyAsMenu(title: L10n.tr("复制为"), hint: job.filename,
-                                            identifier: "share.job.copyAs.\(job.id.uuidString)",
-                                            customTemplates: customTemplates, action: copyAs)
+                            ShareBoundCopyAsMenu(title: L10n.tr("复制为"), hint: job.filename,
+                                                 identifier: "share.job.copyAs.\(job.id.uuidString)",
+                                                 customTemplates: customTemplates,
+                                                 feedback: $copyAsFeedback, action: copyAs)
                                 .fixedSize()
                             Spacer(minLength: 0)
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
-                                            identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
-                            ShareCopyAsMenu(title: L10n.tr("复制为"), hint: job.filename,
-                                            identifier: "share.job.copyAs.\(job.id.uuidString)",
-                                            customTemplates: customTemplates, action: copyAs)
+                            ShareBoundCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                                 identifier: "share.job.copy.\(job.id.uuidString)",
+                                                 feedback: $copyFeedback, action: copy)
+                            ShareBoundCopyAsMenu(title: L10n.tr("复制为"), hint: job.filename,
+                                                 identifier: "share.job.copyAs.\(job.id.uuidString)",
+                                                 customTemplates: customTemplates,
+                                                 feedback: $copyAsFeedback, action: copyAs)
                         }
                     }
                 } else {
-                    ShareCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
-                                    identifier: "share.job.copy.\(job.id.uuidString)", action: copy)
+                    ShareBoundCopyButton(title: L10n.tr("复制链接"), hint: job.filename,
+                                         identifier: "share.job.copy.\(job.id.uuidString)",
+                                         feedback: $copyFeedback, action: copy)
                 }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("share.job.\(job.id.uuidString)")
+        .shareCopyFeedbackReset($copyFeedback)
+        .shareCopyFeedbackReset($copyAsFeedback)
     }
 }
 
@@ -823,6 +842,31 @@ struct ShareCopyButton: View {
     var isFormRow: Bool = false
     let action: () -> Bool
     @State private var feedback = ShareCopyFeedback()
+
+    var body: some View {
+        ShareBoundCopyButton(
+            title: title,
+            hint: hint,
+            identifier: identifier,
+            prominent: prominent,
+            isDefault: isDefault,
+            isFormRow: isFormRow,
+            feedback: $feedback,
+            action: action
+        )
+        .shareCopyFeedbackReset($feedback)
+    }
+}
+
+private struct ShareBoundCopyButton: View {
+    let title: String
+    let hint: String
+    let identifier: String
+    var prominent: Bool = false
+    var isDefault: Bool = false
+    var isFormRow: Bool = false
+    @Binding var feedback: ShareCopyFeedback
+    let action: () -> Bool
 
     @ViewBuilder var body: some View {
         let accent = feedback.isCopied ? Color.green : UPicTheme.brandAzure
@@ -869,12 +913,6 @@ struct ShareCopyButton: View {
         .accessibilityLabel(feedback.isCopied ? L10n.tr("已复制") : title)
         .accessibilityHint(hint)
         .accessibilityIdentifier(identifier)
-        .task(id: feedback.revision) {
-            guard feedback.isCopied else { return }
-            let revision = feedback.revision
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            feedback.clear(revision: revision)
-        }
     }
 }
 
@@ -889,6 +927,33 @@ struct ShareCopyAsMenu: View {
     let action: (OutputFormat, String?) -> Bool
     @State private var feedback = ShareCopyFeedback()
 
+    var body: some View {
+        ShareBoundCopyAsMenu(
+            title: title,
+            hint: hint,
+            identifier: identifier,
+            customTemplates: customTemplates,
+            isFormRow: isFormRow,
+            prominentFooter: prominentFooter,
+            compactLabel: compactLabel,
+            feedback: $feedback,
+            action: action
+        )
+        .shareCopyFeedbackReset($feedback)
+    }
+}
+
+private struct ShareBoundCopyAsMenu: View {
+    let title: String
+    let hint: String
+    let identifier: String
+    var customTemplates: [OutputTemplatePreset] = []
+    var isFormRow: Bool = false
+    var prominentFooter: Bool = false
+    var compactLabel: Bool = false
+    @Binding var feedback: ShareCopyFeedback
+    let action: (OutputFormat, String?) -> Bool
+
     private var copiedTitle: String {
         if let label = feedback.copiedLabel {
             return L10n.tr("已复制 \(label)")
@@ -899,20 +964,8 @@ struct ShareCopyAsMenu: View {
     var body: some View {
         #if os(iOS)
         iosBody
-            .task(id: feedback.revision) {
-                guard feedback.isCopied else { return }
-                let revision = feedback.revision
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                feedback.clear(revision: revision)
-            }
         #else
         macBody
-            .task(id: feedback.revision) {
-                guard feedback.isCopied else { return }
-                let revision = feedback.revision
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                feedback.clear(revision: revision)
-            }
         #endif
     }
 
@@ -1053,5 +1106,16 @@ struct ShareCopyFeedback {
         guard revision == expected else { return }
         isCopied = false
         copiedLabel = nil
+    }
+}
+
+private extension View {
+    func shareCopyFeedbackReset(_ feedback: Binding<ShareCopyFeedback>) -> some View {
+        task(id: feedback.wrappedValue.revision) {
+            guard feedback.wrappedValue.isCopied else { return }
+            let revision = feedback.wrappedValue.revision
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            feedback.wrappedValue.clear(revision: revision)
+        }
     }
 }

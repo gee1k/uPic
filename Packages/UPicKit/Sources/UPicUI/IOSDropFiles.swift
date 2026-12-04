@@ -15,7 +15,7 @@ import UPicPlugins
     /// Files provide arbitrary documents; `classify` and `canReceive` then
     /// reject URL-only providers rather than treating their serialized URL as a file.
     public static let acceptedTypes: [UTType] = [
-        .fileURL, .image, .movie, .audio, .data
+        .upicPlugin, .fileURL, .image, .movie, .audio, .data
     ]
 
     public static let acceptedTypeIdentifiers = acceptedTypes.map(\.identifier)
@@ -125,12 +125,26 @@ import UPicPlugins
         let sanitizedStem = (originalName as NSString).deletingPathExtension
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: "\\", with: "-")
-        let stem = sanitizedStem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "plugin" : sanitizedStem
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let clampedStem = clampUTF8Stem(sanitizedStem.isEmpty ? "plugin" : sanitizedStem, maxBytes: 180)
         let destination = inbox.appendingPathComponent(
-            "\(UUID().uuidString)-\(stem).\(PluginPackageFormat.fileExtension)"
+            "\(UUID().uuidString)-\(clampedStem).\(PluginPackageFormat.fileExtension)"
         )
         try FileManager.default.copyItem(at: source, to: destination)
         return destination
+    }
+
+    private static func clampUTF8Stem(_ stem: String, maxBytes: Int) -> String {
+        guard stem.utf8.count > maxBytes else { return stem }
+        var result = ""
+        var used = 0
+        for scalar in stem.unicodeScalars {
+            let scalarBytes = String(scalar).utf8.count
+            if used + scalarBytes > maxBytes { break }
+            result.unicodeScalars.append(scalar)
+            used += scalarBytes
+        }
+        return result.isEmpty ? "plugin" : result
     }
 
     /// Receives sequentially to preserve order and avoid decoding multiple
@@ -178,6 +192,7 @@ import UPicPlugins
         if provider.hasItemConformingToTypeIdentifier(UTType.upicPluginIdentifier) {
             return true
         }
+        guard representation(for: provider) != nil else { return false }
         if let suggestedName = provider.suggestedName,
            URL(fileURLWithPath: suggestedName).pathExtension.lowercased() == PluginPackageFormat.fileExtension {
             return true
@@ -424,7 +439,12 @@ final class IOSAppDropCoordinator {
                     } else {
                         uploadSelection = nil
                     }
-                    guard let selection = uploadSelection else { return }
+                    guard let selection = uploadSelection else {
+                        if stagedPluginCount == 0 && !Task.isCancelled && self.revision == revision {
+                            model.error = L10n.tr("请先选择一个就绪的上传目标。")
+                        }
+                        return
+                    }
                     let jobs = await model.upload(uploadFiles, to: selection.destination, expectedGeneration: selection.generation)
                     if !jobs.isEmpty, !batch.failures.isEmpty, !Task.isCancelled,
                        model.snapshotGeneration == selection.generation {

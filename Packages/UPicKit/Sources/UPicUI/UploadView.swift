@@ -82,6 +82,9 @@ struct UploadView: View {
             .onChange(of: uploadInputBusyForDrop, initial: true) { _, busy in
                 activeDropCoordinator.isUploadInputBusy = busy
             }
+            .onAppear {
+                activeDropCoordinator.isUploadInputBusy = uploadInputBusyForDrop
+            }
             .onChange(of: isAuthPreflightActive) { _, active in
                 if !active { showAuthPreparationFeedback = false }
             }
@@ -311,10 +314,11 @@ struct UploadView: View {
                 Text(model.snapshot.preferences.outputFormat.label)
                     .font(.subheadline.weight(.medium))
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
         }
+        .tint(Color.primary)
         .accessibilityLabel(L10n.tr("链接格式"))
         .accessibilityValue(model.snapshot.preferences.outputFormat.label)
         .accessibilityIdentifier("upload.outputFormat")
@@ -432,7 +436,8 @@ struct UploadView: View {
 
     private var iosHeroDeck: some View {
         let interactionDisabled = isPreparingInput || !targetIsReady
-        let visuallyDimmed = !targetIsReady || isContentPreparationActive || (isAuthPreflightActive && showAuthPreparationFeedback)
+        let isBlockingHeroInput = photoPreparation != nil || activeDropCoordinator.isPreparing
+        let visuallyDimmed = !targetIsReady || isBlockingHeroInput || (isAuthPreflightActive && showAuthPreparationFeedback)
         return VStack(spacing: 12) {
             Button {
                 beginPhotoSelection()
@@ -1479,7 +1484,7 @@ private struct UploadCopyAsMenuButton: View {
             #if os(iOS)
             Image(systemName: copied ? "checkmark" : "chevron.down.circle")
                 .font(.body)
-                .foregroundStyle(copied ? .green : .secondary)
+                .foregroundStyle(copied ? Color.green : Color.secondary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -1493,6 +1498,9 @@ private struct UploadCopyAsMenuButton: View {
                 .contentShape(Rectangle())
             #endif
         }
+        #if os(iOS)
+        .tint(copied ? Color.green : Color.secondary)
+        #endif
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()

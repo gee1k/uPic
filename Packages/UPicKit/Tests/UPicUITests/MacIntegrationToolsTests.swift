@@ -129,6 +129,13 @@ struct MacIntegrationToolsTests {
         #expect(probe.claimIfMatching(filename: "upic-test-expired.png", sha256: DestinationTestUploader.samplePNGSHA256) == nil)
         #expect(probe.finish(expiredToken) == nil)
 
+        // Unbounded (default ttl: nil) session stays active across slow permission prompts until finished.
+        let unboundedToken = probe.begin(filename: "upic-test-slow-prompt.png")
+        clock.current = clock.current.addingTimeInterval(300)
+        #expect(probe.mightMatch(filename: "upic-test-slow-prompt.png"))
+        #expect(probe.claimIfMatching(filename: "upic-test-slow-prompt.png", sha256: DestinationTestUploader.samplePNGSHA256) == unboundedToken)
+        #expect(probe.finish(unboundedToken) == nil)
+
         // Cancelled session marks token cancelled and drops late results.
         let cancelledToken = probe.begin(filename: "upic-test-cancel.png", ttl: 30)
         probe.cancel(cancelledToken)
