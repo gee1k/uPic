@@ -1793,8 +1793,8 @@ private struct JobRow: View {
     private var resolvedRecord: UploadRecord? {
         UploadJobRecordResolver.resolvedRecord(for: job, in: model.records)
     }
-    private var compressionPresentation: UploadCompressionFormatting.Presentation? {
-        UploadCompressionFormatting.presentation(for: job)
+    private var compressionPresentation: CompressionSavingsFormatter.Summary? {
+        CompressionSavingsFormatter.summary(for: job)
     }
     private var isFailedExpandableOnIOS: Bool {
         #if os(iOS)
@@ -2102,7 +2102,7 @@ private struct JobRow: View {
         }
     }
 
-    private func iosCompressionBadge(_ savings: UploadCompressionFormatting.Presentation) -> some View {
+    private func iosCompressionBadge(_ savings: CompressionSavingsFormatter.Summary) -> some View {
         IOSMetadataPill(
             text: savings.compactPercent,
             symbol: "arrow.down.right.and.arrow.up.left",
@@ -2924,34 +2924,6 @@ enum UploadJobRecordResolver {
             updatedAt: job.updatedAt,
             originalByteCount: job.originalByteCount,
             uploadedByteCount: job.uploadedByteCount
-        )
-    }
-}
-
-/// Compact compression display aligned with `CompressionSavingsFormatter` so
-/// narrow Upload task rows never crush savings pills into ellipses.
-enum UploadCompressionFormatting {
-    struct Presentation: Equatable {
-        let full: String
-        let sizeTransition: String
-        let compactPercent: String
-    }
-
-    static func presentation(for job: UploadJob) -> Presentation? {
-        guard let full = CompressionSavingsFormatter.format(for: job),
-              let original = job.originalByteCount,
-              let uploaded = job.uploadedByteCount,
-              original > 0, uploaded > 0, uploaded < original else {
-            return nil
-        }
-        let savedPercent = Int(((Double(original - uploaded) / Double(original)) * 100.0).rounded())
-        guard savedPercent >= 1 else { return nil }
-        let originalText = ByteCountFormatter.string(fromByteCount: original, countStyle: .file)
-        let uploadedText = ByteCountFormatter.string(fromByteCount: uploaded, countStyle: .file)
-        return Presentation(
-            full: full,
-            sizeTransition: "\(originalText) → \(uploadedText)",
-            compactPercent: "-\(savedPercent)%"
         )
     }
 }

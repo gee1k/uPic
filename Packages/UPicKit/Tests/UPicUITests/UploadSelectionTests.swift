@@ -735,11 +735,11 @@ final class UploadSelectionTests: XCTestCase {
         XCTAssertNil(UploadJobRecordResolver.resolvedRecord(for: failedJob, in: []))
 
         // Compact compression formatting stays concise for narrow rows while matching full summary.
-        let savings = try XCTUnwrap(UploadCompressionFormatting.presentation(for: succeededJob))
+        let savings = try XCTUnwrap(CompressionSavingsFormatter.summary(for: succeededJob))
         XCTAssertEqual(savings.compactPercent, "-92%")
         XCTAssertEqual(savings.full, CompressionSavingsFormatter.format(for: succeededJob))
         XCTAssertTrue(savings.sizeTransition.contains("→"))
-        XCTAssertNil(UploadCompressionFormatting.presentation(for: failedJob))
+        XCTAssertNil(CompressionSavingsFormatter.summary(for: failedJob))
     }
 }
 
