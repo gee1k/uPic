@@ -255,6 +255,98 @@ final class HistoryAccessibilityUITests: XCTestCase {
         guard require(recordName.waitForExistence(timeout: 5), "Reset filters must restore all records", in: app) else { return }
     }
 
+    @MainActor func testCompressedHistoryDisplaysSavingsAcrossGridListAndDetail() async throws {
+        continueAfterFailure = true
+        let group = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic"))
+        let directory = group.appendingPathComponent("HistoryCompressionFixtures", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = try LibraryStore(directory: directory, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 160)).pngData { context in
+            UIColor.systemIndigo.setFill(); context.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
+            UIColor.white.setFill(); context.fill(CGRect(x: 70, y: 50, width: 100, height: 60))
+        }
+        let compressedID = UUID()
+        let thumbnail = try await store.writeThumbnail(bytes, for: compressedID)
+        let compressed = UploadRecord(
+            id: compressedID,
+            destinationID: UUID(),
+            destinationName: "Cloudflare R2",
+            pluginID: "test.upic.history-compression",
+            filename: "compressed-photo.webp",
+            mimeType: "image/webp",
+            byteCount: 1_100_000,
+            url: "https://history-compression-fixture.invalid/compressed-photo.webp",
+            thumbnailName: thumbnail,
+            createdAt: Date(timeIntervalSince1970: 1_796_201_400),
+            originalByteCount: 4_200_000,
+            uploadedByteCount: 1_100_000
+        )
+        let plain = UploadRecord(
+            id: UUID(),
+            destinationID: compressed.destinationID,
+            destinationName: "Cloudflare R2",
+            pluginID: "test.upic.history-compression",
+            filename: "notes.txt",
+            mimeType: "text/plain",
+            byteCount: 2_048,
+            url: "https://history-compression-fixture.invalid/notes.txt",
+            createdAt: Date(timeIntervalSince1970: 1_796_200_800)
+        )
+        try await store.saveRecord(compressed, expectedGeneration: generation)
+        try await store.saveRecord(plain, expectedGeneration: generation)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["UPIC_TEST_DATA_DIR"] = directory.path
+        app.launchEnvironment.removeValue(forKey: "UPIC_TEST_STORAGE_NAME")
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        defer { app.terminate() }
+        app.launch()
+
+        let history = app.tabBars.buttons["历史"].firstMatch
+        guard require(history.waitForExistence(timeout: 20), "History tab must be available", in: app) else { return }
+        history.tap()
+
+        let layoutToggle = app.buttons["history.layoutToggle"].firstMatch
+        guard require(layoutToggle.waitForExistence(timeout: 10) && layoutToggle.isHittable, "Layout toggle must exist", in: app) else { return }
+        if layoutToggle.label == "切换为画廊视图" {
+            layoutToggle.tap()
+        }
+
+        let gridSavings = app.descendants(matching: .any)["history.savings.\(compressed.id.uuidString)"].firstMatch
+        guard require(gridSavings.waitForExistence(timeout: 10), "Compressed grid card must expose savings badge", in: app) else { return }
+        XCTAssertTrue(gridSavings.label.contains("→"))
+        XCTAssertTrue(gridSavings.label.contains("(-74%)"))
+        XCTAssertFalse(app.descendants(matching: .any)["history.savings.\(plain.id.uuidString)"].firstMatch.exists)
+        capture("history-compressed-grid", app)
+
+        // Toggle to list layout and verify non-truncated compression row.
+        layoutToggle.tap()
+        let listSavings = app.descendants(matching: .any)["history.savings.\(compressed.id.uuidString)"].firstMatch
+        guard require(listSavings.waitForExistence(timeout: 5), "Compressed list row must expose savings", in: app) else { return }
+        XCTAssertTrue(listSavings.label.contains("→"))
+        XCTAssertTrue(listSavings.label.contains("(-74%)"))
+        XCTAssertTrue(app.frame.contains(listSavings.frame))
+        capture("history-compressed-list", app)
+
+        // Open detail sheet and verify full compression savings display.
+        let details = app.buttons["history.details.\(compressed.id.uuidString)"].firstMatch
+        guard require(details.waitForExistence(timeout: 5) && details.isHittable, "Detail trigger must exist", in: app) else { return }
+        details.tap()
+        let detailSavings = app.descendants(matching: .any)["history.detail.savings"].firstMatch
+        guard require(detailSavings.waitForExistence(timeout: 5), "Detail sheet must expose compression savings", in: app) else { return }
+        XCTAssertTrue(detailSavings.label.contains("→"))
+        XCTAssertTrue(detailSavings.label.contains("(-74%)"))
+        XCTAssertTrue(app.frame.contains(detailSavings.frame))
+        capture("history-compressed-detail", app)
+
+        app.buttons["history.detail.done"].firstMatch.tap()
+        // Restore default grid mode so subsequent tests start cleanly.
+        if layoutToggle.waitForExistence(timeout: 5) && layoutToggle.isHittable {
+            layoutToggle.tap()
+        }
+    }
+
     @MainActor func testAX5HistoryShowsFullNamesCopyControlsAndReadableDetails() async throws {
         continueAfterFailure = true
         let previousPasteboardItems = UIPasteboard.general.items

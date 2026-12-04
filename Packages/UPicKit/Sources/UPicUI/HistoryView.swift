@@ -75,6 +75,7 @@ struct HistoryView: View {
             iosHistoryContent(visibleRecords: visibleRecords, generation: presentedGeneration)
             #endif
         }
+        .overlay(alignment: .bottom) { copyToastOverlay }
         #if os(macOS)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -245,30 +246,16 @@ struct HistoryView: View {
                 Text(L10n.tr("会从同步的历史中移除“\(recordToDelete?.filename ?? "")”。存储服务中的文件不受影响。"))
             }
         }
-        .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .json, defaultFilename: "uPic-history") { result in
-            if case .failure(let error) = result { model.error = error.localizedDescription }
-            exportDocument = nil
-        }
-        .overlay(alignment: .bottom) {
-            if let copyToast {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(copyToast)
-                        .font(.callout.weight(.medium))
+        .fileExporter(isPresented: $exporting, document: exportDocument, contentTypes: [.json], defaultFilename: "uPic-history") { result in
+            if case .failure(let error) = result {
+                let cocoaError = error as NSError
+                if !(cocoaError.domain == NSCocoaErrorDomain && cocoaError.code == NSUserCancelledError) {
+                    model.error = error.localizedDescription
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule(style: .continuous))
-                .overlay {
-                    Capsule(style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                }
-                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
-                .padding(.bottom, 14)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .accessibilityIdentifier("history.copyToast")
             }
+            exportDocument = nil
+        } onCancellation: {
+            exportDocument = nil
         }
         .onDisappear {
             copyToastTask?.cancel()
@@ -296,6 +283,30 @@ struct HistoryView: View {
                 resetHistoryFilters()
             }
             batchSelection.reconcile(with: filtered)
+        }
+    }
+
+    @ViewBuilder
+    private var copyToastOverlay: some View {
+        if let copyToast {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(copyToast)
+                    .font(.callout.weight(.medium))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule(style: .continuous))
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+            .padding(.bottom, 14)
+            .allowsHitTesting(false)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .accessibilityIdentifier("history.copyToast")
         }
     }
 
@@ -470,6 +481,7 @@ struct HistoryView: View {
                             iosHistoryCountLabel(visibleCount: visibleRecords.count)
                             Spacer(minLength: 8)
                             iosHistoryTrailingStatus
+                                .fixedSize()
                         }
                     }
 
@@ -728,7 +740,7 @@ struct HistoryView: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2.weight(.semibold))
                     }
-                    .frame(maxWidth: accessibleLayout ? .infinity : nil, minHeight: 34)
+                    .frame(maxWidth: accessibleLayout ? .infinity : nil, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
                 .fixedSize(horizontal: !accessibleLayout, vertical: false)
@@ -745,7 +757,7 @@ struct HistoryView: View {
                                 ShareLink(item: batchOutput) {
                                     Image(systemName: "square.and.arrow.up")
                                         .font(.body.weight(.semibold))
-                                        .frame(width: 40, height: 34)
+                                        .frame(width: 40, height: 44)
                                 }
                                 .buttonStyle(.bordered)
                                 .accessibilityLabel(L10n.tr("分享链接"))
@@ -761,7 +773,7 @@ struct HistoryView: View {
                             ShareLink(item: batchOutput) {
                                 Image(systemName: "square.and.arrow.up")
                                     .font(.body.weight(.semibold))
-                                    .frame(width: 40, height: 34)
+                                    .frame(width: 40, height: 44)
                             }
                             .buttonStyle(.bordered)
                             .accessibilityLabel(L10n.tr("分享链接"))
@@ -817,6 +829,16 @@ struct HistoryView: View {
                     .padding(4)
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if !accessibleLayout, let savings = CompressionSavingsFormatter.summary(for: record) {
+                    CompressionPercentBadge(text: savings.compactPercent, style: .overlay)
+                        .padding(8)
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(savings.full)
+                        .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
+                }
+            }
 
             Button {
                 if batchSelection.isActive {
@@ -835,10 +857,15 @@ struct HistoryView: View {
                                 .fixedSize(horizontal: false, vertical: accessibleLayout)
                             Text(record.createdAt, format: .dateTime.month().day().hour().minute())
                                 .monospacedDigit()
-                                .lineLimit(1)
+                                .lineLimit(accessibleLayout ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: accessibleLayout)
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        if accessibleLayout, let savings = CompressionSavingsFormatter.summary(for: record) {
+                            CompressionSavingsInlineRow(summary: savings, allowsWrapping: true)
+                                .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
+                        }
                     } else {
                         HStack(spacing: 4) {
                             Text(record.destinationName).lineLimit(1)
@@ -929,7 +956,13 @@ struct HistoryView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(record.destinationName).fixedSize(horizontal: false, vertical: true)
                             Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                                .monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
                         }.font(.caption).foregroundStyle(.secondary)
+                        if let savings = CompressionSavingsFormatter.summary(for: record) {
+                            CompressionSavingsInlineRow(summary: savings, allowsWrapping: true)
+                                .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("history.details.\(record.id.uuidString)")
                 if !batchSelection.isActive {
@@ -958,7 +991,14 @@ struct HistoryView: View {
                                 Text(record.destinationName).lineLimit(1)
                                 Text("·")
                                 Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
                             }.font(.caption).foregroundStyle(.secondary)
+                            if let savings = CompressionSavingsFormatter.summary(for: record) {
+                                CompressionSavingsInlineRow(summary: savings, allowsWrapping: true)
+                                    .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
+                            }
                         }
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
@@ -1407,6 +1447,17 @@ struct HistoryView: View {
                     .padding(8)
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if let savings = CompressionSavingsFormatter.summary(for: record) {
+                    CompressionPercentBadge(text: savings.compactPercent, style: .overlay)
+                        .padding(8)
+                        .allowsHitTesting(false)
+                        .help(savings.full)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(savings.full)
+                        .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
+                }
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(record.filename)
@@ -1590,6 +1641,14 @@ struct HistoryView: View {
                 Text(record.filename).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     .help(record.filename)
                     .accessibilityIdentifier("history.record.\(record.id.uuidString)")
+                if let savings = CompressionSavingsFormatter.summary(for: record) {
+                    CompressionPercentBadge(text: savings.compactPercent)
+                        .fixedSize()
+                        .help(savings.full)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(savings.full)
+                        .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 46)
@@ -1666,6 +1725,8 @@ struct HistoryDetailView: View {
     @Environment(\.locale) private var locale
     @State private var showingPreview = false
     @State private var reuploading = false
+    @State private var reuploadError: String?
+    @State private var registeredErrorPresenter = false
     #if os(iOS)
     @State private var copiedAs = false
     @State private var copyAsRevision = 0
@@ -1678,71 +1739,95 @@ struct HistoryDetailView: View {
     private func triggerReupload(to destination: Destination) {
         guard !reuploading, let generation = model.snapshotGeneration else { return }
         reuploading = true
+        reuploadError = nil
+        model.error = nil
         Task {
             defer { reuploading = false }
             let ids = await model.reupload(record, to: destination, expectedGeneration: generation)
-            if !ids.isEmpty { dismiss() }
+            if !ids.isEmpty || model.showPro {
+                dismiss()
+            } else if let error = model.error {
+                model.error = nil
+                reuploadError = error
+            }
         }
     }
 
     var body: some View {
-        #if os(macOS)
-        DesktopHistoryDetail(record: record,
-                             output: model.output(for: record),
-                             formatLabel: model.snapshot.preferences.outputFormat.label,
-                             compressionSummary: CompressionSavingsFormatter.format(for: record),
-                             reuploadTargets: reuploadTargets,
-                             isReuploading: reuploading,
-                             reupload: { triggerReupload(to: $0) },
-                             copy: { model.copy(model.output(for: record)) },
-                             copyFormatted: { format, template in
-                                 model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
-                             },
-                             customTemplates: model.snapshot.preferences.customOutputTemplates,
-                             close: { dismiss() },
-                             thumbnailData: historyThumbnailData(model: model, record: record)) {
-            ThumbnailView(model: model, record: record)
-        }
-        #else
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    iosHeroCard
-                    iosLinkCard
-                    iosActionDeck
-                }
-                .padding(.horizontal, UPicTheme.pageHorizontalPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 28)
-                .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+        Group {
+            #if os(macOS)
+            DesktopHistoryDetail(record: record,
+                                 output: model.output(for: record),
+                                 formatLabel: model.snapshot.preferences.outputFormat.label,
+                                 compressionSummary: CompressionSavingsFormatter.format(for: record),
+                                 reuploadTargets: reuploadTargets,
+                                 isReuploading: reuploading,
+                                 reupload: { triggerReupload(to: $0) },
+                                 copy: { model.copy(model.output(for: record)) },
+                                 copyFormatted: { format, template in
+                                     model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+                                 },
+                                 customTemplates: model.snapshot.preferences.customOutputTemplates,
+                                 close: { dismiss() },
+                                 thumbnailData: historyThumbnailData(model: model, record: record)) {
+                ThumbnailView(model: model, record: record)
             }
-            .background(UPicTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle(L10n.tr("文件详情"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.tr("完成")) { dismiss() }
-                        .accessibilityIdentifier("history.detail.done")
+            #else
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        iosHeroCard
+                        iosLinkCard
+                        iosActionDeck
+                    }
+                    .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                    .padding(.top, 12)
+                    .padding(.bottom, 28)
+                    .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+                }
+                .background(UPicTheme.canvasBackground.ignoresSafeArea())
+                .navigationTitle(L10n.tr("文件详情"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.tr("完成")) { dismiss() }
+                            .accessibilityIdentifier("history.detail.done")
+                    }
                 }
             }
+            .sheet(isPresented: $showingPreview) {
+                HistoryPreviewView(
+                    record: record,
+                    thumbnailData: historyThumbnailData(model: model, record: record),
+                    copy: { model.copy(model.output(for: record)) },
+                    copyFormatted: { format, template in
+                        model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+                    },
+                    customTemplates: model.snapshot.preferences.customOutputTemplates
+                )
+            }
+            .task(id: copyAsRevision) {
+                guard copiedAs else { return }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                copiedAs = false
+            }
+            #endif
         }
-        .sheet(isPresented: $showingPreview) {
-            HistoryPreviewView(
-                record: record,
-                thumbnailData: historyThumbnailData(model: model, record: record),
-                copy: { model.copy(model.output(for: record)) },
-                copyFormatted: { format, template in
-                    model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
-                },
-                customTemplates: model.snapshot.preferences.customOutputTemplates
-            )
+        .onAppear {
+            guard !registeredErrorPresenter else { return }
+            registeredErrorPresenter = true
+            model.modalErrorPresenterCount += 1
         }
-        .task(id: copyAsRevision) {
-            guard copiedAs else { return }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            copiedAs = false
+        .onDisappear {
+            guard registeredErrorPresenter else { return }
+            registeredErrorPresenter = false
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
         }
-        #endif
+        .alert(L10n.tr("未能完成操作"), isPresented: Binding(get: { reuploadError != nil }, set: { if !$0 { reuploadError = nil } })) {
+            Button(L10n.tr("好"), role: .cancel) { reuploadError = nil }
+        } message: {
+            Text(reuploadError ?? "")
+        }
     }
 
     #if os(iOS)
@@ -1791,20 +1876,14 @@ struct HistoryDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 detailFilename
 
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        iosMetadataPills
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        iosMetadataPills
-                    }
-                }
+                iosMetadataSection
 
                 HStack(spacing: 6) {
                     Image(systemName: "clock")
                         .font(.caption)
                     Text(record.createdAt.formatted(.dateTime.year().month().day().hour().minute().locale(locale)))
                         .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(.secondary)
             }
@@ -1814,41 +1893,110 @@ struct HistoryDetailView: View {
         .iosFlagshipCard()
     }
 
-    @ViewBuilder private var iosMetadataPills: some View {
-        IOSMetadataPill(
-            text: record.destinationName,
-            symbol: "externaldrive.fill",
-            tint: UPicTheme.brandAzure,
-            prominent: true
-        )
-        if let savings = CompressionSavingsFormatter.format(for: record) {
-            IOSMetadataPill(
-                text: savings,
-                symbol: "arrow.down.right.and.arrow.up.left",
-                tint: .green,
-                prominent: true
+    @ViewBuilder private var iosMetadataSection: some View {
+        let savings = CompressionSavingsFormatter.summary(for: record)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                iosDetailDestinationTag(allowsWrapping: true)
+                if let savings {
+                    CompressionSavingsInlineRow(summary: savings, allowsWrapping: true)
+                        .accessibilityIdentifier("history.detail.savings")
+                } else if record.byteCount > 0 {
+                    IOSMetadataPill(
+                        text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
+                        symbol: "doc"
+                    )
+                    .fixedSize()
+                }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    iosDetailDestinationTag(allowsWrapping: false)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if let savings {
+                        CompressionSavingsInlineRow(summary: savings, allowsWrapping: false)
+                            .accessibilityIdentifier("history.detail.savings")
+                    } else if record.byteCount > 0 {
+                        IOSMetadataPill(
+                            text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
+                            symbol: "doc"
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    iosDetailDestinationTag(allowsWrapping: true)
+                    if let savings {
+                        CompressionSavingsInlineRow(summary: savings, allowsWrapping: true)
+                            .accessibilityIdentifier("history.detail.savings")
+                    } else if record.byteCount > 0 {
+                        IOSMetadataPill(
+                            text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
+                            symbol: "doc"
+                        )
+                        .fixedSize()
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func iosDetailDestinationTag(allowsWrapping: Bool) -> some View {
+        if allowsWrapping {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "externaldrive.fill")
+                    .font(.caption2.weight(.semibold))
+                Text(record.destinationName)
+                    .font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(UPicTheme.brandAzure)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(UPicTheme.brandAzure.opacity(0.13))
             )
-        } else if record.byteCount > 0 {
+        } else {
             IOSMetadataPill(
-                text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
-                symbol: "doc"
+                text: record.destinationName,
+                symbol: "externaldrive.fill",
+                tint: UPicTheme.brandAzure,
+                prominent: true
             )
         }
     }
 
     private var iosLinkCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(L10n.tr("链接"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                IOSMetadataPill(
-                    text: model.snapshot.preferences.outputFormat.label,
-                    symbol: "link",
-                    tint: UPicTheme.brandAzure,
-                    prominent: true
-                )
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(L10n.tr("链接"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 8)
+                    IOSMetadataPill(
+                        text: model.snapshot.preferences.outputFormat.label,
+                        symbol: "link",
+                        tint: UPicTheme.brandAzure,
+                        prominent: true
+                    )
+                    .fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.tr("链接"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    IOSMetadataPill(
+                        text: model.snapshot.preferences.outputFormat.label,
+                        symbol: "link",
+                        tint: UPicTheme.brandAzure,
+                        prominent: true
+                    )
+                    .fixedSize()
+                }
             }
 
             Text(record.url)

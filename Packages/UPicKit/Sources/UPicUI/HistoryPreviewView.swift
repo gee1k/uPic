@@ -30,6 +30,8 @@ struct HistoryPreviewView: View {
     @GestureState private var translation: CGSize = .zero
     @State private var copied = false
     @State private var copyRevision = 0
+    @State private var copiedAs = false
+    @State private var copyAsRevision = 0
     private var image: HistoryPreviewImage? { original ?? thumbnail }
     private var currentZoom: CGFloat { min(4, max(1, zoom * magnification)) }
 
@@ -58,18 +60,17 @@ struct HistoryPreviewView: View {
                 if let copyFormatted {
                     Menu {
                         CopyAsMenuItems(customTemplates: customTemplates) { format, template, _ in
-                            copyRevision += 1
-                            copied = copyFormatted(format, template)
+                            copyAsRevision += 1
+                            copiedAs = copyFormatted(format, template)
                         }
                     } label: {
-                        let showLocalCopied = copy == nil && copied
-                        Label(showLocalCopied ? L10n.tr("已复制") : L10n.tr("复制为"),
-                              systemImage: showLocalCopied ? "checkmark" : "doc.on.clipboard")
-                            .foregroundStyle(showLocalCopied ? .green : .primary)
+                        Label(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"),
+                              systemImage: copiedAs ? "checkmark" : "doc.on.clipboard")
+                            .foregroundStyle(copiedAs ? .green : .primary)
                     }
                     .menuStyle(.borderedButton)
                     .fixedSize()
-                    .accessibilityLabel(L10n.tr("复制为"))
+                    .accessibilityLabel(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
                     .accessibilityIdentifier("history.preview.copyAs")
                 }
                 if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
@@ -94,6 +95,11 @@ struct HistoryPreviewView: View {
             guard copied else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             copied = false
+        }
+        .task(id: copyAsRevision) {
+            guard copiedAs else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedAs = false
         }
         #else
         NavigationStack {
@@ -123,16 +129,15 @@ struct HistoryPreviewView: View {
                         if let copyFormatted {
                             Menu {
                                 CopyAsMenuItems(customTemplates: customTemplates) { format, template, _ in
-                                    copyRevision += 1
-                                    copied = copyFormatted(format, template)
+                                    copyAsRevision += 1
+                                    copiedAs = copyFormatted(format, template)
                                 }
                             } label: {
-                                let showLocalCopied = copy == nil && copied
-                                Image(systemName: showLocalCopied ? "checkmark" : "doc.on.clipboard")
-                                    .foregroundStyle(showLocalCopied ? .green : .primary)
+                                Image(systemName: copiedAs ? "checkmark" : "doc.on.clipboard")
+                                    .foregroundStyle(copiedAs ? .green : .primary)
                                     .contentTransition(.symbolEffect(.replace))
                             }
-                            .accessibilityLabel(L10n.tr("复制为"))
+                            .accessibilityLabel(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
                             .accessibilityIdentifier("history.preview.copyAs")
                         }
                         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
@@ -149,6 +154,11 @@ struct HistoryPreviewView: View {
             guard copied else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             copied = false
+        }
+        .task(id: copyAsRevision) {
+            guard copiedAs else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedAs = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             Task { await HistoryPreviewLoader.shared.clear() }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UPicLocalization
 import UPicDomain
 import UPicPlugins
@@ -88,9 +89,12 @@ private struct HistoryPanelReview: View {
     private let record = UploadRecord(destinationID: UUID(), destinationName: "R2", pluginID: "app.upic.s3",
                                      filename: "截图-5533754F-BEDB-462C-98F7-1A60767EC85A.png",
                                      mimeType: "image/png", byteCount: 1_024_000,
-                                     url: "https://example.invalid/2026/10/07/a61be438-130c-4554-b0e1-87af71292b19.png")
+                                     url: "https://example.invalid/2026/10/07/a61be438-130c-4554-b0e1-87af71292b19.png",
+                                     originalByteCount: 4_200_000, uploadedByteCount: 1_024_000)
     var body: some View {
-        DesktopHistoryDetail(record: record, output: record.url, copy: { true }, close: {}) {
+        DesktopHistoryDetail(record: record, output: record.url,
+                             compressionSummary: CompressionSavingsFormatter.format(for: record),
+                             copy: { true }, close: {}) {
             Image(systemName: "photo").font(.title).foregroundStyle(.secondary)
                 .frame(width: 56, height: 56).background(.quaternary)
         }
@@ -113,7 +117,8 @@ private struct SharePanelReview: View {
         let first = UploadJob(destination: destination, pluginVersion: "1.0.0",
                              filename: longName ? SharePresentationFixtures.successName : "travel-photo.jpg",
                              stagedFileName: "unused", objectKey: "unused", state: .succeeded,
-                             resultURL: "https://example.invalid/travel-photo.jpg")
+                             resultURL: "https://example.invalid/travel-photo.jpg",
+                             originalByteCount: 4_200_000, uploadedByteCount: 1_100_000)
         guard arguments.contains("--mixed-results") else { return [first] }
         var second = UploadJob(destination: destination, pluginVersion: "1.0.0",
                                filename: "travel-video.mov", stagedFileName: "unused", objectKey: "unused",
@@ -152,7 +157,8 @@ private struct SharePresentationReview: View {
             UploadJob(id: SharePresentationFixtures.successID, destination: target, pluginVersion: "1.0.0",
                       filename: SharePresentationFixtures.successName, stagedFileName: "unused-success.heic",
                       objectKey: "unused-success.heic", state: .succeeded,
-                      resultURL: "https://example.invalid/synthetic-success.heic"),
+                      resultURL: "https://example.invalid/synthetic-success.heic",
+                      originalByteCount: 4_200_000, uploadedByteCount: 1_100_000),
             UploadJob(id: SharePresentationFixtures.failureID, destination: target, pluginVersion: "1.0.0",
                       filename: SharePresentationFixtures.failureName, stagedFileName: "unused-failure.heic",
                       objectKey: "unused-failure.heic", state: .failed,
@@ -238,7 +244,8 @@ struct UIPolishReview: View {
         let first = UploadJob(destination: destination, pluginVersion: "1.0.0",
                               filename: arguments.contains("--long-name") ? SharePresentationFixtures.successName : "IMG_0355.PNG",
                               stagedFileName: "unused", objectKey: "unused", state: .succeeded,
-                              resultURL: "https://example.invalid/IMG_0355.PNG")
+                              resultURL: "https://example.invalid/IMG_0355.PNG",
+                              originalByteCount: 4_200_000, uploadedByteCount: 1_100_000)
         guard arguments.contains("--multi-results") else { return [first] }
         var second = UploadJob(destination: destination, pluginVersion: "1.0.0",
                                filename: "IMG_0356.PNG", stagedFileName: "unused2", objectKey: "unused2",
@@ -315,6 +322,9 @@ private struct IsolatedPageReview: View {
     @State private var model: AppModel?
     @State private var fixture: Destination?
     @State private var failure: String?
+    #if os(iOS)
+    @State private var dropCoordinator = IOSAppDropCoordinator()
+    #endif
     private var arguments: [String] { ProcessInfo.processInfo.arguments }
     private var page: String {
         guard let index = arguments.firstIndex(of: "--ui-polish-page"), index + 1 < arguments.count else { return "settings" }
@@ -324,7 +334,11 @@ private struct IsolatedPageReview: View {
         Group {
             if let model {
                 if page.hasPrefix("upload-") || page.hasPrefix("history-") {
+                    #if os(iOS)
+                    ActivityPageReview(model: model, page: page, dropCoordinator: dropCoordinator)
+                    #else
                     ActivityPageReview(model: model, page: page)
+                    #endif
                 } else if page == "pro" { ProView(model: model) }
                 else {
                     NavigationStack {
@@ -389,7 +403,19 @@ private struct IsolatedPageReview: View {
                 fixture = target
                 if page == "upload-notice" { isolated.uploadNotice = L10n.tr("已清理本机缓存，已有历史不受影响。") }
                 model = isolated
-                if page == "upload-preparing" { isolated.requestFileSelection() }
+                if page == "upload-preparing" {
+                    #if os(iOS)
+                    let provider = NSItemProvider(item: Data("ui-fixture".utf8) as NSData, typeIdentifier: UTType.png.identifier)
+                    _ = dropCoordinator.performDrop(
+                        providers: [provider],
+                        model: isolated,
+                        hasBlockingModal: false,
+                        switchToUpload: {}
+                    )
+                    #else
+                    isolated.requestFileSelection()
+                    #endif
+                }
             } catch { failure = String(describing: error) }
         }
     }
@@ -400,13 +426,16 @@ private struct IsolatedPageReview: View {
 private struct ActivityPageReview: View {
     let model: AppModel
     let page: String
+    #if os(iOS)
+    let dropCoordinator: IOSAppDropCoordinator
+    #endif
     @State private var selected = 0
     var body: some View {
         #if os(iOS)
         TabView(selection: $selected) {
             Tab(L10n.tr("上传"), systemImage: "arrow.up.circle", value: 0) {
                 NavigationStack {
-                    UploadView(model: model, addDestination: {}, managePlugins: {})
+                    UploadView(model: model, addDestination: {}, managePlugins: {}, dropCoordinator: dropCoordinator)
                         .navigationTitle(L10n.tr("上传")).navigationBarTitleDisplayMode(.large)
                 }
             }
@@ -480,8 +509,11 @@ private enum ActivityPageFixtures {
             for (index, name) in ["设计稿_首页视觉方案与长文件名检查.pdf", "Product presentation draft and final layout review.pdf", "项目说明.txt"].enumerated() {
                 let record = UploadRecord(id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", 101 + index))!,
                     destinationID: target.id, destinationName: "设计素材 · R2", pluginID: target.pluginID,
-                    filename: name, mimeType: index == 2 ? "text/plain" : "application/pdf", byteCount: 1_024,
-                    url: "upic-ui-fixture://record/\(index)", createdAt: Date(timeIntervalSince1970: 1_791_350_000 - Double(index * 600)))
+                    filename: name, mimeType: index == 2 ? "text/plain" : "application/pdf",
+                    byteCount: index == 0 ? 620_000 : 1_024,
+                    url: "upic-ui-fixture://record/\(index)", createdAt: Date(timeIntervalSince1970: 1_791_350_000 - Double(index * 600)),
+                    originalByteCount: index == 0 ? 2_400_000 : nil,
+                    uploadedByteCount: index == 0 ? 620_000 : nil)
                 try await model.store.saveRecord(record, expectedGeneration: generation)
             }
         }
@@ -496,7 +528,9 @@ private enum ActivityPageFixtures {
                     batchID: batch, position: index, destination: original, pluginVersion: "0.1.8", filename: names[index],
                     stagedFileName: "inert-\(index).txt", objectKey: "inert-\(index)", state: state, progress: state == .uploading ? 0.42 : 0,
                     errorMessage: state == .failed ? "UI fixture: check the upload target's access permissions before retrying. 本机测试：请检查上传目标的访问权限后再重试。" : state == .cancelled ? L10n.tr("已停止此任务。若数据已经送达存储服务，远端文件可能仍然存在。") : state == .uncertain ? L10n.tr("远端可能已经有这个文件。确认重新上传？") : nil,
-                    resultURL: state == .succeeded ? "upic-ui-fixture://completed" : nil)
+                    resultURL: state == .succeeded ? "upic-ui-fixture://completed" : nil,
+                    originalByteCount: state == .succeeded ? 2_400_000 : nil,
+                    uploadedByteCount: state == .succeeded ? 620_000 : nil)
             }
             try await model.store.saveJobs(jobs, expectedGeneration: generation)
         }

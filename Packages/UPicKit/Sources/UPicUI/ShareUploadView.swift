@@ -224,7 +224,12 @@ public struct ShareUploadView: View {
                                 let stem = file.deletingPathExtension().lastPathComponent
                                 HStack(spacing: 8) {
                                     IOSSettingsBadge(symbol: "pencil", color: .teal, size: 28)
-                                    TextField(L10n.tr("文件名（可选）"), text: renameBinding(for: file), prompt: Text(stem))
+                                    TextField(
+                                        L10n.tr("文件名（可选）"),
+                                        text: renameBinding(for: file),
+                                        prompt: Text(verbatim: stem)
+                                            .foregroundStyle(Color(uiColor: .placeholderText))
+                                    )
                                         .autocorrectionDisabled()
                                         .textInputAutocapitalization(.never)
                                         .disabled(session.phase != .ready)
@@ -233,6 +238,8 @@ public struct ShareUploadView: View {
                                         Text(".\(ext)")
                                             .font(.caption.monospaced())
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .fixedSize()
                                     }
                                 }
                             } else if session.files.count > 1 {
@@ -241,7 +248,13 @@ public struct ShareUploadView: View {
                                         let ext = file.pathExtension
                                         let stem = file.deletingPathExtension().lastPathComponent
                                         HStack(spacing: 6) {
-                                            TextField(stem, text: renameBinding(for: file), prompt: Text(stem))
+                                            TextField(
+                                                text: renameBinding(for: file),
+                                                prompt: Text(verbatim: stem)
+                                                    .foregroundStyle(Color(uiColor: .placeholderText))
+                                            ) {
+                                                Text(verbatim: stem)
+                                            }
                                                 .autocorrectionDisabled()
                                                 .textInputAutocapitalization(.never)
                                                 .disabled(session.phase != .ready)
@@ -249,6 +262,8 @@ public struct ShareUploadView: View {
                                                 Text(".\(ext)")
                                                     .font(.caption.monospaced())
                                                     .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                                    .fixedSize()
                                             }
                                         }
                                     }
@@ -294,9 +309,11 @@ public struct ShareUploadView: View {
                     }
                 }
                 if let message = session.message ?? model.error {
-                    Text(message).foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("share.error")
+                    Section {
+                        Text(message).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("share.error")
+                    }
                 }
             }
         }.formStyle(.grouped)
@@ -364,7 +381,7 @@ public struct ShareUploadView: View {
                                 Divider()
                                 HStack(spacing: 8) {
                                     Text(L10n.tr("文件名")).foregroundStyle(.secondary)
-                                    TextField(L10n.tr("文件名（可选）"), text: renameBinding(for: file), prompt: Text(stem))
+                                    TextField(L10n.tr("文件名（可选）"), text: renameBinding(for: file), prompt: Text(verbatim: stem))
                                         .textFieldStyle(.roundedBorder)
                                         .disabled(session.phase != .ready)
                                         .accessibilityIdentifier("share.rename")
@@ -372,6 +389,8 @@ public struct ShareUploadView: View {
                                         Text(".\(ext)")
                                             .font(.caption.monospaced())
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .fixedSize()
                                     }
                                 }
                             } else if session.files.count > 1 {
@@ -382,7 +401,9 @@ public struct ShareUploadView: View {
                                             let ext = file.pathExtension
                                             let stem = file.deletingPathExtension().lastPathComponent
                                             HStack(spacing: 6) {
-                                                TextField(stem, text: renameBinding(for: file), prompt: Text(stem))
+                                                TextField(text: renameBinding(for: file), prompt: Text(verbatim: stem)) {
+                                                    Text(verbatim: stem)
+                                                }
                                                     .textFieldStyle(.roundedBorder)
                                                     .controlSize(.small)
                                                     .disabled(session.phase != .ready)
@@ -390,6 +411,8 @@ public struct ShareUploadView: View {
                                                     Text(".\(ext)")
                                                         .font(.caption.monospaced())
                                                         .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                        .fixedSize()
                                                 }
                                             }
                                         }
@@ -415,14 +438,13 @@ public struct ShareUploadView: View {
                         if let destination = session.selectedDestination {
                             let state = model.configurationState(for: destination)
                             let service = StorageService.identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID })
-                            let host = destination.configuration["publicBaseURL"].flatMap(URL.init(string:))?.host
-                            let subtitle = host ?? (destination.name == service.name ? nil : service.name)
+                            let subtitle = service.destinationSubtitle(for: destination, state: state)
                             Divider()
                             HStack(spacing: 12) {
                                 MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(destination.name).font(.callout.weight(.semibold)).lineLimit(1)
-                                    if let subtitle {
+                                    if !subtitle.isEmpty && subtitle != destination.name {
                                         Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                 }
@@ -434,6 +456,7 @@ public struct ShareUploadView: View {
                                         tint: .orange,
                                         prominent: true
                                     )
+                                    .fixedSize()
                                 }
                             }
                             if session.supportsCompressionToggle {
@@ -718,6 +741,7 @@ struct IOSShareResults: View {
                     copy: { copy(job) },
                     copyAs: copyAs.map { handler in { format, template in handler(job, format, template) } }
                 )
+                .padding(.vertical, 2)
             }
         } header: { Text(L10n.tr("上传状态")) } footer: {
             VStack(alignment: .leading, spacing: 6) {
@@ -764,6 +788,10 @@ struct ShareJobStatusView: View {
     @State private var copyFeedback = ShareCopyFeedback()
     @State private var copyAsFeedback = ShareCopyFeedback()
 
+    private var compressionSavings: CompressionSavingsFormatter.Summary? {
+        job.state == .succeeded ? CompressionSavingsFormatter.summary(for: job) : nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if job.state == .failed {
@@ -775,22 +803,19 @@ struct ShareJobStatusView: View {
                     .accessibilityIdentifier("share.job.failure.\(job.id.uuidString)")
             }
             Text(job.filename)
+                .fontWeight(.medium)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(job.filename)
                 .accessibilityIdentifier("share.job.filename.\(job.id.uuidString)")
             if !job.state.isTerminal { ProgressView(value: job.progress) }
-            if job.errorMessage != nil || job.state != .failed {
+            if job.state == .succeeded && job.errorMessage == nil {
+                succeededStatusRow
+            } else if job.errorMessage != nil || job.state != .failed {
                 Text(job.errorMessage ?? job.state.label)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(job.errorMessage ?? job.state.label)
                     .accessibilityIdentifier("share.job.status.\(job.id.uuidString)")
-            }
-            if job.state == .succeeded, let savings = CompressionSavingsFormatter.format(for: job) {
-                Label(savings, systemImage: "arrow.down.right.and.arrow.up.left")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.green)
-                    .accessibilityIdentifier("share.job.savings.\(job.id.uuidString)")
             }
             if showsCopy && job.state == .succeeded && job.resultURL != nil {
                 if let copyAs {
@@ -830,6 +855,45 @@ struct ShareJobStatusView: View {
         .accessibilityIdentifier("share.job.\(job.id.uuidString)")
         .shareCopyFeedbackReset($copyFeedback)
         .shareCopyFeedbackReset($copyAsFeedback)
+    }
+
+    @ViewBuilder private var succeededStatusRow: some View {
+        if let savings = compressionSavings {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 6) {
+                    succeededStatusIndicator(fixedHorizontal: true)
+                    Text("·")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                    CompressionSavingsInlineRow(summary: savings, allowsWrapping: false)
+                        .accessibilityIdentifier("share.job.savings.\(job.id.uuidString)")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    succeededStatusIndicator(fixedHorizontal: false)
+                    CompressionSavingsInlineRow(summary: savings, allowsWrapping: true)
+                        .accessibilityIdentifier("share.job.savings.\(job.id.uuidString)")
+                }
+            }
+        } else {
+            succeededStatusIndicator(fixedHorizontal: false)
+        }
+    }
+
+    private func succeededStatusIndicator(fixedHorizontal: Bool) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+                .accessibilityHidden(true)
+            Text(job.state.label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(fixedHorizontal ? 1 : nil)
+                .fixedSize(horizontal: fixedHorizontal, vertical: true)
+                .accessibilityLabel(job.state.label)
+                .accessibilityIdentifier("share.job.status.\(job.id.uuidString)")
+        }
     }
 }
 
@@ -979,22 +1043,24 @@ private struct ShareBoundCopyAsMenu: View {
                     feedback.record(success: action(format, template), label: label)
                 }
             } label: {
+                let actionColor = feedback.isCopied ? Color.green : Color.accentColor
                 HStack(spacing: 12) {
                     Image(systemName: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
                         .font(.system(size: 20))
                         .frame(width: 24, height: 24)
+                        .foregroundStyle(actionColor)
                         .accessibilityHidden(true)
                     Text(feedback.isCopied ? copiedTitle : title)
+                        .foregroundStyle(actionColor)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     if !feedback.isCopied {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(uiColor: .secondaryLabel))
                             .accessibilityHidden(true)
                     }
                 }
-                .foregroundStyle(feedback.isCopied ? Color.green : Color.accentColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }

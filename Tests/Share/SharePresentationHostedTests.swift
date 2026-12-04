@@ -66,15 +66,17 @@ final class SharePresentationHostedTests: XCTestCase {
         let singleJob = UploadJob(destination: target, pluginVersion: "1.0.0",
                                   filename: "IMG_1278.PNG", stagedFileName: "unused.png",
                                   objectKey: "IMG_1278.PNG", state: .succeeded,
-                                  resultURL: "https://example.invalid/IMG_1278.PNG")
+                                  resultURL: "https://example.invalid/IMG_1278.PNG",
+                                  originalByteCount: 4_200_000, uploadedByteCount: 1_100_000)
         let secondJob = UploadJob(position: 1, destination: target, pluginVersion: "1.0.0",
                                   filename: "IMG_1279.PNG", stagedFileName: "unused2.png",
                                   objectKey: "IMG_1279.PNG", state: .succeeded,
                                   resultURL: "https://example.invalid/IMG_1279.PNG")
         let cases: [(name: String, jobs: [UploadJob], size: NSSize, locale: String)] = [
-            ("mac-share-single-460-zh", [singleJob], NSSize(width: 460, height: 340), "zh_CN"),
-            ("mac-share-multi-460-zh", [singleJob, secondJob], NSSize(width: 460, height: 420), "zh_CN"),
-            ("mac-share-multi-360-en", [singleJob, secondJob], NSSize(width: 360, height: 420), "en_US")
+            ("mac-share-single-compressed-460-zh", [singleJob], NSSize(width: 460, height: 340), "zh_CN"),
+            ("mac-share-single-compressed-360-en", [singleJob], NSSize(width: 360, height: 340), "en_US"),
+            ("mac-share-multi-compressed-460-zh", [singleJob, secondJob], NSSize(width: 460, height: 420), "zh_CN"),
+            ("mac-share-multi-compressed-360-en", [singleJob, secondJob], NSSize(width: 360, height: 420), "en_US")
         ]
         for testCase in cases {
             let output = testCase.jobs.compactMap(\.resultURL).joined(separator: "\n")
@@ -143,7 +145,8 @@ final class SharePresentationHostedTests: XCTestCase {
         let single = UploadJob(destination: target, pluginVersion: "1.0.0",
                                filename: "IMG_1278.PNG", stagedFileName: "unused.png",
                                objectKey: "IMG_1278.PNG", state: .succeeded,
-                               resultURL: "https://example.invalid/IMG_1278.PNG")
+                               resultURL: "https://example.invalid/IMG_1278.PNG",
+                               originalByteCount: 4_200_000, uploadedByteCount: 1_100_000)
         let second = UploadJob(position: 1, destination: target, pluginVersion: "1.0.0",
                                filename: "IMG_1279.PNG", stagedFileName: "unused2.png",
                                objectKey: "IMG_1279.PNG", state: .succeeded,
@@ -154,11 +157,12 @@ final class SharePresentationHostedTests: XCTestCase {
                                errorMessage: "Upload failed")
 
         let scenarios: [(name: String, jobs: [UploadJob], dark: Bool, locale: String, largeText: Bool)] = [
-            ("ios-share-single-dark-zh", [single], true, "zh_CN", false),
-            ("ios-share-single-light-en", [single], false, "en_US", false),
-            ("ios-share-multi-dark-zh", [single, second, failed], true, "zh_CN", false),
-            ("ios-share-multi-light-en", [single, second], false, "en_US", false),
-            ("ios-share-multi-ax3-dark-zh", [single, second], true, "zh_CN", true)
+            ("ios-share-single-compressed-dark-zh", [single], true, "zh_CN", false),
+            ("ios-share-single-compressed-light-en", [single], false, "en_US", false),
+            ("ios-share-single-compressed-ax3-dark-zh", [single], true, "zh_CN", true),
+            ("ios-share-multi-compressed-dark-zh", [single, second, failed], true, "zh_CN", false),
+            ("ios-share-multi-compressed-light-en", [single, second], false, "en_US", false),
+            ("ios-share-multi-compressed-ax3-dark-zh", [single, second], true, "zh_CN", true)
         ]
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -262,7 +266,8 @@ final class SharePresentationHostedTests: XCTestCase {
             UploadJob(destination: target, pluginVersion: "1.0.0",
                       filename: prefix + "海边日出第一张_原始文件.heic", stagedFileName: "unused-success.heic",
                       objectKey: "unused-success.heic", state: .succeeded,
-                      resultURL: "https://example.invalid/synthetic-success.heic"),
+                      resultURL: "https://example.invalid/synthetic-success.heic",
+                      originalByteCount: 4_200_000, uploadedByteCount: 1_100_000),
             UploadJob(destination: target, pluginVersion: "1.0.0",
                       filename: prefix + "山间日出第二张_原始文件.heic", stagedFileName: "unused-failure.heic",
                       objectKey: "unused-failure.heic", state: .failed,

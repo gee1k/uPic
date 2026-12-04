@@ -104,6 +104,13 @@ final class SharePresentationUITests: XCTestCase {
         app.launch(); app.activate()
         let copy = app.buttons["share.copySuccessful"]
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        let savings = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.savings."))
+            .firstMatch
+        XCTAssertTrue(savings.waitForExistence(timeout: 5))
+        XCTAssertTrue(text(savings).contains("→"))
+        XCTAssertTrue(text(savings).contains("(-74%)"))
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(savings.frame))
         XCTAssertEqual(app.buttons.matching(identifier: "share.copySuccessful").count, 1)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.copy.")).allElementsBoundByIndex.isEmpty)
         XCTAssertTrue(app.buttons["share.close"].isHittable)
@@ -166,6 +173,12 @@ final class SharePresentationUITests: XCTestCase {
 
             let copy = app.buttons["share.job.copy.\(id.uuidString)"].firstMatch
             if id == SharePresentationFixtures.successID {
+                let savings = app.descendants(matching: .any)["share.job.savings.\(id.uuidString)"].firstMatch
+                guard reveal(savings, in: app, results: results) else { return }
+                XCTAssertTrue(text(savings).contains("→"), "Compression savings must expose full size transition: \(text(savings))")
+                XCTAssertTrue(text(savings).contains("(-74%)"), "Compression savings must expose saved percentage: \(text(savings))")
+                XCTAssertLessThanOrEqual(savings.frame.width, 361)
+                capture("share-result-savings-\(id.uuidString)", app)
                 guard reveal(copy, in: app, results: results, requiresHittable: true) else { return }
                 XCTAssertEqual(copy.label, "复制链接")
                 #if os(iOS)
@@ -375,7 +388,7 @@ final class ActivityPagePolishUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         for minimum in [false, true] {
-            for page in ["upload-empty", "upload-ready", "upload-preparing", "upload-active", "upload-feedback", "history-empty", "history-list"] {
+            for page in ["upload-empty", "upload-ready", "upload-active", "upload-feedback", "history-empty", "history-list"] {
                 let suffix = minimum ? "-en-minimum" : "-zh-normal"
                 let measurementsURL = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
                     .appendingPathComponent("upic-activity-window-\(UUID().uuidString).json")
@@ -746,9 +759,10 @@ final class ActivityPagePolishUITests: XCTestCase {
             app.terminate()
 
             launch(app, page: "upload-preparing", english: english, large: large)
-            let status = app.staticTexts["upload.fileAuthorization.status"]
-            let cancel = app.buttons["upload.fileAuthorization.cancel"]
-            XCTAssertEqual(status.label, english ? "Preparing upload…" : "正在准备上传…")
+            let status = app.staticTexts["upload.dropPreparation.status"]
+            let cancel = app.buttons["upload.dropPreparation.cancel"]
+            XCTAssertTrue(status.waitForExistence(timeout: 5))
+            XCTAssertEqual(status.label, english ? "Receiving files 0/1" : "正在接收文件 0/1")
             XCTAssertTrue(viewport(app).contains(status.frame), "Preparation must be visible before scrolling past disabled sources.")
             XCTAssertTrue(viewport(app).contains(cancel.frame))
             XCTAssertTrue(cancel.isHittable)
@@ -970,9 +984,11 @@ final class ActivityPagePolishUITests: XCTestCase {
         else { ready = app.descendants(matching: .any)["upload.page"].firstMatch }
         XCTAssertTrue(ready.waitForExistence(timeout: 15), "The actual fixture page must open: " + page)
         XCTAssertFalse(app.staticTexts["polish.fixtureFailure"].exists)
+        #if os(iOS)
         if page == "upload-preparing" {
-            XCTAssertTrue(app.descendants(matching: .any)["upload.fileAuthorization"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any)["upload.dropPreparation"].firstMatch.waitForExistence(timeout: 5))
         }
+        #endif
     }
 
     @MainActor private func geometry(_ name: String, _ element: XCUIElement) {
@@ -1092,6 +1108,16 @@ final class UIPolishUITests: XCTestCase {
         let copy = app.buttons["share.copySuccessful"]
         let share = app.buttons["share.shareSuccessful"]
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        let status = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.status.")).firstMatch
+        let savings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.savings.")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(savings.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "已完成")
+        XCTAssertTrue(savings.label.contains("→"))
+        XCTAssertTrue(savings.label.contains("(-74%)"))
+        XCTAssertTrue(app.frame.contains(savings.frame))
+        XCTAssertEqual(status.frame.midY, savings.frame.midY, accuracy: 8, "Default iPhone share row should pair status and compression savings cleanly on one baseline.")
+        XCTAssertLessThanOrEqual(status.frame.maxX, savings.frame.minX + 16)
         XCTAssertTrue(copy.isHittable)
         XCTAssertTrue(share.isHittable)
         XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
@@ -1111,11 +1137,25 @@ final class UIPolishUITests: XCTestCase {
         XCTAssertTrue(filename.waitForExistence(timeout: 10))
         XCTAssertEqual(filename.label, SharePresentationFixtures.successName)
         XCTAssertGreaterThan(filename.frame.height, 65)
+        let axSavings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.savings.")).firstMatch
+        reveal(axSavings, in: app)
+        XCTAssertTrue(axSavings.label.contains("→"))
+        XCTAssertTrue(axSavings.label.contains("(-74%)"))
+        XCTAssertLessThanOrEqual(axSavings.frame.maxX, app.frame.maxX)
         capture("polish-single-result-english-accessibility", app)
         reveal(app.buttons["share.shareSuccessful"], in: app)
         XCTAssertTrue(app.buttons["share.copySuccessful"].isHittable)
         XCTAssertTrue(app.buttons["share.shareSuccessful"].isHittable)
         capture("polish-actions-english-accessibility", app)
+        app.terminate()
+        app.launchArguments = ["--ui-polish-share-preview", "--multi-results", "--light-appearance", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let multiSavings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.savings.")).firstMatch
+        XCTAssertTrue(multiSavings.waitForExistence(timeout: 10))
+        XCTAssertTrue(multiSavings.label.contains("(-74%)"))
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "share.job.savings.")).count, 1,
+                       "Only compressed jobs should render a compression savings row.")
+        capture("polish-multi-result-compressed-light", app)
     }
 
     @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
