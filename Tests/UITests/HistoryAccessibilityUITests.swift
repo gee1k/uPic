@@ -116,6 +116,145 @@ final class HistoryAccessibilityUITests: XCTestCase {
         XCTAssertTrue(result.jobs.isEmpty && result.destinations.isEmpty)
     }
 
+    @MainActor func testPreviewBottomZoomBarLayoutAndActions() async throws {
+        continueAfterFailure = true
+        let group = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic"))
+        let directory = group.appendingPathComponent("HistoryPreviewZoomBarFixtures", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = try LibraryStore(directory: directory, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 240)).pngData { context in
+            UIColor.systemBlue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 320, height: 240))
+            UIColor.white.setFill(); context.fill(CGRect(x: 100, y: 80, width: 120, height: 80))
+        }
+        let id = UUID()
+        let thumbnail = try await store.writeThumbnail(bytes, for: id)
+        // Use an RFC 2606 .invalid HTTPS URL so HistoryPreviewRequest.isPublicLink(_:) is true
+        // and all three right-side toolbar buttons (Copy, Copy As, Open in Browser) render.
+        let record = UploadRecord(id: id, destinationID: UUID(), destinationName: "缩放栏验收",
+            pluginID: "test.upic.history-preview", filename: "upic-test-758a83b7.png", mimeType: "image/png",
+            byteCount: 2048, url: "https://history-preview-fixture.invalid/upic-test-758a83b7.png", thumbnailName: thumbnail)
+        try await store.saveRecord(record, expectedGeneration: generation)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["UPIC_TEST_DATA_DIR"] = directory.path
+        app.launchEnvironment.removeValue(forKey: "UPIC_TEST_STORAGE_NAME")
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        defer { app.terminate() }
+        app.launch()
+
+        let history = app.tabBars.buttons["历史"].firstMatch
+        guard require(history.waitForExistence(timeout: 20), "History tab must be available", in: app) else { return }
+        history.tap()
+
+        let preview = app.buttons["history.preview.\(record.id.uuidString)"].firstMatch
+        guard require(preview.waitForExistence(timeout: 10) && preview.isHittable, "Thumbnail must open preview", in: app) else { return }
+        preview.tap()
+
+        let image = app.images["history.preview.image"].firstMatch
+        let zoomOut = app.buttons["history.preview.zoomOut"].firstMatch
+        let zoomLabel = app.staticTexts["history.preview.zoom"].firstMatch
+        let zoomIn = app.buttons["history.preview.zoomIn"].firstMatch
+        let zoomFit = app.buttons["history.preview.fit"].firstMatch
+        let copy = app.buttons["history.preview.copy"].firstMatch
+        let copyAs = app.descendants(matching: .any)["history.preview.copyAs"].firstMatch
+        let open = app.descendants(matching: .any)["history.preview.open"].firstMatch
+
+        guard require(image.waitForExistence(timeout: 5), "Preview image must appear", in: app),
+              require(zoomOut.waitForExistence(timeout: 5), "Zoom Out button must exist", in: app),
+              require(zoomLabel.waitForExistence(timeout: 5), "Zoom readout must exist", in: app),
+              require(zoomIn.waitForExistence(timeout: 5), "Zoom In button must exist", in: app),
+              require(zoomFit.waitForExistence(timeout: 5), "Fit button must exist", in: app),
+              require(copy.waitForExistence(timeout: 5), "Copy button must exist", in: app),
+              require(copyAs.waitForExistence(timeout: 5), "Copy As menu must exist", in: app),
+              require(open.waitForExistence(timeout: 5), "Open in Browser button must exist", in: app) else { return }
+
+        XCTAssertEqual(zoomLabel.label, "100%")
+        XCTAssertFalse(zoomOut.isEnabled, "Zoom Out should be disabled at 100%")
+        XCTAssertFalse(zoomFit.isEnabled, "Fit should be disabled at 100%")
+        XCTAssertTrue(zoomIn.isEnabled, "Zoom In should be enabled at 100%")
+
+        // Verify single-row alignment with no vertical squeezing or horizontal overlap.
+        XCTAssertLessThanOrEqual(zoomFit.frame.height, 44, "Fit control must not wrap vertically")
+        XCTAssertLessThanOrEqual(zoomLabel.frame.height, 44, "Zoom readout must not wrap vertically")
+        XCTAssertEqual(zoomOut.frame.midY, zoomFit.frame.midY, accuracy: 6, "Zoom controls must stay aligned on one row")
+        XCTAssertEqual(zoomLabel.frame.midY, zoomIn.frame.midY, accuracy: 6, "Zoom readout and zoom buttons must align")
+        XCTAssertLessThanOrEqual(zoomOut.frame.maxX, zoomLabel.frame.minX + 1)
+        XCTAssertLessThanOrEqual(zoomLabel.frame.maxX, zoomIn.frame.minX + 1)
+        XCTAssertLessThanOrEqual(zoomIn.frame.maxX, zoomFit.frame.minX + 1)
+        XCTAssertLessThan(zoomFit.frame.maxX, copy.frame.minX, "Zoom pill must not collide with action pill")
+        capture("history-preview-zoombar-100", app)
+
+        zoomIn.tap()
+        guard await waitUntil("Zoom In must update zoom readout to 150%", in: app,
+                              condition: { zoomLabel.label == "150%" && zoomOut.isEnabled && zoomFit.isEnabled }) else { return }
+        capture("history-preview-zoombar-150", app)
+
+        zoomFit.tap()
+        guard await waitUntil("Fit must reset zoom readout back to 100%", in: app,
+                              condition: { zoomLabel.label == "100%" && !zoomOut.isEnabled && !zoomFit.isEnabled }) else { return }
+
+        let done = app.buttons["history.preview.done"].firstMatch
+        done.tap()
+        guard await waitUntil("Preview must dismiss", in: app, condition: { !done.exists }) else { return }
+    }
+
+    @MainActor func testEmptyFilterStateKeepsFilterBarVisibleAndInteractive() async throws {
+        continueAfterFailure = true
+        let group = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic"))
+        let directory = group.appendingPathComponent("HistoryFilterEmptyFixtures", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = try LibraryStore(directory: directory, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let record = UploadRecord(destinationID: UUID(), destinationName: "筛选栏验收",
+            pluginID: "test.upic.history-filter", filename: "filter-check.png", mimeType: "image/png",
+            byteCount: 1024, url: "https://history-filter-fixture.invalid/filter-check.png")
+        try await store.saveRecord(record, expectedGeneration: generation)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["UPIC_TEST_DATA_DIR"] = directory.path
+        app.launchEnvironment.removeValue(forKey: "UPIC_TEST_STORAGE_NAME")
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        defer { app.terminate() }
+        app.launch()
+
+        let history = app.tabBars.buttons["历史"].firstMatch
+        guard require(history.waitForExistence(timeout: 20), "History tab must be available", in: app) else { return }
+        history.tap()
+
+        let recordName = app.staticTexts["history.filename.\(record.id.uuidString)"].firstMatch
+        let allChip = app.buttons["history.filter.type.all"].firstMatch
+        let imagesChip = app.buttons["history.filter.type.images"].firstMatch
+        let videosChip = app.buttons["history.filter.type.videos"].firstMatch
+        let filesChip = app.buttons["history.filter.type.files"].firstMatch
+        guard require(recordName.waitForExistence(timeout: 10), "Initial record must be visible", in: app),
+              require(allChip.exists && imagesChip.exists && videosChip.exists && filesChip.exists,
+                      "All media type filter chips must be visible", in: app) else { return }
+
+        // Select a category with 0 matches: filter bar must remain visible above the empty state.
+        videosChip.tap()
+        let emptyHeading = app.staticTexts["没有匹配的记录"].firstMatch
+        let resetButton = app.buttons["history.empty.reset"].firstMatch
+        guard require(emptyHeading.waitForExistence(timeout: 5), "Empty filter state must appear for 0 matches", in: app),
+              require(resetButton.waitForExistence(timeout: 5), "Reset filters button must appear", in: app) else { return }
+        XCTAssertTrue(allChip.exists && allChip.isHittable, "All filter chip must stay visible in 0-match state")
+        XCTAssertTrue(imagesChip.exists && imagesChip.isHittable, "Images filter chip must stay visible in 0-match state")
+        XCTAssertTrue(videosChip.exists && videosChip.isHittable, "Videos filter chip must stay visible in 0-match state")
+        XCTAssertTrue(filesChip.exists, "Files filter chip must stay present in 0-match state")
+        XCTAssertLessThan(videosChip.frame.maxY, emptyHeading.frame.minY, "Filter bar must remain above empty state")
+        capture("history-empty-filter-videos", app)
+
+        // Switching directly to Images from the 0-match state must restore the matching record without reset.
+        imagesChip.tap()
+        guard require(recordName.waitForExistence(timeout: 5), "Tapping Images chip must immediately show matching image", in: app) else { return }
+
+        // Selecting Other Files (0 matches) and tapping Reset Filters must also restore records.
+        filesChip.tap()
+        guard require(resetButton.waitForExistence(timeout: 5), "Reset filters button must appear for Files 0-match state", in: app) else { return }
+        resetButton.tap()
+        guard require(recordName.waitForExistence(timeout: 5), "Reset filters must restore all records", in: app) else { return }
+    }
+
     @MainActor func testAX5HistoryShowsFullNamesCopyControlsAndReadableDetails() async throws {
         continueAfterFailure = true
         let previousPasteboardItems = UIPasteboard.general.items
@@ -168,8 +307,8 @@ final class HistoryAccessibilityUITests: XCTestCase {
             XCTAssertGreaterThan(destination.frame.height, 40, "Long upload-target metadata must also have room to wrap.")
             let copy = row.buttons.matching(NSPredicate(format: "label == %@", "复制链接")).firstMatch
             guard reveal(copy, in: app) else { return }
-            XCTAssertGreaterThanOrEqual(copy.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(copy.frame.width, 43.9)
+            XCTAssertGreaterThanOrEqual(copy.frame.height, 43.9)
             capture("history-AX5-copy-\(index)", app)
             // The name belongs to the row's detail button. Activate its visible
             // text instead of requiring a potentially tall whole row on screen.

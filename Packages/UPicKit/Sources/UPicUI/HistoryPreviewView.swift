@@ -16,6 +16,9 @@ struct HistoryPreviewView: View {
     var copyFormatted: ((OutputFormat, String?) -> Bool)? = nil
     var customTemplates: [OutputTemplatePreset] = []
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var thumbnail: HistoryPreviewImage?
     @State private var original: HistoryPreviewImage?
     @State private var loading = true
@@ -74,6 +77,7 @@ struct HistoryPreviewView: View {
                         .buttonStyle(.bordered)
                         .help(L10n.tr("在浏览器中打开"))
                         .accessibilityLabel(L10n.tr("在浏览器中打开"))
+                        .accessibilityIdentifier("history.preview.open")
                 }
                 Button(L10n.tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("history.preview.done")
@@ -134,6 +138,7 @@ struct HistoryPreviewView: View {
                         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
                             Link(destination: url) { Image(systemName: "safari") }
                                 .accessibilityLabel(L10n.tr("在浏览器中打开"))
+                                .accessibilityIdentifier("history.preview.open")
                         }
                     }
                 }
@@ -225,38 +230,99 @@ struct HistoryPreviewView: View {
     }
 
     private var zoomControls: some View {
+        #if os(iOS)
+        let isCompact = horizontalSizeClass == .compact
+        return HStack(spacing: isCompact ? 4 : 10) {
+            Button { resetZoom(to: max(1, zoom - 0.5)) } label: {
+                Image(systemName: "minus.magnifyingglass")
+                    .frame(minWidth: isCompact ? 26 : 30, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+            .disabled(image == nil || zoom <= 1)
+            .accessibilityLabel(L10n.tr("缩小图片"))
+            .accessibilityIdentifier("history.preview.zoomOut")
+            .accessibilityShowsLargeContentViewer {
+                Label(L10n.tr("缩小图片"), systemImage: "minus.magnifyingglass")
+            }
+
+            Text(zoom, format: .percent.precision(.fractionLength(0)))
+                .font(.caption.weight(.medium).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minWidth: isCompact ? 36 : 38)
+                .foregroundStyle(image == nil ? .secondary : .primary)
+                .accessibilityIdentifier("history.preview.zoom")
+                .accessibilityShowsLargeContentViewer {
+                    Text(zoom, format: .percent.precision(.fractionLength(0)))
+                }
+
+            Button { resetZoom(to: min(4, zoom + 0.5)) } label: {
+                Image(systemName: "plus.magnifyingglass")
+                    .frame(minWidth: isCompact ? 26 : 30, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+            .disabled(image == nil || zoom >= 4)
+            .accessibilityLabel(L10n.tr("放大图片"))
+            .accessibilityIdentifier("history.preview.zoomIn")
+            .accessibilityShowsLargeContentViewer {
+                Label(L10n.tr("放大图片"), systemImage: "plus.magnifyingglass")
+            }
+
+            if isCompact {
+                Button { resetZoom(to: 1) } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .frame(minWidth: 26, minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .disabled(image == nil || zoom == 1)
+                .accessibilityLabel(L10n.tr("适应画面"))
+                .accessibilityIdentifier("history.preview.fit")
+                .accessibilityShowsLargeContentViewer {
+                    Label(L10n.tr("适应画面"), systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+            } else {
+                Button { resetZoom(to: 1) } label: {
+                    Text(L10n.tr("适应画面"))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .disabled(image == nil || zoom == 1)
+                .accessibilityIdentifier("history.preview.fit")
+                .accessibilityShowsLargeContentViewer {
+                    Label(L10n.tr("适应画面"), systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+            }
+        }
+        .padding(.horizontal, isCompact ? 0 : 4)
+        .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .buttonStyle(.borderless)
+        #else
         HStack(spacing: 10) {
             Button { resetZoom(to: max(1, zoom - 0.5)) } label: { Image(systemName: "minus.magnifyingglass") }
-                #if os(macOS)
                 .keyboardShortcut("-", modifiers: .command)
                 .help(L10n.tr("缩小图片"))
-                #endif
                 .disabled(image == nil || zoom <= 1)
                 .accessibilityLabel(L10n.tr("缩小图片"))
-            Text(zoom, format: .percent.precision(.fractionLength(0))).font(.caption.monospacedDigit())
+                .accessibilityIdentifier("history.preview.zoomOut")
+            Text(zoom, format: .percent.precision(.fractionLength(0)))
+                .font(.caption.monospacedDigit())
                 .frame(minWidth: 38)
                 .accessibilityIdentifier("history.preview.zoom")
             Button { resetZoom(to: min(4, zoom + 0.5)) } label: { Image(systemName: "plus.magnifyingglass") }
-                #if os(macOS)
                 .keyboardShortcut("+", modifiers: .command)
                 .help(L10n.tr("放大图片"))
-                #endif
                 .disabled(image == nil || zoom >= 4)
                 .accessibilityLabel(L10n.tr("放大图片"))
-            #if os(iOS)
-            Button(L10n.tr("适应画面")) { resetZoom(to: 1) }
-                .font(.subheadline)
-                .disabled(image == nil || zoom == 1)
-            #else
+                .accessibilityIdentifier("history.preview.zoomIn")
             Button(L10n.tr("适应窗口")) { resetZoom(to: 1) }
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(image == nil || zoom == 1)
-            #endif
+                .accessibilityIdentifier("history.preview.fit")
         }
-        #if os(iOS)
-        .padding(.horizontal, 4)
-        #endif
         .buttonStyle(.borderless)
+        #endif
     }
 
     private func resetZoom(to value: CGFloat) { zoom = value; offset = .zero }

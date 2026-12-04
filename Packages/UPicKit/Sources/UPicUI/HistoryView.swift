@@ -180,6 +180,7 @@ struct HistoryView: View {
                             else { batchSelection.enter() }
                         }
                     }
+                    .disabled(visibleRecords.isEmpty && !batchSelection.isActive)
                     .accessibilityIdentifier("history.multiSelectToggle")
                 }
                 if !model.records.isEmpty && !batchSelection.isActive {
@@ -290,7 +291,10 @@ struct HistoryView: View {
             if !model.records.contains(where: { $0.id == selectedRecordID && query.matches($0) }) { selectedRecordID = nil }
             batchSelection.reconcile(with: filtered)
         }
-        .onChange(of: model.records) { _, _ in
+        .onChange(of: model.records) { oldRecords, newRecords in
+            if !oldRecords.isEmpty && newRecords.isEmpty {
+                resetHistoryFilters()
+            }
             batchSelection.reconcile(with: filtered)
         }
     }
@@ -422,46 +426,33 @@ struct HistoryView: View {
     }
 
     @ViewBuilder private func iosHistoryContent(visibleRecords: [UploadRecord], generation: UUID?) -> some View {
-        if visibleRecords.isEmpty {
+        if model.records.isEmpty {
             ScrollView {
                 VStack(spacing: 18) {
                     Spacer(minLength: 60)
                     IOSTintedSymbolBadge(
-                        symbol: query.isFiltering ? "magnifyingglass" : "photo.stack.fill",
+                        symbol: "photo.stack.fill",
                         color: UPicTheme.brandAzure,
                         size: 68
                     )
                     VStack(spacing: 8) {
-                        Text(query.isFiltering ? L10n.tr("没有匹配的记录") : L10n.tr("还没有上传记录"))
+                        Text(L10n.tr("还没有上传记录"))
                             .font(.title3.weight(.semibold))
                             .multilineTextAlignment(.center)
-                        Text(query.isFiltering
-                             ? L10n.tr("试试其他文件名或上传目标。")
-                             : L10n.tr("上传完成的照片和文件会在这里汇集，随时回看和复制链接。"))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(L10n.tr("上传完成的照片和文件会在这里汇集，随时回看和复制链接。"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 24)
-                    if query.isFiltering {
-                        Button {
-                            resetHistoryFilters()
-                        } label: {
-                            Text(historyDestinationID == nil && historyFileType == .all ? L10n.tr("清除搜索") : L10n.tr("重置筛选"))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 12)
-                                .background(UPicTheme.brandGradient, in: Capsule())
-                                .shadow(color: UPicTheme.brandAzure.opacity(0.22), radius: 10, y: 4)
-                        }
-                        .buttonStyle(IOSCardPressStyle())
-                    }
                     Spacer(minLength: 60)
                 }
                 .frame(maxWidth: 520, minHeight: 420)
                 .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("history.empty")
             }
             .background(UPicTheme.canvasBackground.ignoresSafeArea())
         } else {
@@ -469,49 +460,22 @@ struct HistoryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     iosFilterBar(targets: targets)
-                    HStack {
-                        Text(query.isFiltering
-                             ? L10n.tr("\(visibleRecords.count) / \(model.records.count) 个文件")
-                             : L10n.tr("\(visibleRecords.count) 个文件"))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if model.isDownloadingRemoteURL {
-                            HStack(spacing: 5) {
-                                ProgressView().controlSize(.mini)
-                                Text(L10n.tr("正在转存…"))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else if model.isDeletingRemoteObject {
-                            HStack(spacing: 5) {
-                                ProgressView().controlSize(.mini)
-                                Text(L10n.tr("正在删除远端文件…"))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Menu {
-                                outputFormatMenuContent
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "link")
-                                        .font(.caption2.weight(.semibold))
-                                    Text(model.snapshot.preferences.outputFormat.label)
-                                        .font(.caption.weight(.medium))
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 9, weight: .semibold))
-                                }
-                                .foregroundStyle(.secondary)
-                            }
-                            .disabled(model.snapshotGeneration == nil)
-                            .accessibilityLabel(L10n.tr("链接格式"))
-                            .accessibilityValue(model.snapshot.preferences.outputFormat.label)
-                            .accessibilityIdentifier("history.outputFormat")
+                    if accessibleLayout {
+                        VStack(alignment: .leading, spacing: 8) {
+                            iosHistoryCountLabel(visibleCount: visibleRecords.count)
+                            iosHistoryTrailingStatus
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            iosHistoryCountLabel(visibleCount: visibleRecords.count)
+                            Spacer(minLength: 8)
+                            iosHistoryTrailingStatus
                         }
                     }
 
-                    if historyLayoutMode == "grid" {
+                    if visibleRecords.isEmpty {
+                        iosFilteredEmptyState
+                    } else if historyLayoutMode == "grid" {
                         LazyVGrid(columns: iosGridColumns, spacing: 12) {
                             ForEach(visibleRecords) { record in
                                 iosGridCard(record, generation: generation)
@@ -551,6 +515,93 @@ struct HistoryView: View {
         }
     }
 
+    private func iosHistoryCountLabel(visibleCount: Int) -> some View {
+        Text(query.isFiltering
+             ? L10n.tr("\(visibleCount) / \(model.records.count) 个文件")
+             : L10n.tr("\(visibleCount) 个文件"))
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var iosHistoryTrailingStatus: some View {
+        if model.isDownloadingRemoteURL {
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text(L10n.tr("正在转存…"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        } else if model.isDeletingRemoteObject {
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text(L10n.tr("正在删除远端文件…"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Menu {
+                outputFormatMenuContent
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "link")
+                        .font(.caption2.weight(.semibold))
+                    Text(model.snapshot.preferences.outputFormat.label)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .foregroundStyle(Color.secondary)
+            }
+            .tint(Color.secondary)
+            .disabled(model.snapshotGeneration == nil)
+            .accessibilityLabel(L10n.tr("链接格式"))
+            .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+            .accessibilityIdentifier("history.outputFormat")
+        }
+    }
+
+    private var iosFilteredEmptyState: some View {
+        VStack(spacing: 18) {
+            IOSTintedSymbolBadge(
+                symbol: "magnifyingglass",
+                color: UPicTheme.brandAzure,
+                size: 62
+            )
+            VStack(spacing: 8) {
+                Text(L10n.tr("没有匹配的记录"))
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L10n.tr("试试其他文件名或上传目标。"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 12)
+            Button {
+                resetHistoryFilters()
+            } label: {
+                Text(historyDestinationID == nil && historyFileType == .all ? L10n.tr("清除搜索") : L10n.tr("重置筛选"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    .background(UPicTheme.brandGradient, in: Capsule())
+                    .shadow(color: UPicTheme.brandAzure.opacity(0.22), radius: 10, y: 4)
+            }
+            .buttonStyle(IOSCardPressStyle())
+            .accessibilityIdentifier("history.empty.reset")
+        }
+        .padding(.vertical, 36)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("history.empty")
+    }
+
     private func iosFilterBar(targets: [(id: UUID, name: String)]) -> some View {
         let inset: CGFloat = horizontalSizeClass == .regular ? 28 : UPicTheme.pageHorizontalPadding
         return VStack(alignment: .leading, spacing: 8) {
@@ -573,10 +624,12 @@ struct HistoryView: View {
                         iosFilterChip(title: L10n.tr("全部目标"), selected: historyDestinationID == nil) {
                             historyDestinationID = nil
                         }
+                        .accessibilityIdentifier("history.filter.target.all")
                         ForEach(targets, id: \.id) { target in
                             iosFilterChip(title: target.name, selected: historyDestinationID == target.id) {
                                 historyDestinationID = target.id
                             }
+                            .accessibilityIdentifier("history.filter.target.\(target.id.uuidString)")
                         }
                     }
                     .padding(.horizontal, inset)
@@ -595,7 +648,9 @@ struct HistoryView: View {
                 }
                 Text(title)
                     .font(.subheadline.weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
             }
+            .fixedSize()
             .foregroundStyle(selected ? .white : .primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -611,6 +666,7 @@ struct HistoryView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func iosBatchSelectionBar(visibleRecords: [UploadRecord]) -> some View {
@@ -772,13 +828,29 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     historyFilename(record)
                         .font(.subheadline.weight(.medium))
-                    HStack(spacing: 4) {
-                        Text(record.destinationName).lineLimit(1)
-                        Text("·")
-                        Text(record.createdAt, format: .dateTime.month().day().hour().minute()).lineLimit(1)
+                    if accessibleLayout || horizontalSizeClass != .regular {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(record.destinationName)
+                                .lineLimit(accessibleLayout ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: accessibleLayout)
+                            Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    } else {
+                        HStack(spacing: 4) {
+                            Text(record.destinationName).lineLimit(1)
+                            Text("·")
+                            Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -1026,6 +1098,7 @@ struct HistoryView: View {
                 .controlSize(.small)
                 .buttonStyle(.bordered)
                 .tint(batchSelection.isActive ? UPicTheme.brandAzure : nil)
+                .disabled(visibleRecords.isEmpty && !batchSelection.isActive)
                 .accessibilityIdentifier("history.multiSelectToggle")
             }
             if !model.records.isEmpty {
@@ -1047,7 +1120,7 @@ struct HistoryView: View {
         .padding(.horizontal, MacTheme.pageHorizontalPadding)
         .frame(minHeight: 54)
 
-        if !model.records.isEmpty || historyFileType != .all || historyDestinationID != nil {
+        if !model.records.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(HistoryQuery.FileTypeFilter.allCases) { type in
@@ -1065,11 +1138,13 @@ struct HistoryView: View {
                             historyDestinationID = nil
                             historyFocus = activeHistoryFocus
                         }
+                        .accessibilityIdentifier("history.filter.target.all")
                         ForEach(targets, id: \.id) { target in
                             macFilterChip(title: target.name, selected: historyDestinationID == target.id) {
                                 historyDestinationID = target.id
                                 historyFocus = activeHistoryFocus
                             }
+                            .accessibilityIdentifier("history.filter.target.\(target.id.uuidString)")
                         }
                     }
                 }
@@ -1183,7 +1258,9 @@ struct HistoryView: View {
                 }
                 Text(title)
                     .font(.caption.weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
             }
+            .fixedSize()
             .foregroundStyle(selected ? .white : .primary)
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
@@ -1199,24 +1276,27 @@ struct HistoryView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var macHistoryEmptyState: some View {
-        VStack(spacing: 14) {
+        let isFilteredEmpty = !model.records.isEmpty && query.isFiltering
+        return VStack(spacing: 14) {
             MacTintedBadge(
-                symbol: query.isFiltering ? "magnifyingglass" : "photo.stack.fill",
+                symbol: isFilteredEmpty ? "magnifyingglass" : "photo.stack.fill",
                 color: UPicTheme.brandAzure,
                 size: 54
             )
             VStack(spacing: 6) {
-                Text(query.isFiltering ? L10n.tr("没有匹配的记录") : L10n.tr("还没有上传记录"))
+                Text(isFilteredEmpty ? L10n.tr("没有匹配的记录") : L10n.tr("还没有上传记录"))
                     .font(.headline)
-                Text(query.isFiltering ? L10n.tr("试试其他文件名或上传目标。") : L10n.tr("上传完成后，可以在这里复制和分享链接。"))
+                Text(isFilteredEmpty ? L10n.tr("试试其他文件名或上传目标。") : L10n.tr("上传完成后，可以在这里复制和分享链接。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if query.isFiltering {
+            if isFilteredEmpty {
                 Button(historyDestinationID == nil && historyFileType == .all ? L10n.tr("清除搜索") : L10n.tr("重置筛选")) {
                     resetHistoryFilters()
                     historyFocus = activeHistoryFocus
@@ -1224,11 +1304,15 @@ struct HistoryView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(UPicTheme.brandAzure)
                 .controlSize(.small)
+                .accessibilityIdentifier("history.empty.reset")
             }
         }
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .macFlagshipCard(radius: MacTheme.cardRadius)
         .padding(.horizontal, MacTheme.pageHorizontalPadding)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("history.empty")
     }
 
     private func macGrid(records: [UploadRecord], generation: UUID?) -> some View {
@@ -1806,18 +1890,19 @@ struct HistoryDetailView: View {
                     .contentTransition(.symbolEffect(.replace))
                 Text(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(copiedAs ? .green : .primary)
+                    .foregroundStyle(copiedAs ? Color.green : Color.primary)
                     .lineLimit(1)
                 if !copiedAs {
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 52)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
+        .tint(Color.primary)
         .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
         .accessibilityLabel(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
         .accessibilityIdentifier("history.detail.copyAs")
@@ -1876,14 +1961,15 @@ struct HistoryDetailView: View {
                         }
                         Text(reuploading ? L10n.tr("正在转存…") : L10n.tr("转存到其他目标"))
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
                     .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .frame(maxWidth: .infinity, minHeight: 52)
                     .iosFlagshipCard(radius: UPicTheme.tileRadius)
                 }
+                .tint(Color.primary)
                 .disabled(reuploading)
                 .accessibilityIdentifier("history.detail.reupload")
             }
@@ -1898,13 +1984,13 @@ struct HistoryDetailView: View {
                     .foregroundStyle(UPicTheme.brandAzure)
                 Text(L10n.tr("分享链接"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .fixedSize(horizontal: fixedLabel, vertical: false)
                     .minimumScaleFactor(fixedLabel ? 1 : 0.85)
             }
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
         .buttonStyle(IOSCardPressStyle())
@@ -1919,13 +2005,13 @@ struct HistoryDetailView: View {
                     .foregroundStyle(.teal)
                 Text(L10n.tr("在浏览器中打开"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .fixedSize(horizontal: fixedLabel, vertical: false)
                     .minimumScaleFactor(fixedLabel ? 1 : 0.85)
             }
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
         .buttonStyle(IOSCardPressStyle())
