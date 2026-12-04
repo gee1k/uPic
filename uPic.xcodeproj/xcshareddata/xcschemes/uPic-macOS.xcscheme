@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "2700"
-   version = "1.7">
+   version = "1.3">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic"
-      runPostActionsOnFailure = "NO">
+      buildArchitectures = "Automatic">
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -17,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "D944850C007C627CE473EC17"
-               BuildableName = "uPic-macOS.app"
+               BuildableName = "uPic.app"
                BlueprintName = "uPic-macOS"
                ReferencedContainer = "container:uPic.xcodeproj">
             </BuildableReference>
@@ -28,21 +27,19 @@
       buildConfiguration = "Debug-UITesting"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES"
-      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      shouldUseLaunchSchemeArgsEnv = "YES">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "D944850C007C627CE473EC17"
-            BuildableName = "uPic-macOS.app"
+            BuildableName = "uPic.app"
             BlueprintName = "uPic-macOS"
             ReferencedContainer = "container:uPic.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
          <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
+            skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "0289355065D4980C3C681626"
@@ -52,8 +49,6 @@
             </BuildableReference>
          </TestableReference>
       </Testables>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -70,13 +65,11 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "D944850C007C627CE473EC17"
-            BuildableName = "uPic-macOS.app"
+            BuildableName = "uPic.app"
             BlueprintName = "uPic-macOS"
             ReferencedContainer = "container:uPic.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
@@ -89,7 +82,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "D944850C007C627CE473EC17"
-            BuildableName = "uPic-macOS.app"
+            BuildableName = "uPic.app"
             BlueprintName = "uPic-macOS"
             ReferencedContainer = "container:uPic.xcodeproj">
          </BuildableReference>

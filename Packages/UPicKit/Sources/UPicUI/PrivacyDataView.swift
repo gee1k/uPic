@@ -18,13 +18,13 @@ enum UPicWebsite {
         URL(string: usesChinese(locale) ? "https://upic.svend.cc/privacy/" : "https://upic.svend.cc/en/privacy/")!
     }
 
-    static let obsidianPluginReleases = URL(string: "https://github.com/gee1k/uPic-Integrations/releases")!
+    static let obsidianPluginReleases = URL(string: "https://github.com/gee1k/obsidian-upic/releases/latest")!
 
     static func obsidianPluginGuide(for locale: Locale) -> URL {
         URL(
             string: usesChinese(locale)
-                ? "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README-cn.md"
-                : "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README.md"
+                ? "https://github.com/gee1k/obsidian-upic/blob/main/README-cn.md"
+                : "https://github.com/gee1k/obsidian-upic/blob/main/README.md"
         )!
     }
 

@@ -56,17 +56,15 @@ Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`U
 
 ## 3. Obsidian (Official Plugin)
 
-uPic provides an official Obsidian desktop plugin maintained in **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)** — no third-party uploader plugin required:
+uPic provides an official Obsidian desktop plugin distributed via **[gee1k/obsidian-upic](https://github.com/gee1k/obsidian-upic)** (source maintained in **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)**) — no third-party uploader plugin required:
 
-1. Download the latest `uPic-obsidian.zip` from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases).
-2. Unzip it into `<YourVault>/.obsidian/plugins/upic/` (containing `manifest.json`, `main.js`, and `styles.css`).
-3. Open **Obsidian → Settings → Community plugins**, reload plugins, and enable **uPic**.
-4. Open **Settings → uPic**:
-   - Environment status automatically detects `upic-upload.sh` and your Apple Shortcut (with one-click **Add Shortcut** if needed).
-   - Click **Test Upload** to verify uploads immediately.
-   - Supports auto-upload on paste/drop, File Explorer & editor context menus, **Upload all local images in current note**, **Re-host remote images in current note**, and per-vault Shortcut overrides.
+1. **Install**:
+   - **Community Plugins / BRAT (Recommended)**: Once listed in Obsidian Community Plugins, search for **uPic** and install directly; for early access today, install via **BRAT** with `gee1k/obsidian-upic`.
+   - **Manual Install**: Download `manifest.json`, `main.js`, and `styles.css` from [obsidian-upic Releases](https://github.com/gee1k/obsidian-upic/releases/latest) into `<YourVault>/.obsidian/plugins/upic/`, reload Community plugins, and enable **uPic**.
+2. **Verify & Use**: Open **Settings → uPic** — the plugin detects `upic-upload.sh` and your Apple Shortcut automatically (with one-click **Add shortcut** if needed). Click **Test upload** to verify.
+3. **Capabilities**: Auto-upload on paste/drop, File Explorer & editor context menus, **Upload all local images in current note**, **Re-host remote images in current note**, and per-vault Shortcut overrides.
 
-> Full plugin documentation and source build instructions: [uPic for Obsidian README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README.md).
+> Full plugin documentation: [uPic for Obsidian README](https://github.com/gee1k/obsidian-upic/blob/main/README.md).
 
 ---
 
@@ -138,9 +136,9 @@ open -g "upic://upload-clipboard"
 
 Download **`uPic.alfredworkflow`** from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) and double-click to import into Alfred (supports Alfred 5 & 6):
 
-- Keyword **`uc`** — Upload clipboard
-- Keyword **`us`** — Screenshot & upload
-- Keyword **`uu <url>`** — Re-host remote URL
+- Keyword **`upicc`** — Upload clipboard (customizable in Configure Workflow)
+- Keyword **`upics`** — Screenshot & upload (customizable in Configure Workflow)
+- Keyword **`upicu <url>`** — Re-host remote URL (customizable in Configure Workflow)
 - File Action **Upload with uPic** — Upload one or more selected files, copy links, and show a notification
 
 See the [Alfred Workflow README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/alfred/README.md).

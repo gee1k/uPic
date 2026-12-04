@@ -56,17 +56,15 @@
 
 ## 3. Obsidian 集成（官方插件）
 
-uPic 提供独立的官方 Obsidian 桌面端插件，统一维护在 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)**，无需依赖任何第三方图床插件：
+uPic 提供独立的官方 Obsidian 桌面端插件（分发仓 **[gee1k/obsidian-upic](https://github.com/gee1k/obsidian-upic)**，源码统一维护于 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)**），无需依赖任何第三方图床插件：
 
-1. 前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载最新的 `uPic-obsidian.zip`。
-2. 解压到你的笔记库目录 `<你的笔记库>/.obsidian/plugins/upic/`（确保目录内直接包含 `manifest.json`、`main.js`、`styles.css`）。
-3. 在 Obsidian 中打开 **设置 → 第三方插件**，刷新列表并启用 **uPic**。
-4. 进入 **设置 → uPic**：
-   - 自动检测 `upic-upload.sh` 与快捷指令状态（若未添加，可直接在设置页点 **「一键添加快捷指令」**）。
-   - 点击 **「测试上传」** 验证链接返回正常。
-   - 支持粘贴/拖入图片自动上传、右键文件上传、命令面板一键 **上传当前笔记中的所有本地图片** 与 **转存当前笔记中的网络图片**，并可为不同笔记库指定不同快捷指令目标。
+1. **安装插件**：
+   - **社区插件市场 / BRAT（推荐）**：上架后可在 Obsidian 社区插件市场直接搜索 **`uPic`** 安装；抢先体验可通过 **BRAT** 添加 `gee1k/obsidian-upic`。
+   - **手动安装**：前往 [obsidian-upic Releases](https://github.com/gee1k/obsidian-upic/releases/latest) 下载 `manifest.json`、`main.js`、`styles.css`，放入 `<你的笔记库>/.obsidian/plugins/upic/` 并在第三方插件中启用 **uPic**。
+2. **验证与使用**：打开 Obsidian → **设置 → uPic**，插件会自动检测 `upic-upload.sh` 与快捷指令状态（未添加可直接在设置页点 **「一键添加快捷指令」**），点击 **「测试上传」** 即可开始使用。
+3. **支持能力**：粘贴/拖入图片自动上传、文件列表与编辑器右键上传、命令面板一键 **上传当前笔记中的所有本地图片** 与 **转存当前笔记中的网络图片**，并可按笔记库指定不同快捷指令目标。
 
-> 完整插件文档与源码构建说明见 [uPic Obsidian 官方插件文档](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README-cn.md)。
+> 完整插件文档与源码构建说明见 [uPic Obsidian 官方插件文档](https://github.com/gee1k/obsidian-upic/blob/main/README-cn.md)。
 
 ---
 
@@ -138,9 +136,9 @@ open -g "upic://upload-clipboard"
 
 前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载 **`uPic.alfredworkflow`** 并双击导入 Alfred（支持 Alfred 5 / 6），无需手动连线即可直接使用：
 
-- 关键词 **`uc`**：上传剪贴板
-- 关键词 **`us`**：截图并上传
-- 关键词 **`uu <链接>`**：转存网络图片/文件链接
+- 关键词 **`upicc`**：上传剪贴板（可在 Configure Workflow 中自定义）
+- 关键词 **`upics`**：截图并上传（可在 Configure Workflow 中自定义）
+- 关键词 **`upicu <链接>`**：转存网络图片/文件链接（可在 Configure Workflow 中自定义）
 - 文件动作 **Upload with uPic**：多选访达文件一键上传、复制链接并弹出系统通知
 
 详见 [Alfred 工作流说明](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/alfred/README-cn.md)。
