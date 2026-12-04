@@ -104,6 +104,9 @@ private struct SharePanelReview: View {
     @State private var copyCalls = 0
     private let destination = Destination(name: "R2", pluginID: "app.upic.s3",
                                           configuration: ["_upic.storageService": "r2"])
+    private let customTemplates = [
+        OutputTemplatePreset(name: "BBCode", template: "[img]{url}[/img]")
+    ]
     private var jobs: [UploadJob] {
         let arguments = ProcessInfo.processInfo.arguments
         let longName = arguments.contains("--long-name")
@@ -123,9 +126,14 @@ private struct SharePanelReview: View {
                       canUpload: false, isClosing: false, close: {}, upload: {},
                       resultOutput: "https://example.invalid/travel-photo.jpg", successfulCount: 1,
                       resultIsFinal: true,
-                      copy: { copyCalls += 1; return true }) {
+                      copy: { copyCalls += 1; return true },
+                      customTemplates: customTemplates,
+                      copyAs: { _, _ in copyCalls += 1; return true }) {
             ScrollView {
-                MacShareResults(jobs: jobs, destination: destination) { _ in copyCalls += 1; return true }
+                MacShareResults(jobs: jobs, destination: destination,
+                                customTemplates: customTemplates,
+                                copy: { _ in copyCalls += 1; return true },
+                                copyAs: { _, _, _ in copyCalls += 1; return true })
                     .padding(20)
             }
         }
@@ -223,11 +231,23 @@ struct UIPolishReview: View {
     private var arguments: [String] { ProcessInfo.processInfo.arguments }
     private let destination = Destination(name: "Cloudflare R2", pluginID: "app.upic.s3",
                                           configuration: ["_upic.storageService": "r2"])
+    private let customTemplates = [
+        OutputTemplatePreset(name: "BBCode", template: "[img]{url}[/img]")
+    ]
     private var jobs: [UploadJob] {
-        [UploadJob(destination: destination, pluginVersion: "1.0.0",
-                   filename: arguments.contains("--long-name") ? SharePresentationFixtures.successName : "IMG_0355.PNG",
-                   stagedFileName: "unused", objectKey: "unused", state: .succeeded,
-                   resultURL: "https://example.invalid/IMG_0355.PNG")]
+        let first = UploadJob(destination: destination, pluginVersion: "1.0.0",
+                              filename: arguments.contains("--long-name") ? SharePresentationFixtures.successName : "IMG_0355.PNG",
+                              stagedFileName: "unused", objectKey: "unused", state: .succeeded,
+                              resultURL: "https://example.invalid/IMG_0355.PNG")
+        guard arguments.contains("--multi-results") else { return [first] }
+        var second = UploadJob(destination: destination, pluginVersion: "1.0.0",
+                               filename: "IMG_0356.PNG", stagedFileName: "unused2", objectKey: "unused2",
+                               state: .succeeded, resultURL: "https://example.invalid/IMG_0356.PNG")
+        second.position = 1
+        return [first, second]
+    }
+    private var successfulOutput: String {
+        jobs.compactMap { $0.state == .succeeded ? $0.resultURL : nil }.joined(separator: "\n")
     }
 
     init() {
@@ -248,8 +268,12 @@ struct UIPolishReview: View {
             Form {
                 if arguments.contains("--ui-polish-share-preview") {
                     IOSShareResults(jobs: jobs, destination: destination,
-                                    successfulOutput: "https://example.invalid/IMG_0355.PNG",
-                                    copyAll: { copies += 1; return true }, copy: { _ in copies += 1; return true })
+                                    successfulOutput: successfulOutput,
+                                    customTemplates: customTemplates,
+                                    copyAll: { copies += 1; return true },
+                                    copyAllAs: { _, _ in copies += 1; return true },
+                                    copy: { _ in copies += 1; return true },
+                                    copyAs: { _, _, _ in copies += 1; return true })
                     Section { Text("Synthetic copy count: \(copies)").accessibilityIdentifier("polish.copyCount") }
                 } else {
                     FileSaveOptionsEditor(options: $options, capability: arguments.contains("--server-assigned") ? .serverAssigned : .objectKey)
