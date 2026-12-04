@@ -54,28 +54,35 @@ Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`U
 
 ---
 
-## 3. Obsidian
+## 3. Obsidian (Official Plugin)
 
-### Option A: Image Auto Upload Plugin (`obsidian-image-auto-upload-plugin`)
+uPic provides an official Obsidian desktop plugin maintained in **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)** — no third-party uploader plugin required:
 
-1. In Obsidian, go to **Settings → Community plugins**, install and enable **Image Auto Upload**.
-2. Open **Image Auto Upload** settings:
-   - **Custom Command mode (Recommended)**: Set the command to:
-     ```sh
-     /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
-     ```
-   - **Built-in uPic mode**: In **uPic → Settings → Integrations**, click **Export Obsidian uPic Script…** (saved with execute permission and path copied automatically) and paste the exported path into **uPic Path**.
-3. Paste or drag an image into any Obsidian note to upload automatically.
+1. Download the latest `uPic-obsidian.zip` from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases).
+2. Unzip it into `<YourVault>/.obsidian/plugins/upic/` (containing `manifest.json`, `main.js`, and `styles.css`).
+3. Open **Obsidian → Settings → Community plugins**, reload plugins, and enable **uPic**.
+4. Open **Settings → uPic**:
+   - Environment status automatically detects `upic-upload.sh` and your Apple Shortcut (with one-click **Add Shortcut** if needed).
+   - Click **Test Upload** to verify uploads immediately.
+   - Supports auto-upload on paste/drop, File Explorer & editor context menus, **Upload all local images in current note**, **Re-host remote images in current note**, and per-vault Shortcut overrides.
 
-### Option B: Re-hosting Remote Images in Obsidian Notes
-
-```sh
-/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh --remote-url "https://example.com/diagram.png" --target "Cloudflare R2"
-```
+> Full plugin documentation and source build instructions: [uPic for Obsidian README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README.md).
 
 ---
 
 ## 4. Raycast
+
+### Official Raycast Extension (Recommended)
+
+Install the official uPic Raycast extension from **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/raycast)** for 5 native commands:
+
+- **Upload Selected Files** — Upload selected Finder files and copy URLs
+- **Upload Files** — Pick local files with `URL` / `Markdown` format & Shortcut selector
+- **Upload Clipboard** — Trigger `upic://upload-clipboard` silently
+- **Screenshot & Upload** — Trigger `upic://screenshot`
+- **Re-host Image URL** — Auto-fill clipboard HTTP/HTTPS URL and re-host to a named destination
+
+Download `uPic-raycast.zip` from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) or read the [Raycast Extension README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README.md).
 
 ### Quicklinks (Zero Code)
 
@@ -127,7 +134,18 @@ open -g "upic://upload-clipboard"
 
 ## 5. Alfred
 
-### Open URL Workflows (Clipboard, Screenshot, Remote URL)
+### Official Alfred Workflow (Recommended)
+
+Download **`uPic.alfredworkflow`** from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) and double-click to import into Alfred 5:
+
+- Keyword **`uc`** — Upload clipboard
+- Keyword **`us`** — Screenshot & upload
+- Keyword **`uu <url>`** — Re-host remote URL
+- File Action **Upload with uPic** — Upload one or more selected files, copy links, and show a notification
+
+See the [Alfred Workflow README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/alfred/README.md).
+
+### Manual Open URL Workflows (Clipboard, Screenshot, Remote URL)
 
 Create a new workflow in **Alfred Preferences → Workflows**:
 

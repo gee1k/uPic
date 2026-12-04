@@ -13,7 +13,8 @@
   <a href="https://upic.svend.cc/support/">使用与支持</a> ·
   <a href="https://upic.svend.cc/privacy/">隐私政策</a> ·
   <a href="PluginSDK/README.md">插件 SDK</a> ·
-  <a href="https://github.com/gee1k/uPic-Plugins">社区插件库</a>
+  <a href="https://github.com/gee1k/uPic-Plugins">社区插件库</a> ·
+  <a href="https://github.com/gee1k/uPic-Integrations">生态集成</a>
 </p>
 
 面向 **macOS、iOS 与 iPadOS**（OS 26+）的原生图片与文件上传工具。支持从菜单栏、访达、系统分享、小组件、快捷指令及常用写作工具直接上传到你的云存储。
@@ -24,7 +25,7 @@
 
 - **直传自有存储**：内置 10 个官方插件（S3 兼容：Cloudflare R2 / Amazon S3 / MinIO、阿里云 OSS、腾讯云 COS、七牛云 Kodo、GitHub、Imgur、兰空图床 Lsky Pro、S.EE、WebDAV、自定义 HTTP），并支持通过 **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)** 安装第三方 `.upicplugin` 插件；其中 7 个支持可选删除远端文件。
 - **全平台原生体验**：
-  - **macOS**：菜单栏拖拽上传与实时进度、最近上传缩略图（按住 `⌥ Option` 复制备用格式）、内置截图及 CleanShot X / Shottr / Longshot / ScreenFloat 2 接入、访达右键上传、系统分享、全局快捷键，以及 **Typora、Obsidian、Raycast、Alfred** 集成（[生态集成指南](docs/integrations/README-cn.md)）。
+  - **macOS**：菜单栏拖拽上传与实时进度、最近上传缩略图（按住 `⌥ Option` 复制备用格式）、内置截图及 CleanShot X / Shottr / Longshot / ScreenFloat 2 接入、访达右键上传、系统分享、全局快捷键，以及 **Typora** 与 **[官方生态集成（Obsidian 插件 / Raycast 扩展 / Alfred 工作流）](https://github.com/gee1k/uPic-Integrations)**（[生态集成指南](docs/integrations/README-cn.md)）。
   - **iOS / iPadOS**：相册、文件、剪贴板、拖拽、网络链接转存、系统分享、小组件、控制中心、实时活动与 Apple 快捷指令。
 - **历史画廊与批量操作**：宫格/表格切换，按名称、目标与类型筛选，支持批量复制/分享、跨目标转存、可选同步删除远端文件及大图预览。
 - **图片处理与链接模板**：按目标独立设置目录与命名规则（`{shortid}`、`{timestamp}`、`{md5}`）、WebP / AVIF / JPEG / PNG 转换压缩、去除位置与拍摄信息、URL 编码、CDN 后缀与自定义链接格式。

@@ -13,7 +13,8 @@
   <a href="https://upic.svend.cc/en/support/">Support</a> ·
   <a href="https://upic.svend.cc/en/privacy/">Privacy Policy</a> ·
   <a href="PluginSDK/README.md">Plugin SDK</a> ·
-  <a href="https://github.com/gee1k/uPic-Plugins">Community Plugins</a>
+  <a href="https://github.com/gee1k/uPic-Plugins">Community Plugins</a> ·
+  <a href="https://github.com/gee1k/uPic-Integrations">Integrations</a>
 </p>
 
 A native image and file uploader for **macOS, iOS, and iPadOS** (OS 26+). Upload directly to your own cloud storage from the menu bar, Finder, Share sheet, Widgets, Shortcuts, or your favorite Markdown editors.
@@ -24,7 +25,7 @@ A native image and file uploader for **macOS, iOS, and iPadOS** (OS 26+). Upload
 
 - **Direct to Your Storage**: Ten built-in plugins — S3-compatible (Cloudflare R2, Amazon S3, MinIO), Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, GitHub, Imgur, Lsky Pro, S.EE, WebDAV, and Custom HTTP — plus third-party `.upicplugin` plugins via **[gee1k/uPic-Plugins](https://github.com/gee1k/uPic-Plugins)**. Seven built-in plugins support optional remote file deletion.
 - **Native Everywhere**:
-  - **macOS**: Menu bar drag-and-drop with live progress, recent uploads with thumbnails (`⌥ Option` copies the alternate format), built-in area/window screenshots, CleanShot X / Shottr / Longshot / ScreenFloat 2 support, Finder right-click upload, Share sheet, global hotkeys, and **Typora, Obsidian, Raycast, and Alfred** integration ([Integrations Guide](docs/integrations/README.md)).
+  - **macOS**: Menu bar drag-and-drop with live progress, recent uploads with thumbnails (`⌥ Option` copies the alternate format), built-in area/window screenshots, CleanShot X / Shottr / Longshot / ScreenFloat 2 support, Finder right-click upload, Share sheet, global hotkeys, **Typora**, and **[official integrations (Obsidian plugin, Raycast extension, Alfred workflow)](https://github.com/gee1k/uPic-Integrations)** ([Integrations Guide](docs/integrations/README.md)).
   - **iOS & iPadOS**: Photos, Files, clipboard, drag-and-drop, remote URL re-hosting, Share sheet, Widgets, Control Center, Live Activities, and Apple Shortcuts.
 - **History Gallery & Batch Actions**: Grid and table views, search and filtering, batch copy/share, re-upload to another destination, optional remote deletion, and full-resolution image preview.
 - **Image Processing & Flexible Links**: Per-destination folder and filename templates (`{shortid}`, `{timestamp}`, `{md5}`), WebP / AVIF / JPEG / PNG conversion and compression, EXIF stripping, URL path encoding, CDN suffixes, and custom link templates.

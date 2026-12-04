@@ -3,7 +3,7 @@
 # upic-upload.sh — macOS CLI upload helper for uPic
 #
 # Wraps macOS `shortcuts run` for local file uploads so editors such as Typora
-# (Custom Command) and Obsidian (Image Auto Upload) receive clean uploaded URLs
+# (Custom Command) and the official uPic Obsidian plugin receive clean uploaded URLs
 # on stdout, and wraps `upic://` URL routes for clipboard, screenshot, and
 # remote-URL re-hosting workflows.
 #

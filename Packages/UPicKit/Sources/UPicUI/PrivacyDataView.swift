@@ -17,6 +17,32 @@ enum UPicWebsite {
     static func privacyPolicy(for locale: Locale) -> URL {
         URL(string: usesChinese(locale) ? "https://upic.svend.cc/privacy/" : "https://upic.svend.cc/en/privacy/")!
     }
+
+    static let obsidianPluginReleases = URL(string: "https://github.com/gee1k/uPic-Integrations/releases")!
+
+    static func obsidianPluginGuide(for locale: Locale) -> URL {
+        URL(
+            string: usesChinese(locale)
+                ? "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README-cn.md"
+                : "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README.md"
+        )!
+    }
+
+    static func raycastExtensionGuide(for locale: Locale) -> URL {
+        URL(
+            string: usesChinese(locale)
+                ? "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README-cn.md"
+                : "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README.md"
+        )!
+    }
+
+    static func alfredWorkflowGuide(for locale: Locale) -> URL {
+        URL(
+            string: usesChinese(locale)
+                ? "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/alfred/README-cn.md"
+                : "https://github.com/gee1k/uPic-Integrations/blob/main/integrations/alfred/README.md"
+        )!
+    }
 }
 
 /// An in-app explanation of the current data flow, paired with a link to the

@@ -54,28 +54,35 @@
 
 ---
 
-## 3. Obsidian 集成
+## 3. Obsidian 集成（官方插件）
 
-### 方式一：Image Auto Upload 插件（`obsidian-image-auto-upload-plugin`）
+uPic 提供独立的官方 Obsidian 桌面端插件，统一维护在 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)**，无需依赖任何第三方图床插件：
 
-1. 在 Obsidian 中进入 **设置 → 第三方插件**，安装并启用 **Image Auto Upload**。
-2. 打开 **Image Auto Upload** 插件设置：
-   - **Custom（自定义命令）模式（推荐）**：直接填入：
-     ```sh
-     /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
-     ```
-   - **内置 uPic 模式**：在 **uPic → 设置 → 集成** 点击 **「导出 Obsidian uPic 脚本…」**（自动赋予执行权限并复制路径），将导出的脚本路径填入插件的 **uPic 路径** 即可。
-3. 在笔记中粘贴或拖入图片即可自动上传并替换链接。
+1. 前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载最新的 `uPic-obsidian.zip`。
+2. 解压到你的笔记库目录 `<你的笔记库>/.obsidian/plugins/upic/`（确保目录内直接包含 `manifest.json`、`main.js`、`styles.css`）。
+3. 在 Obsidian 中打开 **设置 → 第三方插件**，刷新列表并启用 **uPic**。
+4. 进入 **设置 → uPic**：
+   - 自动检测 `upic-upload.sh` 与快捷指令状态（若未添加，可直接在设置页点 **「一键添加快捷指令」**）。
+   - 点击 **「测试上传」** 验证链接返回正常。
+   - 支持粘贴/拖入图片自动上传、右键文件上传、命令面板一键 **上传当前笔记中的所有本地图片** 与 **转存当前笔记中的网络图片**，并可为不同笔记库指定不同快捷指令目标。
 
-### 方式二：转存笔记中的网络图片
-
-```sh
-/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh --remote-url "https://example.com/diagram.png" --target "Cloudflare R2"
-```
+> 完整插件文档与源码构建说明见 [uPic Obsidian 官方插件文档](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/obsidian/README-cn.md)。
 
 ---
 
 ## 4. Raycast 集成
+
+### 官方 Raycast 扩展（推荐）
+
+uPic 提供官方 Raycast 扩展（维护于 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/raycast)**），内置 5 项命令：
+
+- **Upload Selected Files**：直接上传当前访达（Finder）中选中的文件并复制链接
+- **Upload Files**：选择本地文件上传，支持切换 `URL` / `Markdown` 格式与指定快捷指令
+- **Upload Clipboard**：静默上传剪贴板内容
+- **Screenshot & Upload**：调用 uPic 配置的截图方式并上传
+- **Re-host Image URL**：自动读取剪贴板中的 HTTP/HTTPS 链接并转存到指定目标
+
+前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载 `uPic-raycast.zip` 或查阅 [Raycast 扩展说明](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README-cn.md)。
 
 ### Quicklinks（零代码快速配置）
 
@@ -127,7 +134,18 @@ open -g "upic://upload-clipboard"
 
 ## 5. Alfred 集成
 
-### Open URL 工作流（剪贴板 / 截图 / 网络转存）
+### 官方 Alfred 工作流（推荐）
+
+前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载 **`uPic.alfredworkflow`** 并双击导入 Alfred 5，无需手动连线即可直接使用：
+
+- 关键词 **`uc`**：上传剪贴板
+- 关键词 **`us`**：截图并上传
+- 关键词 **`uu <链接>`**：转存网络图片/文件链接
+- 文件动作 **Upload with uPic**：多选访达文件一键上传、复制链接并弹出系统通知
+
+详见 [Alfred 工作流说明](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/alfred/README-cn.md)。
+
+### 手动搭建 Open URL 工作流（剪贴板 / 截图 / 网络转存）
 
 在 **Alfred Preferences → Workflows** 新建工作流：
 

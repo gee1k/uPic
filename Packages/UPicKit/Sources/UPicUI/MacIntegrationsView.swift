@@ -4,20 +4,9 @@ import SwiftUI
 import UPicLocalization
 import UniformTypeIdentifiers
 
-enum MacIntegrationExportMode: Equatable {
-    case standard
-    case obsidianUPic
-
-    var defaultFilename: String {
-        switch self {
-        case .standard: "upic-upload.sh"
-        case .obsidianUPic: "upic-obsidian-upload.sh"
-        }
-    }
-}
-
 enum MacIntegrationTools {
     static let defaultInstalledScriptPath = "/Applications/uPic.app/Contents/Resources/upic-upload.sh"
+    static let defaultExportFilename = "upic-upload.sh"
 
     static func bundledScriptURL(bundle: Bundle = .main) -> URL? {
         bundle.url(forResource: "upic-upload", withExtension: "sh")
@@ -63,18 +52,6 @@ enum MacIntegrationTools {
         return bundle.url(forResource: "Upload with uPic", withExtension: "shortcut")
     }
 
-    static func exportedScriptContent(from source: String, mode: MacIntegrationExportMode) -> String {
-        switch mode {
-        case .standard:
-            return source
-        case .obsidianUPic:
-            if source.contains("OUTPUT_MODE=\"raw\"") {
-                return source.replacingOccurrences(of: "OUTPUT_MODE=\"raw\"", with: "OUTPUT_MODE=\"upic\"")
-            }
-            return source
-        }
-    }
-
     static func writeExecutableScript(_ content: String, to destination: URL) throws {
         guard let data = content.data(using: .utf8) else {
             throw CocoaError(.fileWriteInapplicableStringEncoding)
@@ -99,6 +76,7 @@ struct MacIntegrationsView: View {
         VStack(alignment: .leading, spacing: 12) {
             shortcutCard
             editorsCard
+            obsidianCard
             launchersCard
             guideLinkCard
         }
@@ -140,9 +118,9 @@ struct MacIntegrationsView: View {
     }
 
     private var editorsCard: some View {
-        card(title: L10n.tr("第 2 步：接入编辑器"), symbol: "doc.text.fill", color: UPicTheme.brandAzure) {
+        card(title: L10n.tr("Typora 与命令行"), symbol: "doc.text.fill", color: UPicTheme.brandAzure) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.tr("在 Typora（Custom Command）或 Obsidian（Custom）中填入以下命令即可使用："))
+                Text(L10n.tr("在 Typora（Custom Command）或命令行脚本中填入以下命令即可使用："))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -158,28 +136,19 @@ struct MacIntegrationsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L10n.tr("导出可执行脚本"))
                     .font(.subheadline.weight(.semibold))
-                Text(L10n.tr("需要单个可执行脚本路径时（如 Obsidian 内置 uPic 模式），可直接导出并自动赋予执行权限："))
+                Text(L10n.tr("需要单个可执行脚本路径时，可直接导出并自动赋予执行权限："))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 10) {
-                    Button {
-                        exportScript(mode: .standard)
-                    } label: {
-                        Label(L10n.tr("导出上传脚本…"), systemImage: "square.and.arrow.down")
-                    }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("integrations.exportStandard")
-
-                    Button {
-                        exportScript(mode: .obsidianUPic)
-                    } label: {
-                        Label(L10n.tr("导出 Obsidian uPic 脚本…"), systemImage: "square.and.arrow.down")
-                    }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("integrations.exportObsidian")
+                Button {
+                    exportScript()
+                } label: {
+                    Label(L10n.tr("导出上传脚本…"), systemImage: "square.and.arrow.down")
                 }
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityIdentifier("integrations.exportStandard")
 
                 if let status = exportStatus {
                     statusBanner(status.message, isError: status.isError)
@@ -190,17 +159,71 @@ struct MacIntegrationsView: View {
         }
     }
 
-    private var launchersCard: some View {
-        card(title: L10n.tr("Raycast 与 Alfred"), symbol: "bolt.horizontal.circle.fill", color: .orange) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(L10n.tr("以下链接可直接用于 Quicklink 或 Open URL 工作流："))
+    private var obsidianCard: some View {
+        card(title: L10n.tr("Obsidian 官方插件"), symbol: "puzzlepiece.extension.fill", color: .purple) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.tr("安装 uPic 官方 Obsidian 插件，粘贴或拖入图片即可自动上传，并支持批量上传本地图片与转存网络图片。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 10)
 
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        obsidianLinks
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        obsidianLinks
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var obsidianLinks: some View {
+        Link(destination: UPicWebsite.obsidianPluginReleases) {
+            Label(L10n.tr("下载 Obsidian 插件"), systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.obsidianDownload")
+
+        Link(destination: UPicWebsite.obsidianPluginGuide(for: locale)) {
+            Label(L10n.tr("安装说明"), systemImage: "arrow.up.right")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.obsidianGuide")
+    }
+
+    private var launchersCard: some View {
+        card(title: L10n.tr("Raycast 与 Alfred"), symbol: "bolt.horizontal.circle.fill", color: .orange) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L10n.tr("可直接安装官方 Raycast 扩展与 Alfred 工作流，或复制下方 upic:// 链接用于自定义工作流："))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            launcherLinks
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            launcherLinks
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+
+                Divider().padding(.leading, 16)
                 urlRow(id: "url-clipboard", title: L10n.tr("上传剪贴板"), url: "upic://upload-clipboard")
                 Divider().padding(.leading, 16)
                 urlRow(id: "url-screenshot", title: L10n.tr("截图并上传"), url: "upic://screenshot")
@@ -209,6 +232,25 @@ struct MacIntegrationsView: View {
             }
             .padding(.bottom, 4)
         }
+    }
+
+    @ViewBuilder
+    private var launcherLinks: some View {
+        Link(destination: UPicWebsite.raycastExtensionGuide(for: locale)) {
+            Label(L10n.tr("Raycast 扩展"), systemImage: "arrow.up.right")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.raycastGuide")
+
+        Link(destination: UPicWebsite.alfredWorkflowGuide(for: locale)) {
+            Label(L10n.tr("Alfred 工作流"), systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.alfredGuide")
     }
 
     private var guideLinkCard: some View {
@@ -357,21 +399,20 @@ struct MacIntegrationsView: View {
         }
     }
 
-    private func exportScript(mode: MacIntegrationExportMode) {
+    private func exportScript() {
         guard let sourceURL = MacIntegrationTools.bundledScriptURL(),
               let rawSource = try? String(contentsOf: sourceURL, encoding: .utf8) else {
             exportStatus = (L10n.tr("未找到内置上传脚本。"), true)
             return
         }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = mode.defaultFilename
+        panel.nameFieldStringValue = MacIntegrationTools.defaultExportFilename
         panel.allowedContentTypes = [.shellScript, .plainText]
         panel.allowsOtherFileTypes = true
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         do {
-            let content = MacIntegrationTools.exportedScriptContent(from: rawSource, mode: mode)
-            try MacIntegrationTools.writeExecutableScript(content, to: destination)
+            try MacIntegrationTools.writeExecutableScript(rawSource, to: destination)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(destination.path, forType: .string)
             exportStatus = (L10n.tr("已导出并复制路径：\(destination.path)"), false)

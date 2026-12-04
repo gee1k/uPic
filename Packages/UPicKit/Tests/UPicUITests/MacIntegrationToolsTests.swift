@@ -32,15 +32,8 @@ struct MacIntegrationToolsTests {
         #expect(MacIntegrationTools.shortcutResourceName(for: Locale(identifier: "en-US")) == "Upload with uPic")
     }
 
-    @Test func exportedScriptSwitchesDefaultOutputModeForObsidian() {
-        let sample = """
-        #!/usr/bin/env bash
-        OUTPUT_MODE="raw"        # raw | keep | upic
-        """
-        #expect(MacIntegrationTools.exportedScriptContent(from: sample, mode: .standard) == sample)
-        let obsidian = MacIntegrationTools.exportedScriptContent(from: sample, mode: .obsidianUPic)
-        #expect(obsidian.contains("OUTPUT_MODE=\"upic\""))
-        #expect(!obsidian.contains("OUTPUT_MODE=\"raw\""))
+    @Test func defaultExportFilenameMatchesBundledHelper() {
+        #expect(MacIntegrationTools.defaultExportFilename == "upic-upload.sh")
     }
 
     @Test func writeExecutableScriptSetsPosixExecuteBits() throws {

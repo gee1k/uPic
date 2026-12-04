@@ -31,6 +31,7 @@
 "%@：%@" = "%@: %@";
 "1 个文件上传失败 · 点击查看详情" = "1 file failed · Click to view details";
 "AWS 对象存储" = "AWS object storage";
+"Alfred 工作流" = "Alfred Workflow";
 "App Store 暂未提供免费体验，请稍后重试。" = "The free trial is currently unavailable in the App Store. Please try again later.";
 "App Store 暂未提供购买项目，请稍后再试。" = "This purchase is not available in the App Store yet. Try again shortly.";
 "Apple · 2001 年" = "Apple · 2001";
@@ -40,9 +41,12 @@
 "JPEG 质量" = "JPEG Quality";
 "JPEG 质量必须在 0 到 1 之间。" = "JPEG quality must be between 0 and 1.";
 "Markdown 链接" = "Markdown Link";
+"Obsidian 官方插件" = "Official Obsidian Plugin";
 "R2 填 auto；Amazon S3 填实际区域；MinIO 使用服务端配置的区域。" = "Use auto for R2, your AWS region for S3, or the region configured on your MinIO server.";
 "Raycast 与 Alfred" = "Raycast & Alfred";
+"Raycast 扩展" = "Raycast Extension";
 "S3 兼容存储" = "S3-Compatible Storage";
+"Typora 与命令行" = "Typora & Command Line";
 "Typora、Obsidian 与命令行脚本通过快捷指令将本机文件交给 uPic 上传。" = "Typora, Obsidian, and shell scripts send local files to uPic through a Shortcut.";
 "URL 路径编码" = "Percent-Encode URL Path";
 "Unix · 1970 年" = "Unix · 1970";
@@ -108,6 +112,7 @@
 "上传请求过于频繁，请稍后重试" = "Too many upload requests; try again later";
 "上传连接已中断，无法确定存储服务是否收到了文件。请检查远端后再决定是否重试。" = "The connection was interrupted, and it is unclear whether the file arrived. Check your storage service before retrying.";
 "下载 .upicplugin 插件包后需核对来源与访问权限，确认后才会启用。" = "Download the .upicplugin package, then review its source and permissions before enabling.";
+"下载 Obsidian 插件" = "Download Obsidian Plugin";
 "下载并上传" = "Download & Upload";
 "下载并转存网络文件" = "Download and re-host a remote file";
 "不保存缩略图" = "Do Not Save Thumbnails";
@@ -134,7 +139,6 @@
 "从网址安装…" = "Install from URL…";
 "从网络链接转存…" = "Re-host from URL…";
 "以“旅行照片.jpg”为例" = "Example: “Travel Photo.jpg”";
-"以下链接可直接用于 Quicklink 或 Open URL 工作流：" = "Use these directly in Quicklinks or Open URL workflows:";
 "任务已取消，远端文件可能已经存在。" = "Upload cancelled. The remote file may already exist.";
 "任务操作" = "Task Actions";
 "任务状态已改变，请刷新后重试。" = "The upload status changed. Refresh and try again.";
@@ -257,6 +261,7 @@
 "取消所有上传" = "Cancel All Uploads";
 "取消登录启动" = "Cancel Launch at Login";
 "取消选择" = "Deselect";
+"可直接安装官方 Raycast 扩展与 Alfred 工作流，或复制下方 upic:// 链接用于自定义工作流：" = "Install the official Raycast extension or Alfred workflow, or copy the upic:// links below:";
 "可读取的目标凭据" = "Accessible Destination Credentials";
 "可选" = "Optional";
 "可选。自动附加在生成链接末尾，用于 CDN 样式处理（如 ?x-oss-process=... 或 !style）。" = "Optional. Appended to generated links for CDN image styles (such as ?x-oss-process=... or !style).";
@@ -283,7 +288,7 @@
 "图片最大尺寸必须大于零。" = "The maximum image dimension must be greater than zero.";
 "图片格式" = "Image Format";
 "图片较大，请在浏览器中查看原图。" = "This image is too large to preview. Open the original in your browser.";
-"在 Typora（Custom Command）或 Obsidian（Custom）中填入以下命令即可使用：" = "Paste this command into Typora (Custom Command) or Obsidian (Custom):";
+"在 Typora（Custom Command）或命令行脚本中填入以下命令即可使用：" = "Paste this command into Typora (Custom Command) or shell scripts:";
 "在列表中显示" = "Show in List";
 "在浏览器中打开" = "Open in Browser";
 "地址无效。请检查端口是否为 1–65535，并使用存储服务提供的完整地址。" = "Invalid address. Use the complete address from your storage service and a port between 1 and 65535.";
@@ -323,10 +328,12 @@
 "存储空间" = "Bucket";
 "存在多个同名上传目标，请在快捷指令中选择具体的上传目标。" = "Several destinations have this name. Choose a specific destination in Shortcuts.";
 "安装" = "Install";
+"安装 uPic 官方 Obsidian 插件，粘贴或拖入图片即可自动上传，并支持批量上传本地图片与转存网络图片。" = "Install the official uPic Obsidian plugin to auto-upload pasted or dropped images, batch-upload local note images, and re-host remote links.";
 "安装包超过大小限制。请向发布者获取完整且符合要求的版本 %@ 安装包。" = "The package exceeds the size limit. Ask the publisher for a complete, supported package for version %@.";
 "安装插件" = "Install Plugin";
 "安装目录必须是本地目录" = "The installation directory must be local";
 "安装记录损坏" = "The installation record is damaged";
+"安装说明" = "Setup Guide";
 "完成" = "Done";
 "完成多选" = "Done";
 "官方网站" = "Website";
@@ -340,7 +347,6 @@
 "导入本机旧版数据…" = "Import Legacy Data on This Device…";
 "导入的存储服务" = "Imported Storage";
 "导入预览" = "Import Preview";
-"导出 Obsidian uPic 脚本…" = "Export Obsidian uPic Script…";
 "导出上传脚本…" = "Export Upload Script…";
 "导出全部历史…" = "Export All History…";
 "导出可执行脚本" = "Export Executable Script";
@@ -828,7 +834,6 @@
 "第 %@ 个存储服务需要核对上传地址、区域和公开访问地址后才能上传。" = "Review the upload URL, region, and public URL for storage service %@ before uploading.";
 "第 %@ 条历史缺少有效链接或明确日期，已跳过。" = "History entry %@ has no valid link or clear date and was skipped.";
 "第 1 步：添加快捷指令" = "Step 1: Add Shortcut";
-"第 2 步：接入编辑器" = "Step 2: Connect Editors";
 "第三方存储服务" = "Third-Party Storage Service";
 "第三方截图工具" = "Third-Party Screenshot Tools";
 "第三方插件" = "Third-Party Plugins";
@@ -1049,7 +1054,7 @@
 "集成" = "Integrations";
 "需授权" = "Permission Required";
 "需要修复" = "Needs Repair";
-"需要单个可执行脚本路径时（如 Obsidian 内置 uPic 模式），可直接导出并自动赋予执行权限：" = "For apps that require a standalone executable path (such as Obsidian’s built-in uPic mode), export a ready-to-run script:";
+"需要单个可执行脚本路径时，可直接导出并自动赋予执行权限：" = "Need a standalone executable script path? Export a ready-to-run copy:";
 "需要在系统设置中允许登录启动。" = "Allow uPic to launch at login in System Settings.";
 "需要核对" = "Needs Review";
 "预览" = "Preview";
