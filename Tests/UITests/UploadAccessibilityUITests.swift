@@ -17,6 +17,116 @@ final class UploadAccessibilityUITests: XCTestCase {
         try await verifyFailedJobLayout(accessibilitySize: false)
     }
 
+    @MainActor func testTappingChoosePhotosAndChooseFilesNeverShiftsOrOverlapsHeroCards() async throws {
+        continueAfterFailure = true
+        let group = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic"))
+        let directory = group.appendingPathComponent("UploadHeroStabilityFixtures", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = try LibraryStore(directory: directory, allowsCloudSync: false)
+        let catalog = try PluginCatalog(rootDirectory: directory.appendingPathComponent("Plugins"))
+        let source = directory.appendingPathComponent("synthetic.upicplugin", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let manifest = PluginManifest(id: "test.upic.hero-stability", name: "英雄区稳定性测试", version: "1.0.0",
+            publisher: "Local UI tests", description: "No network access")
+        XCTAssertTrue(manifest.allowedHosts.isEmpty && manifest.endpointFields.isEmpty)
+        try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
+        try Data("function prepareUpload(){throw new Error('UI_ONLY');} function finishUpload(){throw new Error('UI_ONLY');}".utf8)
+            .write(to: source.appendingPathComponent("plugin.js"))
+        let package = try await catalog.install(from: source)
+        try await catalog.setTrusted(package, trusted: true)
+        let generation = try await store.accountGeneration()
+        let target = try await store.saveDestination(Destination(name: "Cloudflare R2", pluginID: manifest.id),
+            intent: .create, expectedGeneration: generation)
+        let batch = UUID()
+        let jobs = ["IMG_1274.png", "IMG_1278.PNG"].enumerated().map { index, name in
+            UploadJob(batchID: batch, position: index, destination: target, pluginVersion: manifest.version,
+                      filename: name, stagedFileName: UUID().uuidString + ".png", objectKey: name,
+                      state: .succeeded, resultURL: "https://example.invalid/\(name)")
+        }
+        try await store.saveJobs(jobs, expectedGeneration: generation)
+        try await store.savePreferences(AppPreferences(defaultDestinationID: target.id, copyAfterUpload: false), expectedGeneration: generation)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["UPIC_TEST_DATA_DIR"] = directory.path
+        app.launchEnvironment.removeValue(forKey: "UPIC_TEST_STORAGE_NAME")
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        defer { app.terminate() }
+        app.launch()
+
+        guard require(app.descendants(matching: .any)["upload.page"].firstMatch.waitForExistence(timeout: 20),
+                      "Upload page did not open", in: app) else { return }
+
+        let destinationCard = app.buttons["upload.destination"].firstMatch
+        let photosButton = app.buttons["upload.choosePhotos"].firstMatch
+        let filesButton = app.buttons["upload.chooseFiles"].firstMatch
+        let pasteButton = app.buttons["upload.pasteAndUpload"].firstMatch
+        let remoteURLButton = app.buttons["upload.fromURL"].firstMatch
+
+        for (label, element) in [("destination", destinationCard), ("choosePhotos", photosButton),
+                                 ("chooseFiles", filesButton), ("pasteAndUpload", pasteButton),
+                                 ("fromURL", remoteURLButton)] {
+            guard require(element.waitForExistence(timeout: 5), "Missing hero control: \(label)", in: app) else { return }
+        }
+
+        let baselineDestination = destinationCard.frame
+        let baselinePhotos = photosButton.frame
+        let baselineFiles = filesButton.frame
+        let baselinePaste = pasteButton.frame
+        let baselineRemote = remoteURLButton.frame
+
+        func assertHeroLayoutClean(_ phase: String) {
+            let dest = destinationCard.frame
+            let photos = photosButton.frame
+            let files = filesButton.frame
+            let paste = pasteButton.frame
+            let remote = remoteURLButton.frame
+
+            XCTAssertFalse(dest.intersects(photos), "\(phase): destination card must never overlap Choose Photos")
+            XCTAssertFalse(photos.intersects(files), "\(phase): Choose Photos must never overlap Choose Files")
+            XCTAssertFalse(photos.intersects(paste), "\(phase): Choose Photos must never overlap Paste & Upload")
+            XCTAssertFalse(files.intersects(paste), "\(phase): Choose Files and Paste & Upload must not overlap")
+            XCTAssertFalse(files.intersects(remote), "\(phase): Choose Files must never overlap Upload from URL")
+            XCTAssertLessThan(dest.maxY, photos.minY, "\(phase): Choose Photos must sit below destination card")
+            XCTAssertLessThan(photos.maxY, files.minY, "\(phase): Choose Files must sit below Choose Photos")
+            XCTAssertEqual(files.minY, paste.minY, accuracy: 1.5, "\(phase): secondary tiles must remain vertically aligned")
+            XCTAssertEqual(dest.minY, baselineDestination.minY, accuracy: 1.5, "\(phase): destination card must not shift vertically")
+            XCTAssertEqual(photos.minY, baselinePhotos.minY, accuracy: 1.5, "\(phase): Choose Photos must not shift vertically")
+            XCTAssertEqual(files.minY, baselineFiles.minY, accuracy: 1.5, "\(phase): Choose Files must not shift vertically")
+            XCTAssertEqual(paste.minY, baselinePaste.minY, accuracy: 1.5, "\(phase): Paste & Upload must not shift vertically")
+            XCTAssertEqual(remote.minY, baselineRemote.minY, accuracy: 1.5, "\(phase): Upload from URL must not shift vertically")
+        }
+
+        assertHeroLayoutClean("baseline")
+        capture("hero-stability-baseline", app)
+
+        for (phase, button) in [("after-choose-files", filesButton), ("after-choose-photos", photosButton)] {
+            button.tap()
+            let done = app.buttons["pro.done"].firstMatch
+            if done.waitForExistence(timeout: 3) {
+                capture("hero-stability-\(phase)-sheet", app)
+                done.tap()
+            } else {
+                let cancel = app.buttons["取消"].firstMatch
+                if cancel.waitForExistence(timeout: 2), cancel.isHittable {
+                    cancel.tap()
+                }
+            }
+            let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: photosButton)
+            XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed, "\(phase): hero controls must recover")
+            assertHeroLayoutClean(phase)
+            capture("hero-stability-\(phase)", app)
+        }
+
+        remoteURLButton.tap()
+        let urlField = app.textFields["upload.remoteURL.field"].firstMatch
+        guard require(urlField.waitForExistence(timeout: 5), "Remote URL sheet did not present", in: app) else { return }
+        XCTAssertFalse(app.buttons["upload.remoteURL.submit"].firstMatch.isEnabled, "Empty Remote URL must keep Upload disabled")
+        capture("hero-stability-remote-url-sheet", app)
+        app.buttons["upload.remoteURL.cancel"].firstMatch.tap()
+        XCTAssertTrue(photosButton.waitForExistence(timeout: 5))
+        assertHeroLayoutClean("after-remote-url")
+    }
+
     @MainActor private func verifyFailedJobLayout(accessibilitySize: Bool) async throws {
         continueAfterFailure = true
         let evidence = accessibilitySize ? "failed-job-AX5" : "failed-job-default"

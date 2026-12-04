@@ -179,12 +179,16 @@ private struct IOSFlagshipCardModifier: ViewModifier {
 }
 
 /// Tactile press scale for custom iOS action cards and gallery tiles.
+/// Scopes the spring animation strictly to press transforms so a concurrent
+/// sibling layout update never animates a card’s position into adjacent views.
 struct IOSCardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.982 : 1.0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
+            .animation(.snappy(duration: 0.16)) { content in
+                content
+                    .scaleEffect(configuration.isPressed ? 0.982 : 1.0)
+                    .opacity(configuration.isPressed ? 0.92 : 1.0)
+            }
     }
 }
 

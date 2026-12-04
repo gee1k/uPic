@@ -1,7 +1,9 @@
 import Foundation
 import UniformTypeIdentifiers
 import Testing
+import UPicDomain
 import UPicLocalization
+import UPicPlugins
 @testable import UPicUI
 
 @MainActor @Suite(.serialized) struct IOSDropFilesTests {
@@ -273,6 +275,150 @@ import UPicLocalization
         }
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(provider.requests.isEmpty)
+    }
+
+    @Test func classifySeparatesPluginPackagesFromUploadableFilesAndWebLinks() {
+        let pluginByUTI = DropProvider(types: [UTType.zip.identifier, UTType.upicPluginIdentifier, UTType.data.identifier])
+        let pluginByName = DropProvider(types: [UTType.data.identifier])
+        pluginByName.suggestedName = "custom-s3.upicplugin"
+        let photo = DropProvider(types: [UTType.heic.identifier])
+        let webLink = DropProvider(types: [UTType.url.identifier, UTType.plainText.identifier, UTType.data.identifier])
+
+        #expect(IOSDropFiles.classify([pluginByUTI]) == .pluginInstall)
+        #expect(IOSDropFiles.classify([pluginByName]) == .pluginInstall)
+        #expect(IOSDropFiles.classify([photo]) == .upload)
+        #expect(IOSDropFiles.classify([pluginByUTI, photo]) == .mixed)
+        #expect(IOSDropFiles.classify([webLink]) == .unsupported)
+        #expect(pluginByUTI.requests.isEmpty)
+        #expect(pluginByName.requests.isEmpty)
+        #expect(photo.requests.isEmpty)
+        #expect(webLink.requests.isEmpty)
+    }
+
+    @Test func canAcceptBlocksModalSheetsBusyStateAndUnreadyUploadTargets() {
+        for intent in [IOSDropFiles.DropIntent.upload, .pluginInstall, .mixed, .unsupported] {
+            #expect(!IOSDropFiles.canAccept(intent: intent, targetIsReady: true, isBusy: false, hasBlockingModal: true))
+            #expect(!IOSDropFiles.canAccept(intent: intent, targetIsReady: true, isBusy: true, hasBlockingModal: false))
+        }
+        #expect(!IOSDropFiles.canAccept(intent: .unsupported, targetIsReady: true, isBusy: false, hasBlockingModal: false))
+        #expect(IOSDropFiles.canAccept(intent: .pluginInstall, targetIsReady: false, isBusy: false, hasBlockingModal: false))
+        #expect(!IOSDropFiles.canAccept(intent: .upload, targetIsReady: false, isBusy: false, hasBlockingModal: false))
+        #expect(!IOSDropFiles.canAccept(intent: .mixed, targetIsReady: false, isBusy: false, hasBlockingModal: false))
+        #expect(IOSDropFiles.canAccept(intent: .upload, targetIsReady: true, isBusy: false, hasBlockingModal: false))
+        #expect(IOSDropFiles.canAccept(intent: .mixed, targetIsReady: true, isBusy: false, hasBlockingModal: false))
+    }
+
+    @Test func pluginPackageProviderKeepsUPicPluginExtensionOverGenericZip() async throws {
+        let fixture = try DropFixture(); defer { fixture.clean() }
+        let archive = try fixture.file("temporary-archive.bin", bytes: [0x50, 0x4B, 0x03, 0x04])
+        let provider = DropProvider(types: [UTType.zip.identifier, UTType.upicPluginIdentifier, UTType.data.identifier])
+        provider.suggestedName = "custom-s3"
+        let receiving = Task { try await IOSDropFiles.receive([provider]) }
+        await provider.fileStarted.wait()
+        provider.deliverFile(archive)
+        let batch = try await receiving.value
+        defer { IOSDropFiles.cleanUp(batch) }
+
+        #expect(provider.requests == ["file:\(UTType.upicPluginIdentifier)"])
+        #expect(batch.files.map(\.lastPathComponent) == ["custom-s3.upicplugin"])
+        let partitioned = IOSDropFiles.partitionReceivedFiles(batch.files)
+        #expect(partitioned.pluginPackages.count == 1)
+        #expect(partitioned.uploadFiles.isEmpty)
+
+        let inbox = fixture.sources.appendingPathComponent("Inbox", isDirectory: true)
+        let staged = try IOSDropFiles.stagePluginPackageForInstall(partitioned.pluginPackages[0], inboxDirectory: inbox)
+        #expect(staged.pathExtension == PluginPackageFormat.fileExtension)
+        #expect(try Data(contentsOf: staged) == Data([0x50, 0x4B, 0x03, 0x04]))
+    }
+
+    @Test func appDropCoordinatorRoutesCrossTabUploadsModalBlocksAndPluginPackages() async throws {
+        let fixture = try DropFixture(); defer { fixture.clean() }
+        let libraryRoot = fixture.sources.appendingPathComponent("Library", isDirectory: true)
+        let inbox = fixture.sources.appendingPathComponent("PluginInbox", isDirectory: true)
+        let model = try AppModel(directory: libraryRoot, preparationAccessCheck: { true })
+
+        let coordinator = IOSAppDropCoordinator()
+        coordinator.pluginInboxDirectory = inbox
+
+        // 1. Even with 0 upload destinations, dropping a .upicplugin routes to plugin install (no tab switch, no upload).
+        let pluginSource = try fixture.file("demo.upicplugin", bytes: [0x50, 0x4B, 0x03, 0x04])
+        let pluginProvider = DropProvider(types: [UTType.upicPluginIdentifier, UTType.data.identifier])
+        pluginProvider.suggestedName = "demo.upicplugin"
+        var switchCount = 0
+        #expect(coordinator.updateTarget(providers: [pluginProvider], model: model, hasBlockingModal: false))
+        #expect(coordinator.targetedIntent == .pluginInstall)
+        let acceptedPlugin = coordinator.performDrop(providers: [pluginProvider], model: model, hasBlockingModal: false) {
+            switchCount += 1
+        }
+        #expect(acceptedPlugin)
+        await pluginProvider.fileStarted.wait()
+        pluginProvider.deliverFile(pluginSource)
+        await coordinator.waitForCurrentDrop()
+        #expect(switchCount == 0)
+        #expect(model.showPlugins)
+        #expect(model.pendingExternalPluginInstall?.url.pathExtension == PluginPackageFormat.fileExtension)
+        #expect(model.jobs.isEmpty)
+        model.showPlugins = false
+
+        // Install a synthetic plugin and ready destination so upload drops are accepted.
+        let pluginDir = fixture.sources.appendingPathComponent("synthetic.upicplugin", isDirectory: true)
+        try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
+        let manifest = PluginManifest(id: "test.upic.drop", name: "Drop Test", version: "1.0.0",
+                                      publisher: "Local tests", description: "No network")
+        try JSONEncoder().encode(manifest).write(to: pluginDir.appendingPathComponent("manifest.json"))
+        try Data("function prepareUpload(){throw new Error('NO_NET');} function finishUpload(){throw new Error('NO_NET');}".utf8)
+            .write(to: pluginDir.appendingPathComponent("plugin.js"))
+        let installed = try await model.catalog.install(from: pluginDir)
+        try await model.catalog.setTrusted(installed, trusted: true)
+        let generation = try await model.store.accountGeneration()
+        let destination = try await model.store.saveDestination(
+            Destination(name: "Drop Target", pluginID: manifest.id),
+            intent: .create,
+            expectedGeneration: generation
+        )
+        await model.refresh()
+        model.selectedDestinationID = destination.id
+        #expect(model.canUploadToSelectedDestination)
+
+        // 2. Modal sheet blocks hover highlight and drop execution.
+        let imageFile = try fixture.file("photo.png", bytes: [1, 2, 3, 4])
+        #expect(!coordinator.updateTarget(providers: [fileProvider(imageFile)], model: model, hasBlockingModal: true))
+        #expect(coordinator.targetedIntent == nil)
+        let blockedModalDrop = coordinator.performDrop(providers: [fileProvider(imageFile)], model: model, hasBlockingModal: true) {
+            switchCount += 1
+        }
+        #expect(!blockedModalDrop)
+        #expect(switchCount == 0)
+
+        // 3. Opaque fileURL pointing to a .upicplugin is partitioned to plugin install, never uploaded.
+        let opaquePluginFile = try fixture.file("opaque.upicplugin", bytes: [0x50, 0x4B, 0x05, 0x06])
+        let opaqueProvider = fileProvider(opaquePluginFile)
+        let acceptedOpaque = coordinator.performDrop(providers: [opaqueProvider], model: model, hasBlockingModal: false) {
+            switchCount += 1
+        }
+        #expect(acceptedOpaque)
+        #expect(switchCount == 1)
+        await coordinator.waitForCurrentDrop()
+        #expect(model.pendingExternalPluginInstalls.count == 2)
+        #expect(model.jobs.isEmpty)
+
+        // 4. Changing destination while a drop is preparing cancels it cleanly with notice.
+        let slowProvider = DropProvider(types: [UTType.png.identifier])
+        slowProvider.suggestedName = "slow.png"
+        let acceptedSlow = coordinator.performDrop(providers: [slowProvider], model: model, hasBlockingModal: false) {
+            switchCount += 1
+        }
+        #expect(acceptedSlow)
+        #expect(switchCount == 2)
+        await slowProvider.fileStarted.wait()
+        #expect(coordinator.isPreparing)
+        var edited = destination
+        edited.name = "Edited Target"
+        edited.revision = UUID()
+        coordinator.handleDestinationsChanged([edited], model: model)
+        await coordinator.waitForCurrentDrop()
+        #expect(!coordinator.isPreparing)
+        #expect(model.uploadNotice == L10n.tr("上传目标已更改，请重新拖入文件。"))
     }
 
     private func fileProvider(_ url: URL) -> NSItemProvider {

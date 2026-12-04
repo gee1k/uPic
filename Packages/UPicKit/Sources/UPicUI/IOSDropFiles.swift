@@ -1,5 +1,9 @@
 import Foundation
+import Observation
 import UniformTypeIdentifiers
+import UPicDomain
+import UPicLocalization
+import UPicPlugins
 
 /// Receives file and media representations from an external drag session.
 ///
@@ -7,13 +11,21 @@ import UniformTypeIdentifiers
 /// upload selection before awaiting, authorizes through AppModel, and passes
 /// that same selection to the normal upload queue. It never fetches a web URL.
 @MainActor public enum IOSDropFiles {
-    /// Use with SwiftUI `onDrop(of:isTargeted:perform:)`. A broad data type lets
-    /// Files provide arbitrary documents; `canReceive` then rejects URL-only
-    /// providers rather than treating their serialized URL as a file.
-    public static let acceptedTypeIdentifiers = [
-        UTType.fileURL.identifier, UTType.image.identifier, UTType.movie.identifier,
-        UTType.audio.identifier, UTType.data.identifier
+    /// Use with SwiftUI `onDrop(of:delegate:)`. A broad data type lets
+    /// Files provide arbitrary documents; `classify` and `canReceive` then
+    /// reject URL-only providers rather than treating their serialized URL as a file.
+    public static let acceptedTypes: [UTType] = [
+        .fileURL, .image, .movie, .audio, .data
     ]
+
+    public static let acceptedTypeIdentifiers = acceptedTypes.map(\.identifier)
+
+    public enum DropIntent: Sendable, Equatable {
+        case unsupported
+        case upload
+        case pluginInstall
+        case mixed
+    }
 
     public enum FailureReason: Sendable, Equatable {
         case unsupported
@@ -34,9 +46,91 @@ import UniformTypeIdentifiers
         public let failures: [Failure]
     }
 
+    /// Synchronous drag-session classification without requesting provider bytes.
+    /// Separates `.upicplugin` packages from uploadable files so app-wide drops
+    /// route plugins to installation and never upload them as ordinary files.
+    public static func classify(_ providers: [NSItemProvider]) -> DropIntent {
+        var hasPlugin = false
+        var hasUpload = false
+        for provider in providers {
+            if isPluginPackageProvider(provider) {
+                hasPlugin = true
+            } else if representation(for: provider) != nil {
+                hasUpload = true
+            }
+        }
+        switch (hasPlugin, hasUpload) {
+        case (true, true): return .mixed
+        case (true, false): return .pluginInstall
+        case (false, true): return .upload
+        case (false, false): return .unsupported
+        }
+    }
+
+    /// Synchronous admission check used by drop validation and execution.
+    public static func canAccept(
+        intent: DropIntent,
+        targetIsReady: Bool,
+        isBusy: Bool,
+        hasBlockingModal: Bool
+    ) -> Bool {
+        guard !hasBlockingModal, !isBusy else { return false }
+        switch intent {
+        case .unsupported: return false
+        case .pluginInstall: return true
+        case .upload, .mixed: return targetIsReady
+        }
+    }
+
     /// This is a synchronous preflight only; it makes no provider requests.
     public static func canReceive(_ providers: [NSItemProvider]) -> Bool {
-        providers.contains { representation(for: $0) != nil }
+        classify(providers) != .unsupported
+    }
+
+    public static func partitionReceivedFiles(_ files: [URL]) -> (pluginPackages: [URL], uploadFiles: [URL]) {
+        var plugins: [URL] = []
+        var uploads: [URL] = []
+        for file in files {
+            if PluginPackageFormat.isLocalPackageFile(file) {
+                plugins.append(file)
+            } else {
+                uploads.append(file)
+            }
+        }
+        return (plugins, uploads)
+    }
+
+    /// Copies a dropped `.upicplugin` file into the app’s Documents/Inbox directory
+    /// so `PluginsView` can read and automatically remove it after `cleanUp(_:)`
+    /// deletes the transient drop staging root.
+    static func stagePluginPackageForInstall(_ source: URL, inboxDirectory: URL? = nil) throws -> URL {
+        guard PluginPackageFormat.isLocalPackageFile(source) else {
+            throw ReceiveError.unavailable
+        }
+        let inbox: URL
+        if let inboxDirectory {
+            inbox = inboxDirectory
+        } else {
+            guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                throw ReceiveError.unavailable
+            }
+            inbox = documents.appendingPathComponent("Inbox", isDirectory: true)
+        }
+        try FileManager.default.createDirectory(
+            at: inbox,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let originalName = source.lastPathComponent
+        let sanitizedStem = (originalName as NSString).deletingPathExtension
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+        let stem = sanitizedStem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "plugin" : sanitizedStem
+        let destination = inbox.appendingPathComponent(
+            "\(UUID().uuidString)-\(stem).\(PluginPackageFormat.fileExtension)"
+        )
+        try FileManager.default.copyItem(at: source, to: destination)
+        return destination
     }
 
     /// Receives sequentially to preserve order and avoid decoding multiple
@@ -80,8 +174,22 @@ import UniformTypeIdentifiers
         case bytes(String)
     }
 
+    static func isPluginPackageProvider(_ provider: NSItemProvider) -> Bool {
+        if provider.hasItemConformingToTypeIdentifier(UTType.upicPluginIdentifier) {
+            return true
+        }
+        if let suggestedName = provider.suggestedName,
+           URL(fileURLWithPath: suggestedName).pathExtension.lowercased() == PluginPackageFormat.fileExtension {
+            return true
+        }
+        return false
+    }
+
     private static func representation(for provider: NSItemProvider) -> Representation? {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return .fileURL }
+        if provider.hasItemConformingToTypeIdentifier(UTType.upicPluginIdentifier) {
+            return .bytes(UTType.upicPluginIdentifier)
+        }
         let hasWebURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
         let candidates = provider.registeredTypeIdentifiers.compactMap { identifier -> UTType? in
             guard let type = UTType(identifier), type.conforms(to: .data),
@@ -101,7 +209,20 @@ import UniformTypeIdentifiers
     }
 
     private static func receive(_ provider: NSItemProvider, representation: Representation, root: URL) async throws -> URL {
-        let suggestedName = provider.suggestedName
+        let suggestedName: String?
+        if case .bytes(let type) = representation, type == UTType.upicPluginIdentifier {
+            if let existing = provider.suggestedName,
+               URL(fileURLWithPath: existing).pathExtension.lowercased() == PluginPackageFormat.fileExtension {
+                suggestedName = existing
+            } else if let existing = provider.suggestedName,
+                      !existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                suggestedName = "\(existing).\(PluginPackageFormat.fileExtension)"
+            } else {
+                suggestedName = "plugin.\(PluginPackageFormat.fileExtension)"
+            }
+        } else {
+            suggestedName = provider.suggestedName
+        }
         switch representation {
         case .fileURL:
             return try await request { request in
@@ -167,5 +288,188 @@ import UniformTypeIdentifiers
                 start(request)
             }
         } onCancel: { request.cancel() }
+    }
+}
+
+/// Coordinates app-wide iOS drag-and-drop across all tabs while preserving the
+/// destination captured at drop time and keeping plugin drops and modal sheets
+/// strictly isolated from file uploads.
+@MainActor @Observable
+final class IOSAppDropCoordinator {
+    var targetedIntent: IOSDropFiles.DropIntent?
+    private(set) var isPreparing = false
+    private(set) var preparedCount = 0
+    private(set) var totalCount = 0
+    private(set) var destinationName: String?
+    private(set) var activeSelection: UploadSelection?
+    var isUploadInputBusy = false
+
+    @ObservationIgnored var pluginInboxDirectory: URL?
+    @ObservationIgnored private var preparationTask: Task<Void, Never>?
+    @ObservationIgnored private var revision = UUID()
+
+    func canAccept(
+        intent: IOSDropFiles.DropIntent,
+        model: AppModel,
+        hasBlockingModal: Bool
+    ) -> Bool {
+        IOSDropFiles.canAccept(
+            intent: intent,
+            targetIsReady: model.canUploadToSelectedDestination,
+            isBusy: isPreparing || isUploadInputBusy || model.isPreparingFileSelection,
+            hasBlockingModal: hasBlockingModal
+        )
+    }
+
+    @discardableResult
+    func updateTarget(
+        providers: [NSItemProvider],
+        model: AppModel,
+        hasBlockingModal: Bool
+    ) -> Bool {
+        let intent = IOSDropFiles.classify(providers)
+        if canAccept(intent: intent, model: model, hasBlockingModal: hasBlockingModal) {
+            targetedIntent = intent
+            return true
+        }
+        targetedIntent = nil
+        return false
+    }
+
+    func clearTarget() {
+        targetedIntent = nil
+    }
+
+    @discardableResult
+    func performDrop(
+        providers: [NSItemProvider],
+        model: AppModel,
+        hasBlockingModal: Bool,
+        switchToUpload: @escaping @MainActor () -> Void
+    ) -> Bool {
+        targetedIntent = nil
+        let intent = IOSDropFiles.classify(providers)
+        guard canAccept(intent: intent, model: model, hasBlockingModal: hasBlockingModal) else {
+            return false
+        }
+        let capturedSelection = model.captureUploadSelection()
+        if intent != .pluginInstall, capturedSelection == nil {
+            return false
+        }
+        if intent != .pluginInstall {
+            switchToUpload()
+        }
+        let revision = UUID()
+        self.revision = revision
+        activeSelection = intent == .pluginInstall ? nil : capturedSelection
+        destinationName = intent == .pluginInstall ? nil : capturedSelection?.destination.name
+        preparedCount = 0
+        totalCount = providers.count
+        isPreparing = true
+        let inboxDirectory = pluginInboxDirectory
+        preparationTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.revision == revision {
+                    self.preparationTask = nil
+                    self.isPreparing = false
+                    self.activeSelection = nil
+                    self.destinationName = nil
+                }
+            }
+            let authorizedSelection: UploadSelection?
+            if let selection = capturedSelection, intent != .pluginInstall {
+                guard await model.authorizeFilePreparation(selection), !Task.isCancelled,
+                      self.revision == revision else { return }
+                authorizedSelection = selection
+            } else {
+                authorizedSelection = nil
+            }
+            do {
+                let batch = try await IOSDropFiles.receive(providers) { [weak self] prepared, _ in
+                    guard let self, self.revision == revision else { return }
+                    self.preparedCount = prepared
+                }
+                defer { IOSDropFiles.cleanUp(batch) }
+                try Task.checkCancellation()
+                guard self.revision == revision else { return }
+                if let selection = authorizedSelection, model.snapshotGeneration != selection.generation {
+                    return
+                }
+                guard !batch.files.isEmpty else {
+                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+                    return
+                }
+                let (pluginFiles, uploadFiles) = IOSDropFiles.partitionReceivedFiles(batch.files)
+                var stagedPluginCount = 0
+                for pluginFile in pluginFiles {
+                    if let staged = try? IOSDropFiles.stagePluginPackageForInstall(pluginFile, inboxDirectory: inboxDirectory) {
+                        if model.requestExternalPluginInstall(staged) != nil {
+                            stagedPluginCount += 1
+                        } else {
+                            try? FileManager.default.removeItem(at: staged)
+                        }
+                    }
+                }
+                if !uploadFiles.isEmpty {
+                    let uploadSelection: UploadSelection?
+                    if let authorizedSelection {
+                        uploadSelection = authorizedSelection
+                    } else if let fallback = capturedSelection,
+                              await model.authorizeFilePreparation(fallback),
+                              !Task.isCancelled, self.revision == revision,
+                              model.snapshotGeneration == fallback.generation {
+                        switchToUpload()
+                        uploadSelection = fallback
+                    } else {
+                        uploadSelection = nil
+                    }
+                    guard let selection = uploadSelection else { return }
+                    let jobs = await model.upload(uploadFiles, to: selection.destination, expectedGeneration: selection.generation)
+                    if !jobs.isEmpty, !batch.failures.isEmpty, !Task.isCancelled,
+                       model.snapshotGeneration == selection.generation {
+                        model.uploadNotice = batch.failures.count == 1
+                            ? L10n.tr("有 1 个文件无法读取，其余文件已加入上传队列。")
+                            : L10n.tr("有 \(batch.failures.count) 个文件无法读取，其余文件已加入上传队列。")
+                    }
+                } else if stagedPluginCount == 0 {
+                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+                }
+            } catch is CancellationError {
+                // An intentional cancellation has no alert and no retained files.
+            } catch {
+                if !Task.isCancelled,
+                   authorizedSelection == nil || model.snapshotGeneration == authorizedSelection?.generation {
+                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+                }
+            }
+        }
+        return true
+    }
+
+    func waitForCurrentDrop() async {
+        await preparationTask?.value
+    }
+
+    func cancel() {
+        revision = UUID()
+        preparationTask?.cancel()
+        preparationTask = nil
+        isPreparing = false
+        activeSelection = nil
+        destinationName = nil
+        targetedIntent = nil
+    }
+
+    func handleDestinationsChanged(_ destinations: [Destination], model: AppModel) {
+        if let selection = activeSelection,
+           !destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) {
+            cancel()
+            model.uploadNotice = L10n.tr("上传目标已更改，请重新拖入文件。")
+        }
+    }
+
+    func handleSnapshotGenerationChanged() {
+        cancel()
     }
 }

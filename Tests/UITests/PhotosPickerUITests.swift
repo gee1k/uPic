@@ -67,8 +67,12 @@ final class PhotosPickerUITests: XCTestCase {
         let trialText = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "体验还剩")).firstMatch
         guard require(trialText.waitForExistence(timeout: 5), "StoreKit trial did not become active", app: app),
               selectTab("上传", in: app) else { return }
-        let photos = app.buttons["选择照片"]
+        let photos = app.buttons["upload.choosePhotos"].exists ? app.buttons["upload.choosePhotos"] : app.buttons["选择照片"]
         guard require(photos.waitForExistence(timeout: 5), "Photos button missing", app: app) else { return }
+        let destinationButton = app.buttons["upload.destination"].firstMatch
+        if destinationButton.exists {
+            XCTAssertFalse(destinationButton.frame.intersects(photos.frame), "Destination card must not overlap Choose Photos")
+        }
         photos.tap()
         // System PhotosPicker may live in PhotosUIService, whose image elements
         // are not cells in the underlying app's collection view.

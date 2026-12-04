@@ -16,6 +16,9 @@ struct UploadView: View {
     var addDestination: () -> Void
     var managePlugins: () -> Void
     var captureScreenshot: (() -> Void)? = nil
+    #if os(iOS)
+    var dropCoordinator: IOSAppDropCoordinator? = nil
+    #endif
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showingPhotos = false
     @State private var photoDestination: Destination?
@@ -28,15 +31,13 @@ struct UploadView: View {
     #if os(iOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var dropPreparation: Task<Void, Never>?
-    @State private var dropSelection: UploadSelection?
-    @State private var dropRevision = UUID()
-    @State private var preparedDropCount = 0
-    @State private var dropCount = 0
+    @State private var localDropCoordinator = IOSAppDropCoordinator()
+    @State private var showAuthPreparationFeedback = false
     @State private var previewRecord: UploadRecord?
     @State private var detailRecord: UploadRecord?
-    #endif
+    #else
     @State private var targeted = false
+    #endif
     @State private var adding = false
     @State private var importingLegacy = false
     @State private var legacyOnDeviceSummary: LegacyOnDeviceSummary?
@@ -71,6 +72,27 @@ struct UploadView: View {
             .sheet(item: $detailRecord) { record in
                 HistoryDetailView(model: model, record: record)
             }
+            .photosPicker(
+                isPresented: $showingPhotos,
+                selection: $photoItems,
+                selectionBehavior: .ordered,
+                matching: .any(of: [.images, .videos]),
+                preferredItemEncoding: .current
+            )
+            .onChange(of: uploadInputBusyForDrop, initial: true) { _, busy in
+                activeDropCoordinator.isUploadInputBusy = busy
+            }
+            .onChange(of: isAuthPreflightActive) { _, active in
+                if !active { showAuthPreparationFeedback = false }
+            }
+            .task(id: isAuthPreflightActive) {
+                guard isAuthPreflightActive else {
+                    showAuthPreparationFeedback = false
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                if isAuthPreflightActive { showAuthPreparationFeedback = true }
+            }
             #endif
             .onChange(of: photoItems) { _, items in
                 handlePhotoItemsChange(items)
@@ -79,18 +101,14 @@ struct UploadView: View {
                 cancelPhotoSelection()
                 showingRemoteURLSheet = false
                 #if os(iOS)
-                cancelDrop()
+                if usesLocalDropTarget { localDropCoordinator.handleSnapshotGenerationChanged() }
                 previewRecord = nil
                 detailRecord = nil
                 #endif
             }
             .onChange(of: model.destinations) { _, destinations in
                 #if os(iOS)
-                if let selection = dropSelection,
-                   !destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) {
-                    cancelDrop()
-                    model.uploadNotice = L10n.tr("上传目标已更改，请重新拖入文件。")
-                }
+                if usesLocalDropTarget { localDropCoordinator.handleDestinationsChanged(destinations, model: model) }
                 #endif
                 guard let captured = photoDestination,
                       !destinations.contains(where: { $0.id == captured.id && $0.revision == captured.revision }) else { return }
@@ -113,27 +131,14 @@ struct UploadView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("upload.page")
         #if os(iOS)
-        .onDrop(of: IOSDropFiles.acceptedTypeIdentifiers, isTargeted: $targeted, perform: receiveDrop)
-        .overlay {
-            if targeted && targetIsReady && !isPreparingInput {
-                ZStack {
-                    UPicTheme.brandAzure.opacity(0.14).ignoresSafeArea()
-                    VStack(spacing: 10) {
-                        UPicCloudMark(size: 56)
-                        Text(L10n.tr("松开即可上传"))
-                            .font(.headline)
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 22)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(UPicTheme.brandAzure.opacity(0.35), lineWidth: 1.5)
-                    }
-                }.allowsHitTesting(false)
-            }
-        }
-        .onDisappear { cancelDrop() }
+        .modifier(
+            IOSLocalDropTargetModifier(
+                enabled: usesLocalDropTarget,
+                model: model,
+                coordinator: localDropCoordinator,
+                hasBlockingModal: { hasLocalBlockingModal }
+            )
+        )
         .toolbar {
             if !model.destinations.isEmpty || !model.jobs.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -195,7 +200,7 @@ struct UploadView: View {
 
     private func beginPhotoSelection() {
         #if os(iOS)
-        guard dropPreparation == nil else { return }
+        guard !activeDropCoordinator.isPreparing else { return }
         #endif
         guard photoAuthorization == nil, photoPreparation == nil, !model.isPreparingFileSelection,
               let selection = model.captureUploadSelection() else { return }
@@ -226,56 +231,38 @@ struct UploadView: View {
     }
 
     #if os(iOS)
+    private var activeDropCoordinator: IOSAppDropCoordinator {
+        dropCoordinator ?? localDropCoordinator
+    }
+
+    private var usesLocalDropTarget: Bool {
+        dropCoordinator == nil
+    }
+
+    private var uploadInputBusyForDrop: Bool {
+        photoAuthorization != nil || photoPreparation != nil || showingPhotos
+    }
+
+    private var isAuthPreflightActive: Bool {
+        model.isPreparingFileSelection || photoAuthorization != nil
+    }
+
+    private var isContentPreparationActive: Bool {
+        photoPreparation != nil || activeDropCoordinator.isPreparing || model.isDownloadingRemoteURL
+    }
+
     private var isPreparingInput: Bool {
-        photoPreparation != nil || photoAuthorization != nil || dropPreparation != nil || model.isPreparingFileSelection
+        photoPreparation != nil || photoAuthorization != nil || activeDropCoordinator.isPreparing || model.isPreparingFileSelection
     }
 
-    /// Capture the target before asking a provider for bytes. A later target
-    /// selection or account change must never redirect an in-flight drop.
-    private func receiveDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard !isPreparingInput, !showingPhotos, IOSDropFiles.canReceive(providers),
-              let selection = model.captureUploadSelection() else { return false }
-        let revision = UUID()
-        dropRevision = revision; dropSelection = selection
-        preparedDropCount = 0; dropCount = providers.count
-        dropPreparation = Task {
-            defer {
-                if dropRevision == revision { dropPreparation = nil; dropSelection = nil }
-            }
-            guard await model.authorizeFilePreparation(selection), !Task.isCancelled,
-                  dropRevision == revision else { return }
-            do {
-                let batch = try await IOSDropFiles.receive(providers) { prepared, _ in
-                    if dropRevision == revision { preparedDropCount = prepared }
-                }
-                defer { IOSDropFiles.cleanUp(batch) }
-                try Task.checkCancellation()
-                guard dropRevision == revision, model.snapshotGeneration == selection.generation else { return }
-                guard !batch.files.isEmpty else {
-                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
-                    return
-                }
-                let jobs = await model.upload(batch.files, to: selection.destination, expectedGeneration: selection.generation)
-                if !jobs.isEmpty, !batch.failures.isEmpty, !Task.isCancelled, model.snapshotGeneration == selection.generation {
-                    model.uploadNotice = batch.failures.count == 1
-                        ? L10n.tr("有 1 个文件无法读取，其余文件已加入上传队列。")
-                        : L10n.tr("有 \(batch.failures.count) 个文件无法读取，其余文件已加入上传队列。")
-                }
-            } catch is CancellationError {
-                // An intentional cancellation has no alert and no retained files.
-            } catch {
-                if !Task.isCancelled, model.snapshotGeneration == selection.generation {
-                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
-                }
-            }
-        }
-        return true
+    private var hasVisiblePreparationDock: Bool {
+        isContentPreparationActive || (isAuthPreflightActive && showAuthPreparationFeedback)
     }
 
-    private func cancelDrop() {
-        dropRevision = UUID()
-        dropPreparation?.cancel(); dropPreparation = nil; dropSelection = nil
-        targeted = false
+    private var hasLocalBlockingModal: Bool {
+        adding || importingLegacy || editingDestination != nil || showingRemoteURLSheet
+            || previewRecord != nil || detailRecord != nil || showingPhotos
+            || model.showPlugins || model.showPro || model.showFilePicker || model.modalErrorPresenterCount > 0
     }
 
     private var iosOutputFormatMenu: some View {
@@ -341,49 +328,6 @@ struct UploadView: View {
                     .padding(16)
                     .iosFlagshipCard()
 
-                if model.isPreparingFileSelection {
-                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.fileAuthorization") {
-                        model.cancelFileSelectionRequest()
-                    }
-                    .padding(16)
-                    .iosFlagshipCard()
-                }
-                if photoAuthorization != nil {
-                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.photoAuthorization") {
-                        cancelPhotoSelection()
-                    }
-                    .padding(16)
-                    .iosFlagshipCard()
-                }
-                if photoPreparation != nil {
-                    UploadPreparationRow(title: L10n.tr("正在准备照片 \(preparedPhotoCount)/\(photoCount)"),
-                        subtitle: L10n.tr("上传到 \(photoDestination?.name ?? "")"), identifier: "upload.photoPreparation") {
-                        photoPreparation?.cancel()
-                    }
-                    .padding(16)
-                    .iosFlagshipCard()
-                }
-                if dropPreparation != nil {
-                    UploadPreparationRow(title: L10n.tr("正在接收文件 \(preparedDropCount)/\(dropCount)"),
-                        subtitle: dropSelection?.destination.name, identifier: "upload.dropPreparation") {
-                        cancelDrop()
-                    }
-                    .padding(16)
-                    .iosFlagshipCard()
-                }
-                if model.isDownloadingRemoteURL {
-                    HStack(spacing: 12) {
-                        ProgressView().controlSize(.small).tint(UPicTheme.brandAzure)
-                        Text(L10n.tr("正在下载远端文件…"))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .iosFlagshipCard()
-                    .accessibilityIdentifier("upload.remoteDownloading")
-                }
-
                 iosHeroDeck
 
                 if let notice = model.uploadNotice {
@@ -414,10 +358,81 @@ struct UploadView: View {
             .iosCenteredColumn(maxWidth: UPicTheme.readableContentMaxWidth)
         }
         .background(UPicTheme.canvasBackground.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) {
+            iosPreparationDock
+        }
+    }
+
+    /// Docked in the bottom safe area inset so upload preparation never shifts
+    /// or collides with the destination picker and hero action cards above,
+    /// while remaining immediately visible and cancellable at all text sizes.
+    @ViewBuilder private var iosPreparationDock: some View {
+        if hasVisiblePreparationDock {
+            VStack(spacing: 10) {
+                if model.isPreparingFileSelection && showAuthPreparationFeedback {
+                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.fileAuthorization") {
+                        model.cancelFileSelectionRequest()
+                    }
+                }
+                if photoAuthorization != nil && showAuthPreparationFeedback {
+                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.photoAuthorization") {
+                        cancelPhotoSelection()
+                    }
+                }
+                if photoPreparation != nil {
+                    UploadPreparationRow(
+                        title: L10n.tr("正在准备照片 \(preparedPhotoCount)/\(photoCount)"),
+                        subtitle: L10n.tr("上传到 \(photoDestination?.name ?? "")"),
+                        identifier: "upload.photoPreparation"
+                    ) {
+                        photoPreparation?.cancel()
+                    }
+                }
+                if activeDropCoordinator.isPreparing {
+                    UploadPreparationRow(
+                        title: L10n.tr("正在接收文件 \(activeDropCoordinator.preparedCount)/\(activeDropCoordinator.totalCount)"),
+                        subtitle: activeDropCoordinator.destinationName,
+                        identifier: "upload.dropPreparation"
+                    ) {
+                        activeDropCoordinator.cancel()
+                    }
+                }
+                if model.isDownloadingRemoteURL {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(UPicTheme.brandAzure.opacity(0.12))
+                                .frame(width: 36, height: 36)
+                            ProgressView().controlSize(.small).tint(UPicTheme.brandAzure)
+                        }
+                        .accessibilityHidden(true)
+                        Text(L10n.tr("正在下载远端文件…"))
+                            .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("upload.remoteDownloading")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: UPicTheme.readableContentMaxWidth, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(0.10), radius: 14, y: 4)
+            .padding(.horizontal, horizontalSizeClass == .regular ? 28 : UPicTheme.pageHorizontalPadding)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
     }
 
     private var iosHeroDeck: some View {
-        let disabled = isPreparingInput || !targetIsReady
+        let interactionDisabled = isPreparingInput || !targetIsReady
+        let visuallyDimmed = !targetIsReady || isContentPreparationActive || (isAuthPreflightActive && showAuthPreparationFeedback)
         return VStack(spacing: 12) {
             Button {
                 beginPhotoSelection()
@@ -461,11 +476,12 @@ struct UploadView: View {
                     RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous)
                         .strokeBorder(.white.opacity(0.24), lineWidth: 1)
                 }
-                .shadow(color: UPicTheme.brandAzure.opacity(disabled ? 0 : 0.24), radius: 14, y: 6)
+                .shadow(color: UPicTheme.brandAzure.opacity(visuallyDimmed ? 0 : 0.24), radius: 14, y: 6)
             }
             .buttonStyle(IOSCardPressStyle())
-            .photosPicker(isPresented: $showingPhotos, selection: $photoItems, selectionBehavior: .ordered,
-                          matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+            .accessibilityLabel(L10n.tr("选择照片"))
+            .accessibilityHint(L10n.tr("相册直传，即刻生成链接"))
+            .accessibilityIdentifier("upload.choosePhotos")
 
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
@@ -495,8 +511,8 @@ struct UploadView: View {
             .foregroundStyle(.secondary)
             .padding(.top, 2)
         }
-        .opacity(disabled ? 0.52 : 1.0)
-        .disabled(disabled)
+        .opacity(visuallyDimmed ? 0.52 : 1.0)
+        .disabled(interactionDisabled)
     }
 
     private var iosFileTile: some View {
@@ -509,6 +525,9 @@ struct UploadView: View {
             )
         }
         .buttonStyle(IOSCardPressStyle())
+        .accessibilityLabel(L10n.tr("选择文件"))
+        .accessibilityHint(L10n.tr("文档与任意格式"))
+        .accessibilityIdentifier("upload.chooseFiles")
     }
 
     private var iosPasteTile: some View {
@@ -521,6 +540,9 @@ struct UploadView: View {
             )
         }
         .buttonStyle(IOSCardPressStyle())
+        .accessibilityLabel(L10n.tr("粘贴并上传"))
+        .accessibilityHint(L10n.tr("剪贴板中的图片"))
+        .accessibilityIdentifier("upload.pasteAndUpload")
     }
 
     private var iosRemoteURLTile: some View {
@@ -920,7 +942,8 @@ struct UploadView: View {
                             Text(subtitle)
                                 .font(.subheadline)
                                 .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
-                                .lineLimit(1)
+                                .lineLimit(state == .ready ? 1 : 2)
+                                .fixedSize(horizontal: false, vertical: state != .ready)
                         }
                         #endif
                     } else {
@@ -1289,7 +1312,40 @@ struct UploadView: View {
 }
 
 #if os(iOS)
-/// Keep preparation feedback ahead of disabled sources and cancellation local.
+private struct IOSLocalDropTargetModifier: ViewModifier {
+    let enabled: Bool
+    let model: AppModel
+    let coordinator: IOSAppDropCoordinator
+    let hasBlockingModal: @MainActor () -> Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onDrop(
+                    of: IOSDropFiles.acceptedTypes,
+                    delegate: IOSAppDropDelegate(
+                        model: model,
+                        coordinator: coordinator,
+                        hasBlockingModal: hasBlockingModal,
+                        switchToUpload: {}
+                    )
+                )
+                .overlay {
+                    if let intent = coordinator.targetedIntent, !hasBlockingModal() {
+                        IOSAppDropOverlay(
+                            intent: intent,
+                            destinationName: model.selectedDestination?.name
+                        )
+                    }
+                }
+                .onDisappear { coordinator.cancel() }
+        } else {
+            content
+        }
+    }
+}
+
+/// Keep preparation feedback compact, visible at all text sizes, and cancellation local.
 struct UploadPreparationRow: View {
     let title: String
     var subtitle: String? = nil
@@ -1344,13 +1400,17 @@ struct UploadPreparationRow: View {
         Button(action: cancel) {
             Text(L10n.tr("取消"))
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
+                .fixedSize()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(Color.primary.opacity(0.065), in: Capsule())
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-        }.buttonStyle(.borderless).accessibilityIdentifier(identifier + ".cancel")
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityIdentifier(identifier + ".cancel")
     }
 }
 #endif
@@ -1942,7 +2002,7 @@ private struct JobRow: View {
         #if os(iOS)
         Text(title)
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(emphasized ? UPicTheme.brandAzure : .secondary)
+            .foregroundStyle(emphasized ? UPicTheme.brandAzure : Color.secondary)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(
@@ -2245,8 +2305,13 @@ struct RemoteURLUploadSheet: View {
             Form {
                 Section {
                     HStack(spacing: 8) {
-                        TextField(L10n.tr("输入公开的 HTTP 或 HTTPS 链接"), text: $urlText,
-                                  prompt: Text("https://example.com/image.png"))
+                        TextField(
+                            L10n.tr("输入公开的 HTTP 或 HTTPS 链接"),
+                            text: $urlText,
+                            prompt: Text("https://example.com/image.png")
+                                .foregroundStyle(Color(uiColor: .placeholderText))
+                        )
+                            .foregroundStyle(Color.primary)
                             .textContentType(.URL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
