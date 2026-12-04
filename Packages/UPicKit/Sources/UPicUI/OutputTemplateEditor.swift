@@ -96,9 +96,11 @@ struct OutputTemplateEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.11), lineWidth: 1))
                 #endif
                 .disabled(saving)
-            HStack(spacing: 8) {
+            #if os(macOS)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(L10n.tr("{url} 插入链接，{filename} 插入文件名。"))
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Menu {
                     ForEach(starterTemplates, id: \.name) { starter in
@@ -111,12 +113,44 @@ struct OutputTemplateEditor: View {
                         .font(.caption.weight(.medium))
                 }
                 .fixedSize()
-                #if os(macOS)
                 .menuStyle(.borderlessButton)
-                #endif
                 .disabled(saving)
                 .accessibilityIdentifier("settings.outputTemplate.starters")
             }
+            #else
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.tr("{url} 插入链接，{filename} 插入文件名。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Menu {
+                    ForEach(starterTemplates, id: \.name) { starter in
+                        Button(starter.name) {
+                            draft.text = starter.template
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkles")
+                            .font(.caption2.weight(.semibold))
+                        Text(L10n.tr("常用模板"))
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .foregroundStyle(UPicTheme.brandAzure)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(UPicTheme.brandAzure.opacity(0.10), in: Capsule())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .fixedSize()
+                .disabled(saving)
+                .accessibilityIdentifier("settings.outputTemplate.starters")
+            }
+            #endif
             if addingPreset {
                 addPresetRow
             }
@@ -165,21 +199,13 @@ struct OutputTemplateEditor: View {
                         .accessibilityIdentifier("settings.outputTemplate.recover")
                 }
             }
+            #if os(macOS)
             HStack(spacing: 10) {
                 if saving { ProgressView().controlSize(.small) }
                 else if draft.isModified {
-                    #if os(iOS)
-                    IOSMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
-                    #else
                     MacMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
-                    #endif
-                }
-                else if savedMessage {
-                    #if os(iOS)
-                    IOSMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
-                    #else
+                } else if savedMessage {
                     MacMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
-                    #endif
                 }
                 Spacer()
                 if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
@@ -187,70 +213,154 @@ struct OutputTemplateEditor: View {
                         newPresetName = ""
                         addingPreset = true
                     } label: {
-                        #if os(iOS)
-                        Text(L10n.tr("存为预设"))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(UPicTheme.brandAzure)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
-                        #else
-                        Text(L10n.tr("存为预设"))
-                        #endif
+                        Text(L10n.tr("存为预设")).lineLimit(1)
                     }
                     .disabled(saving || generation == nil)
                     .accessibilityIdentifier("settings.outputTemplate.addPreset")
                 }
                 if draft.isModified {
                     Button { draft.restoreSaved(); savedMessage = false } label: {
-                        #if os(iOS)
-                        Text(L10n.tr("还原"))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
-                        #else
-                        Text(L10n.tr("还原"))
-                        #endif
+                        Text(L10n.tr("还原")).lineLimit(1)
                     }
                     .disabled(saving)
                     .accessibilityIdentifier("settings.outputTemplate.revert")
                 }
                 Button { save(draft.text) } label: {
-                    #if os(iOS)
-                    let enabled = draft.canSave && !saving && generation != nil
-                    Text(L10n.tr("保存模板"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(enabled ? .white : .secondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule()
-                                .fill(enabled ? AnyShapeStyle(UPicTheme.brandAzure) : AnyShapeStyle(Color.primary.opacity(0.08)))
-                        )
-                    #else
-                    Text(L10n.tr("保存模板"))
-                    #endif
+                    Text(L10n.tr("保存模板")).lineLimit(1)
                 }
-                #if os(macOS)
                 .buttonStyle(.borderedProminent)
                 .tint(UPicTheme.brandAzure)
-                #endif
                 .disabled(!draft.canSave || saving || generation == nil)
                 .accessibilityIdentifier("settings.outputTemplate.save")
             }
-            #if os(macOS)
             .controlSize(.small)
             .buttonStyle(.bordered)
             #else
-            .buttonStyle(.plain)
-            .padding(.top, 2)
+            iosActionBar
+                .buttonStyle(.plain)
+                .padding(.top, 2)
             #endif
         }
         .onChange(of: Data(template.utf8)) { _, _ in draft.receive(template) }
         .onChange(of: Data(draft.text.utf8)) { _, _ in if draft.isModified { savedMessage = false } }
     }
+
+    #if !os(macOS)
+    private var hasIOSStatus: Bool { saving || draft.isModified || savedMessage }
+
+    private var iosActionBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                iosStatusIndicator
+                Spacer(minLength: 8)
+                iosActionButtons
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if hasIOSStatus {
+                    iosStatusIndicator
+                }
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    iosActionButtons
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if hasIOSStatus {
+                    iosStatusIndicator
+                }
+                HStack(spacing: 8) {
+                    if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
+                        iosSavePresetButton
+                    }
+                    if draft.isModified {
+                        iosRevertButton
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack {
+                    Spacer(minLength: 0)
+                    iosSaveButton
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var iosStatusIndicator: some View {
+        if saving {
+            ProgressView().controlSize(.small)
+        } else if draft.isModified {
+            IOSMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
+                .fixedSize(horizontal: true, vertical: false)
+        } else if savedMessage {
+            IOSMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder
+    private var iosActionButtons: some View {
+        if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
+            iosSavePresetButton
+        }
+        if draft.isModified {
+            iosRevertButton
+        }
+        iosSaveButton
+    }
+
+    private var iosSavePresetButton: some View {
+        Button {
+            newPresetName = ""
+            addingPreset = true
+        } label: {
+            Text(L10n.tr("存为预设"))
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(UPicTheme.brandAzure)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
+        }
+        .disabled(saving || generation == nil)
+        .accessibilityIdentifier("settings.outputTemplate.addPreset")
+    }
+
+    private var iosRevertButton: some View {
+        Button { draft.restoreSaved(); savedMessage = false } label: {
+            Text(L10n.tr("还原"))
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+        }
+        .disabled(saving)
+        .accessibilityIdentifier("settings.outputTemplate.revert")
+    }
+
+    private var iosSaveButton: some View {
+        let enabled = draft.canSave && !saving && generation != nil
+        return Button { save(draft.text) } label: {
+            Text(L10n.tr("保存模板"))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(enabled ? .white : .secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule()
+                        .fill(enabled ? AnyShapeStyle(UPicTheme.brandAzure) : AnyShapeStyle(Color.primary.opacity(0.08)))
+                )
+        }
+        .disabled(!draft.canSave || saving || generation == nil)
+        .accessibilityIdentifier("settings.outputTemplate.save")
+    }
+    #endif
 
     @ViewBuilder
     private var presetsBar: some View {

@@ -394,7 +394,7 @@ public actor UploadCoordinator {
                 prepared = checkpoint.prepared
             } else {
                 guard [.queued, .preparing].contains(admittedState) else {
-                    throw UPicError.message(L10n.tr("原始上传上下文不可用，无法可靠确认结果。请检查远端后再决定是否重试。"))
+                    throw UPicError.message(L10n.tr("无法确认此次上传是否已完成，请检查远端文件后再决定是否重试。"))
                 }
                 prepared = try await runtime.prepare(plugin: package, context: context)
                 try Task.checkCancellation()

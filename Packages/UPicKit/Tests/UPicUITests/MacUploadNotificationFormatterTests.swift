@@ -203,6 +203,28 @@ struct MacUploadNotificationFormatterTests {
         #expect(partial.body == L10n.tr("\(1) 个已上传，\(1) 个失败"))
         #expect(partial.categoryIdentifier == nil)
 
+        let cancelledAndFailedBatchID = UUID()
+        let cancelled = makeJob(batchID: cancelledAndFailedBatchID, filename: "cancelled.png", destinationName: "R2", state: .cancelled)
+        let loneFailure = makeJob(batchID: cancelledAndFailedBatchID, filename: "failed.png", destinationName: "R2", state: .failed)
+        let oneFailedPayload = MacUploadNotificationFormatter.format(
+            UploadCompletion(batchID: cancelledAndFailedBatchID, jobs: [cancelled, loneFailure]),
+            recordsByID: [:],
+            copiedToClipboard: false,
+            outputFormat: .url
+        )
+        #expect(oneFailedPayload.body == L10n.tr("1 个文件上传失败 · 点击查看详情"))
+
+        let multiFailBatchID = UUID()
+        let fail1 = makeJob(batchID: multiFailBatchID, filename: "f1.png", destinationName: "R2", state: .failed)
+        let fail2 = makeJob(batchID: multiFailBatchID, filename: "f2.png", destinationName: "R2", state: .failed)
+        let twoFailedPayload = MacUploadNotificationFormatter.format(
+            UploadCompletion(batchID: multiFailBatchID, jobs: [fail1, fail2]),
+            recordsByID: [:],
+            copiedToClipboard: false,
+            outputFormat: .url
+        )
+        #expect(twoFailedPayload.body == L10n.tr("\(2) 个文件上传失败 · 点击查看详情"))
+
         let uncertain = makeJob(filename: "maybe.png", destinationName: "R2", state: .uncertain)
         let uncertainPayload = MacUploadNotificationFormatter.format(
             UploadCompletion(batchID: uncertain.batchID, jobs: [uncertain]),

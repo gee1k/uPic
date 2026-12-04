@@ -72,7 +72,7 @@ public actor LibraryStore {
             _ = try prepareAccount(nil, expectedGeneration: generation, accountEpoch: epoch, verifyForMirroring: false)
             persistence.setStatus(.init(phase: .waitingForAccount, message: L10n.tr("登录 iCloud 后，配置和历史会自动同步。")))
         case .couldNotDetermine, .temporarilyUnavailable:
-            persistence.setStatus(.init(phase: .waitingForAccount, message: L10n.tr("暂时无法连接 iCloud，本机仍可保存和使用配置。")))
+            persistence.setStatus(.init(phase: .error, message: L10n.tr("暂时无法连接 iCloud，本机仍可保存和使用配置。")))
         @unknown default:
             persistence.setStatus(.init(phase: .waitingForAccount))
         }

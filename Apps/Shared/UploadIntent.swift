@@ -19,7 +19,7 @@ enum UploadOutputFormatOption: String, AppEnum {
     case html
     case custom
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "输出格式"
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "链接格式"
     static let caseDisplayRepresentations: [UploadOutputFormatOption: DisplayRepresentation] = [
         .appDefault: "跟随应用设置",
         .url: "URL",
@@ -62,13 +62,13 @@ struct UploadToUPic: AppIntent {
     // Static literals let AppIntents extract main-bundle resources at build time.
     // An explicit BundleDescription argument is not accepted by its extractor.
     static let title: LocalizedStringResource = "通过 uPic 上传"
-    static let description = IntentDescription("将文件上传到你的存储服务，按输入顺序返回成功链接。")
+    static let description = IntentDescription("将文件上传到你的存储服务，按输入顺序返回链接。")
     static let openAppWhenRun = false
 
     @Parameter(title: "文件", supportedContentTypes: [.data]) var files: [IntentFile]
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
-    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+    @Parameter(title: "链接格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
 
     static var parameterSummary: some ParameterSummary {
         // AppIntents localizes parameter-token summaries from the main bundle.
@@ -115,7 +115,7 @@ struct UploadClipboardIntent: AppIntent {
 
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
-    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+    @Parameter(title: "链接格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
 
     static var parameterSummary: some ParameterSummary {
         Summary("上传剪贴板内容到 \(\.$target)") {
@@ -145,7 +145,7 @@ struct UploadLatestScreenshotIntent: AppIntent {
 
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
-    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+    @Parameter(title: "链接格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
 
     static var parameterSummary: some ParameterSummary {
         Summary("上传最新截图到 \(\.$target)") {
@@ -169,14 +169,14 @@ struct UploadLatestScreenshotIntent: AppIntent {
 }
 
 struct UploadRemoteURLIntent: AppIntent {
-    static let title: LocalizedStringResource = "转存网络图片链接"
+    static let title: LocalizedStringResource = "转存网络链接"
     static let description = IntentDescription("下载公开的网络图片或文件链接并转存到你的存储服务，复制并返回格式化链接。")
     static let openAppWhenRun = false
 
     @Parameter(title: "链接地址") var url: URL
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
-    @Parameter(title: "输出格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+    @Parameter(title: "链接格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
 
     static var parameterSummary: some ParameterSummary {
         Summary("转存 \(\.$url) 到 \(\.$target)") {

@@ -41,7 +41,6 @@ struct UploadView: View {
     @State private var importingLegacy = false
     @State private var legacyOnDeviceSummary: LegacyOnDeviceSummary?
     @State private var editingDestination: Destination?
-    @State private var showingPlugins = false
     @State private var showingRemoteURLSheet = false
     private var batches: [UploadBatch] { UploadBatch.group(model.jobs) }
     private var destination: Destination? { model.destinations.first { $0.id == model.selectedDestinationID } }
@@ -58,9 +57,6 @@ struct UploadView: View {
                 RemoteURLUploadSheet(model: model, initialDestinationID: model.selectedDestinationID)
             }
             #if os(iOS)
-            .sheet(isPresented: $showingPlugins) {
-                PluginManagementSheet(model: model)
-            }
             .sheet(item: $previewRecord) { record in
                 HistoryPreviewView(
                     record: record,
@@ -175,6 +171,8 @@ struct UploadView: View {
                 await model.upload(urls, to: destination, expectedGeneration: generation)
             } catch is CancellationError {
                 // Cancellation is an intentional action, not an error alert.
+            } catch let error as UPicError {
+                if !Task.isCancelled { model.error = error.localizedDescription }
             } catch {
                 if !Task.isCancelled { model.error = L10n.tr("无法读取所选照片，请稍后重试。") }
             }
@@ -255,7 +253,9 @@ struct UploadView: View {
                 }
                 let jobs = await model.upload(batch.files, to: selection.destination, expectedGeneration: selection.generation)
                 if !jobs.isEmpty, !batch.failures.isEmpty, !Task.isCancelled, model.snapshotGeneration == selection.generation {
-                    model.uploadNotice = L10n.tr("有 \(batch.failures.count) 个文件无法读取，其余文件已加入上传队列。")
+                    model.uploadNotice = batch.failures.count == 1
+                        ? L10n.tr("有 1 个文件无法读取，其余文件已加入上传队列。")
+                        : L10n.tr("有 \(batch.failures.count) 个文件无法读取，其余文件已加入上传队列。")
                 }
             } catch is CancellationError {
                 // An intentional cancellation has no alert and no retained files.
@@ -529,6 +529,7 @@ struct UploadView: View {
             )
         }
         .buttonStyle(IOSCardPressStyle())
+        .disabled(model.isDownloadingRemoteURL)
         .accessibilityIdentifier("upload.fromURL")
     }
 
@@ -556,6 +557,7 @@ struct UploadView: View {
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
         .buttonStyle(IOSCardPressStyle())
+        .disabled(model.isDownloadingRemoteURL)
         .accessibilityIdentifier("upload.fromURL")
     }
 
@@ -868,8 +870,10 @@ struct UploadView: View {
                     if let destination {
                         let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
                         let service = StorageService.identify(destination, plugin: plugin)
+                        let state = model.configurationState(for: destination)
+                        let subtitle = service.destinationSubtitle(for: destination, state: state)
                         #if os(macOS)
-                        let ready = model.configurationState(for: destination) == .ready
+                        let ready = state == .ready
                         MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
@@ -882,12 +886,13 @@ struct UploadView: View {
                                     .frame(width: 6, height: 6)
                                     .accessibilityHidden(true)
                             }
-                            let host = destination.configuration["publicBaseURL"].flatMap(URL.init(string:))?.host
-                            Text(host.map { "\(service.name) · \($0)" } ?? service.name)
+                            Text(subtitle)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ready ? Color.secondary : Color.orange)
                                 .lineLimit(1)
-                        }.frame(maxWidth: 230, alignment: .leading)
+                        }
+                        .frame(maxWidth: 230, alignment: .leading)
+                        .help("\(destination.name) · \(subtitle)")
                         #else
                         ZStack {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -901,17 +906,16 @@ struct UploadView: View {
                                     .font(.headline)
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
-                                if model.configurationState(for: destination) == .ready {
+                                if state == .ready {
                                     Circle()
                                         .fill(.green)
                                         .frame(width: 7, height: 7)
                                         .accessibilityHidden(true)
                                 }
                             }
-                            let host = destination.configuration["publicBaseURL"].flatMap(URL.init(string:))?.host
-                            Text(host.map { "\(service.name) · \($0)" } ?? service.name)
+                            Text(subtitle)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
                                 .lineLimit(1)
                         }
                         #endif
@@ -953,9 +957,13 @@ struct UploadView: View {
                 #endif
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel(L10n.tr("上传到：\(destination?.name ?? L10n.tr("未选择"))"))
-                .accessibilityIdentifier("upload.destination")
+                #if os(macOS)
+                .accessibilityLabel(L10n.tr("上传目标"))
                 .accessibilityValue(destination?.name ?? L10n.tr("未选择"))
+                #else
+                .accessibilityLabel(L10n.tr("上传到：\(destination?.name ?? L10n.tr("未选择"))"))
+                #endif
+                .accessibilityIdentifier("upload.destination")
             if let destination {
                 let state = model.configurationState(for: destination)
                 if state == .missing || state == .invalidFileSaveRule {
@@ -968,11 +976,7 @@ struct UploadView: View {
                     }.buttonStyle(.plain)
                 } else if state != .ready {
                     Button {
-                        #if os(macOS)
                         managePlugins()
-                        #else
-                        showingPlugins = true
-                        #endif
                     } label: {
                         #if os(iOS)
                         iosTargetIssueRow(state.label)
@@ -1131,7 +1135,7 @@ struct UploadView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(UPicTheme.brandAzure)
-                        Text(notice).lineLimit(1)
+                        Text(notice).lineLimit(1).help(notice)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("upload.notice")
@@ -1220,6 +1224,8 @@ struct UploadView: View {
                 Text(L10n.tr("支持拖入图片与任意格式文件，也可直接粘贴或截图上传。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 MacMetadataPill(text: "⌘O", symbol: "folder")
@@ -1972,6 +1978,9 @@ struct RemoteURLUploadSheet: View {
         }
         .frame(width: 460)
         .background(Color(nsColor: .windowBackgroundColor))
+        .interactiveDismissDisabled(submitting)
+        .onAppear { model.modalErrorPresenterCount += 1 }
+        .onDisappear { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
         .onChange(of: urlText) { _, _ in validationError = nil }
         .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
         #else
@@ -2053,6 +2062,8 @@ struct RemoteURLUploadSheet: View {
             }
         }
         .interactiveDismissDisabled(submitting)
+        .onAppear { model.modalErrorPresenterCount += 1 }
+        .onDisappear { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
         .onChange(of: urlText) { _, _ in validationError = nil }
         .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
         #endif
@@ -2092,6 +2103,7 @@ struct RemoteURLUploadSheet: View {
                 dismiss()
             } else if let error = model.error {
                 validationError = error
+                model.error = nil
             }
         }
     }

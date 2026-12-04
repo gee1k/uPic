@@ -528,14 +528,20 @@ struct HistoryView: View {
 
                 HStack(spacing: 10) {
                     ShareCopyButton(
-                        title: selectedCount > 0 ? L10n.tr("复制 \(selectedCount) 个链接") : L10n.tr("复制链接"),
+                        title: selectedCount == 0
+                            ? L10n.tr("复制链接")
+                            : selectedCount == 1
+                                ? L10n.tr("复制 1 个链接")
+                                : L10n.tr("复制 \(selectedCount) 个链接"),
                         hint: model.snapshot.preferences.outputFormat.label,
                         identifier: "history.batch.copy",
                         prominent: true
                     ) {
                         guard !batchOutput.isEmpty else { return false }
                         let ok = model.copy(batchOutput)
-                        if ok { showCopyToast(L10n.tr("已复制 \(selectedCount) 个链接")) }
+                        if ok {
+                            showCopyToast(selectedCount == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selectedCount) 个链接"))
+                        }
                         return ok
                     }
                     .disabled(selectedCount == 0)
@@ -665,7 +671,11 @@ struct HistoryView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     if batchSelection.isActive {
-                        selectionBadge(selected: isBatchSelected)
+                        Button { batchSelection.toggle(record.id) } label: {
+                            selectionBadge(selected: isBatchSelected)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isBatchSelected ? L10n.tr("取消选择") : L10n.tr("选择"))
                     }
                     historyThumbnailButton(record)
                 }
@@ -949,14 +959,20 @@ struct HistoryView: View {
                 .accessibilityIdentifier("history.batch.share")
             }
             ShareCopyButton(
-                title: selectedCount > 0 ? L10n.tr("复制 \(selectedCount) 个链接") : L10n.tr("复制链接"),
+                title: selectedCount == 0
+                    ? L10n.tr("复制链接")
+                    : selectedCount == 1
+                        ? L10n.tr("复制 1 个链接")
+                        : L10n.tr("复制 \(selectedCount) 个链接"),
                 hint: model.snapshot.preferences.outputFormat.label,
                 identifier: "history.batch.copy",
                 prominent: true
             ) {
                 guard !batchOutput.isEmpty else { return false }
                 let ok = model.copy(batchOutput)
-                if ok { showCopyToast(L10n.tr("已复制 \(selectedCount) 个链接")) }
+                if ok {
+                    showCopyToast(selectedCount == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selectedCount) 个链接"))
+                }
                 return ok
             }
             .controlSize(.small)
@@ -1306,7 +1322,7 @@ struct HistoryView: View {
             let targets = HistoryQuery.targets(in: model.records)
             if targets.count > 1 || historyDestinationID != nil {
                 Picker(L10n.tr("目标"), selection: $historyDestinationID) {
-                    Text(L10n.tr("全部上传目标")).tag(nil as UUID?)
+                    Text(L10n.tr("全部目标")).tag(nil as UUID?)
                     ForEach(targets, id: \.id) { target in Text(target.name).tag(Optional(target.id)) }
                 }
             }
@@ -1478,7 +1494,7 @@ struct HistoryDetailView: View {
     @ViewBuilder private var iosMetadataPills: some View {
         IOSMetadataPill(
             text: record.destinationName,
-            symbol: "tray.full.fill",
+            symbol: "externaldrive.fill",
             tint: UPicTheme.brandAzure,
             prominent: true
         )

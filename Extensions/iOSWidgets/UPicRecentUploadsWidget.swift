@@ -158,7 +158,7 @@ private struct UPicRecentUploadsWidgetView: View {
                     HStack(spacing: 5) {
                         Image(systemName: isCopied ? "checkmark.circle.fill" : "doc.on.doc.fill")
                             .font(.caption2.weight(.semibold))
-                        Text(isCopied ? "Copied" : "Copy Link")
+                        Text(LocalizedStringKey(isCopied ? "Copied" : "Copy Link"))
                             .font(.caption2.weight(.semibold))
                             .lineLimit(1)
                     }
@@ -282,7 +282,13 @@ private struct FormatBadge: View {
     let code: String
 
     var body: some View {
-        Text(code)
+        Group {
+            if code == "TPL" || code == "CUSTOM" {
+                Text("Custom")
+            } else {
+                Text(verbatim: code)
+            }
+        }
             .font(.system(size: 10, weight: .bold, design: .rounded))
             .foregroundStyle(UPicWidgetPalette.brandAzure)
             .padding(.horizontal, 6)

@@ -731,7 +731,7 @@ struct PluginsView: View {
         case .inspection:
             return L10n.tr("此版本已在本机授权，可读取对应目标的凭据并向已声明的地址发送上传请求。")
         case .versionApproval:
-            return L10n.tr("发布者名称由插件声明。授权后插件可读取对应目标的凭据并向所列地址发送上传请求，请只信任可信来源。")
+            return L10n.tr("发布者名称由插件声明。授权后插件可读取对应目标的凭据并向所列地址发送上传请求，请仅授权你信任的来源。")
         case .updateSourceApproval:
             return L10n.tr("此版本已在本机授权。确认后将信任下方更新来源；新增权限仍需再次审核。")
         }

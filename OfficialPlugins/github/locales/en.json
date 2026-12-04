@@ -1,6 +1,6 @@
 {
   "plugin.name": "GitHub",
-  "plugin.description": "Upload to a GitHub repository via the Contents API with optional jsDelivr or custom CDN.",
+  "plugin.description": "Upload to a GitHub repository with optional jsDelivr or custom CDN.",
   "fields.owner.label": "Repository Owner",
   "fields.owner.placeholder": "octocat",
   "fields.owner.help": "GitHub username or organization.",

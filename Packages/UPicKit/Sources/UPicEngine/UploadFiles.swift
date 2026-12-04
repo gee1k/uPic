@@ -238,7 +238,7 @@ public enum UploadFiles {
         guard let source = decodedSource,
               let type = CGImageSourceGetType(source) else {
             if imageExtensions.contains(url.pathExtension.lowercased()) || UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
-                throw UPicError.message(L10n.tr("无法读取图片，已停止上传以免跳过图片处理设置。"))
+                throw UPicError.message(L10n.tr("无法读取该图片，请检查文件是否完整或关闭图片处理后重试。"))
             }
             return url
         }

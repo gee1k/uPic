@@ -21,7 +21,7 @@ public enum RemoteURLDownloader {
                          protocolClasses: [AnyClass]? = nil) async throws -> URL {
         try Task.checkCancellation()
         guard maximumBytes > 0 else {
-            throw UPicError.message(L10n.tr("远程文件超过允许下载的大小限制。"))
+            throw UPicError.message(L10n.tr("远端文件超过允许下载的大小限制。"))
         }
         try validateRemoteURL(url)
         guard directory.isFileURL,
@@ -278,7 +278,7 @@ public enum RemoteURLDownloader {
                     return false
                 }
                 if response.expectedContentLength > 0 && response.expectedContentLength > maximumBytes {
-                    terminalError = UPicError.message(L10n.tr("远程文件超过允许下载的大小限制。"))
+                    terminalError = UPicError.message(L10n.tr("远端文件超过允许下载的大小限制。"))
                     return false
                 }
                 let filename = RemoteURLDownloader.sanitizeFilename(
@@ -303,7 +303,7 @@ public enum RemoteURLDownloader {
             let shouldCancel: Bool = lock.withLock {
                 guard !cancelled, terminalError == nil, let handle = fileHandle else { return true }
                 if Int64(data.count) > maximumBytes - bytesWritten {
-                    terminalError = UPicError.message(L10n.tr("远程文件超过允许下载的大小限制。"))
+                    terminalError = UPicError.message(L10n.tr("远端文件超过允许下载的大小限制。"))
                     return true
                 }
                 do {

@@ -126,7 +126,7 @@ struct DestinationEditor: View {
         #if os(iOS)
         saving || hasUnsavedInput
         #else
-        saving
+        saving || (!embedded && hasUnsavedInput)
         #endif
     }
     private var plugin: PluginPackage? { model.plugins.first { $0.manifest.id == pluginID } }
@@ -184,6 +184,18 @@ struct DestinationEditor: View {
             Button(L10n.tr("更换服务"), role: .destructive) { resetSelectedService() }
             Button(L10n.tr("取消"), role: .cancel) {}
         } message: { Text(L10n.tr("当前填写的内容会被清空，文件保存和图片处理设置也会重置。")) }
+        .alert(L10n.tr("放弃未保存的修改？"), isPresented: Binding(
+            get: { pendingDiscardAction != nil },
+            set: { if !$0 { pendingDiscardAction = nil } }
+        ), presenting: pendingDiscardAction) { action in
+            Button(L10n.tr("放弃修改"), role: .destructive) {
+                pendingDiscardAction = nil
+                if action == .changeService { resetSelectedService() }
+                else { finishCancelling() }
+            }.accessibilityIdentifier("destination.discardChanges")
+            Button(L10n.tr("继续编辑"), role: .cancel) { pendingDiscardAction = nil }
+                .accessibilityIdentifier("destination.continueEditing")
+        } message: { _ in Text(L10n.tr("当前填写的内容还未保存。")) }
         #else
         .alert(L10n.tr("放弃未保存的修改？"), isPresented: Binding(
             get: { pendingDiscardAction != nil },
@@ -286,6 +298,8 @@ struct DestinationEditor: View {
     private func cancel() {
         #if os(iOS)
         if hasUnsavedInput { pendingDiscardAction = .close; return }
+        #else
+        if !embedded && hasUnsavedInput { pendingDiscardAction = .close; return }
         #endif
         finishCancelling()
     }
@@ -632,7 +646,7 @@ struct DestinationEditor: View {
                     }
                 }
             } else {
-                Text(L10n.tr("上传目标")).font(.headline)
+                Text(L10n.tr("目标")).font(.headline)
             }
             Spacer(minLength: 8)
             if existing == nil {
@@ -678,11 +692,11 @@ struct DestinationEditor: View {
     }
     #endif
 
+    #if !os(macOS)
     private var configurationFields: some View {
         Form {
             if let service {
                 Section {
-                    #if os(iOS)
                     HStack(spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -716,18 +730,6 @@ struct DestinationEditor: View {
                         }
                     }
                     .padding(.vertical, 2)
-                    #else
-                    HStack(spacing: 10) {
-                        StorageServiceIcon(service: service, size: 28)
-                        Text(service.name).fontWeight(.medium)
-                        Spacer()
-                        if existing == nil {
-                            Button(L10n.tr("更换")) { requestServiceChange() }.buttonStyle(.borderless)
-                                .accessibilityIdentifier("destination.changeService")
-                        }
-                    }
-                    .frame(minHeight: 32)
-                    #endif
                     ConfigurationFieldRow(L10n.tr("名称")) {
                         TextField(L10n.tr("目标名称"), text: $name, prompt: Text(service.name))
                             #if os(iOS)
@@ -792,6 +794,7 @@ struct DestinationEditor: View {
                                           outputFormat: $outputFormat)
         }
     }
+    #endif
 
     private var bucketConnection: some View {
         Group {
@@ -850,8 +853,8 @@ struct DestinationEditor: View {
             switch field.type {
             case .secret:
                 let revealLabel = isCredentialRevealed(field)
-                    ? L10n.tr("隐藏\(fieldLabel(field))")
-                    : L10n.tr("显示\(fieldLabel(field))")
+                    ? L10n.tr("隐藏“\(fieldLabel(field))”")
+                    : L10n.tr("显示“\(fieldLabel(field))”")
                 #if os(macOS)
                 ConfigurationFieldRow(fieldLabel(field), accessory: AnyView(
                     Button {
@@ -866,26 +869,14 @@ struct DestinationEditor: View {
                     MacCredentialTextField(text: value(field.id), isRevealed: isCredentialRevealed(field),
                                            label: fieldLabel(field), placeholder: fieldPlaceholder(field),
                                            identifier: "destination.field.\(field.id)")
-                }.help(fieldLabel(field))
+                }
                 #else
                 ConfigurationFieldRow(fieldLabel(field), help: inlineFieldHelp(field), longValue: true) {
                     HStack(spacing: 8) {
-                        #if os(iOS)
                         CredentialTextField(text: value(field.id), isRevealed: isCredentialRevealed(field),
                                             isIdentifier: isCredentialIdentifier(field), label: fieldLabel(field),
                                             placeholder: fieldPlaceholder(field),
                                             identifier: "destination.field.\(field.id)", session: credentialInputs)
-                        #else
-                        Group {
-                            if isCredentialRevealed(field) {
-                                TextField(fieldLabel(field), text: value(field.id), prompt: Text(fieldPlaceholder(field)))
-                            } else {
-                                SecureField(fieldLabel(field), text: value(field.id), prompt: Text(fieldPlaceholder(field)))
-                            }
-                        }
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("destination.field.\(field.id)")
-                        #endif
                         if canRevealCredential(field) {
                             Button {
                                 credentialVisibility[field.id] = !isCredentialRevealed(field)
@@ -1021,7 +1012,7 @@ struct DestinationEditor: View {
                         .accessibilityIdentifier("destination.help.\(field.id)")
                 } else if let help = fieldHelp(field) {
                     Text(help)
-                        .accessibilityLabel(fieldLabel(field) + ": " + help)
+                        .accessibilityLabel(L10n.tr("\(fieldLabel(field))：\(help)"))
                         .accessibilityIdentifier("destination.help.\(field.id)")
                 }
             }

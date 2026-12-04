@@ -37,7 +37,7 @@ public struct UploadInvocation: Sendable {
                     let failed = ownJobs.filter { $0.state != .succeeded }
                     guard failed.isEmpty else {
                         let successes = ownJobs.filter { $0.state == .succeeded }.count
-                        throw UPicError.message(L10n.tr("\(successes) 个文件已上传，\(failed.count) 个未完成。成功链接已保留在 uPic 历史中：\(failed.first?.errorMessage ?? L10n.tr("请查看任务状态"))"))
+                        throw UPicError.message(L10n.tr("\(successes) 个文件已上传，\(failed.count) 个未完成。已完成链接已保留在 uPic 历史中：\(failed.first?.errorMessage ?? L10n.tr("请查看任务状态"))"))
                     }
                     return try UploadInvocationResults.successfulLinks(from: ownJobs)
                 }

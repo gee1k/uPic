@@ -95,7 +95,7 @@ struct MacDestinationsView: View {
                             .onTapGesture {
                                 request(.select(destination.id))
                             }
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                             .contextMenu {
                                 Button(L10n.tr("设为默认"), systemImage: "star.fill") {
                                     guard !saving, let generation = model.snapshotGeneration else { return }
@@ -241,10 +241,13 @@ struct MacDestinationsView: View {
 
     private func summary(for destination: Destination, service: StorageService) -> String {
         let state = model.configurationState(for: destination)
+        let matchesServiceName = destination.name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .localizedCaseInsensitiveCompare(service.name) == .orderedSame
         if state != .ready {
-            return "\(service.name) · \(state.label)"
+            return matchesServiceName ? state.label : "\(service.name) · \(state.label)"
         }
-        if let address = destination.configuration["publicBaseURL"], let host = URL(string: address)?.host {
+        if let address = destination.configuration["publicBaseURL"], let host = URL(string: address)?.host, !host.isEmpty {
             return host
         }
         return service.name
@@ -317,7 +320,7 @@ struct MacPreferencesView: View {
         VStack(spacing: 0) {
             Picker(L10n.tr("设置分类"), selection: $pane) {
                 ForEach(Pane.allCases, id: \.self) { Text(L10n.text($0.rawValue)).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().frame(minWidth: 360, maxWidth: 460)
+            }.pickerStyle(.segmented).labelsHidden().frame(minWidth: 360, maxWidth: 520)
                 .padding(.top, 20).padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -415,11 +418,12 @@ struct MacPreferencesView: View {
                 } else if loginItem.unavailable {
                     Text(L10n.tr("此运行环境不支持登录启动。"))
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16).padding(.bottom, 12)
                 }
                 rowDivider
-                settingsRow(L10n.tr("复制格式"), symbol: "link", color: UPicTheme.brandAzure) {
-                    Picker(L10n.tr("复制格式"), selection: $state.preferences.outputFormat) {
+                settingsRow(L10n.tr("链接格式"), symbol: "link", color: UPicTheme.brandAzure) {
+                    Picker(L10n.tr("链接格式"), selection: $state.preferences.outputFormat) {
                         ForEach(OutputFormat.allCases, id: \.self) { Text($0.label).tag($0) }
                     }.labelsHidden().frame(minWidth: 180, maxWidth: 230, alignment: .trailing)
                 }
@@ -557,6 +561,7 @@ struct MacPreferencesView: View {
                         if let date = model.lastImport { syncDate(L10n.tr("最近从 iCloud 接收"), date: date) }
                         Text(L10n.tr("同步由系统自动完成，其他设备可能需要一些时间接收。"))
                             .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }.padding(16)
                 }
             }
@@ -715,7 +720,9 @@ struct MacPreferencesView: View {
                 }.buttonStyle(.plain)
             }
             Text(L10n.tr("由 Svend 与社区贡献者共同维护。"))
-                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 2)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16).padding(.top, 2)
         }
     }
 }

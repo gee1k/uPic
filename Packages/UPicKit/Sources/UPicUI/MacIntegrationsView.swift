@@ -142,7 +142,7 @@ struct MacIntegrationsView: View {
     private var editorsCard: some View {
         card(title: L10n.tr("第 2 步：接入编辑器"), symbol: "doc.text.fill", color: UPicTheme.brandAzure) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.tr("在 Typora（Custom Command）或 Obsidian（Custom）中粘贴以下命令，无需下载脚本："))
+                Text(L10n.tr("在 Typora（Custom Command）或 Obsidian（Custom）中填入以下命令即可使用："))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

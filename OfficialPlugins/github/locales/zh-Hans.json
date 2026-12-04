@@ -1,6 +1,6 @@
 {
   "plugin.name": "GitHub",
-  "plugin.description": "通过 GitHub Contents API 上传到仓库，支持 jsDelivr 或自定义 CDN 域名。",
+  "plugin.description": "上传到 GitHub 仓库，支持 jsDelivr 或自定义 CDN 域名。",
   "fields.owner.label": "仓库所有者",
   "fields.owner.placeholder": "octocat",
   "fields.owner.help": "GitHub 用户名或组织名。",

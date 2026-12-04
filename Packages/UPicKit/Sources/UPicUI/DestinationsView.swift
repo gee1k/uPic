@@ -176,7 +176,7 @@ struct DestinationsView: View {
             HStack(spacing: 12) {
                 IOSTintedSymbolBadge(symbol: "plus", color: UPicTheme.brandAzure, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("添加新的存储服务"))
+                    Text(L10n.tr("添加上传目标"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(L10n.tr("支持 S3、OSS、COS、七牛云、GitHub、S.EE 等"))
@@ -238,13 +238,7 @@ struct DestinationsView: View {
     }
 
     private func summary(for destination: Destination, service: StorageService, state: ConfigurationState) -> String {
-        if state != .ready {
-            return "\(service.name) · \(state.label)"
-        }
-        if let address = destination.configuration["publicBaseURL"], let host = URL(string: address)?.host {
-            return "\(service.name) · \(host)"
-        }
-        return service.name
+        service.destinationSubtitle(for: destination, state: state)
     }
     #endif
 }

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket.s3.us-east-1.amazonaws.com",
-      "help": "包含存储桶的 HTTPS 地址（如 R2: https://ACCOUNT.r2.cloudflarestorage.com/BUCKET）。"
+      "help": "包含存储桶的 HTTPS 地址（如 R2：https://ACCOUNT.r2.cloudflarestorage.com/BUCKET）。"
     },
     {
       "id": "region",

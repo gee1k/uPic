@@ -22,6 +22,7 @@ struct DesktopPanelHeader: View {
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(title)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.caption)

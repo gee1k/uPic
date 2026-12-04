@@ -289,6 +289,7 @@ struct MacScreenshotSettingsControl: View {
     @State private var preferences = MacScreenshotPreferences.shared
     @State private var hasScreenPermission = MacScreenshotPreferences.hasScreenRecordingPermission()
     @State private var copiedCallback = false
+    @State private var copiedCallbackRevision = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -366,25 +367,31 @@ struct MacScreenshotSettingsControl: View {
                     .font(.system(.callout, design: .monospaced))
                     .accessibilityIdentifier("settings.screenshot.customURL")
 
+                    let callbackURL = MacScreenshotCallback.successURLString(source: "custom")
                     HStack(spacing: 8) {
                         Text(L10n.tr("回调地址："))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text("upic://x-callback-url/acceptSnip")
+                        Text(callbackURL)
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                         Spacer(minLength: 8)
                         Button(copiedCallback ? L10n.tr("已复制") : L10n.tr("复制")) {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(MacScreenshotCallback.successURLString(source: "custom"), forType: .string)
+                            NSPasteboard.general.setString(callbackURL, forType: .string)
+                            copiedCallbackRevision = UUID()
                             copiedCallback = true
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(1.5))
-                                copiedCallback = false
-                            }
                         }
                         .controlSize(.mini)
+                    }
+                    .task(id: copiedCallbackRevision) {
+                        guard copiedCallback else { return }
+                        let revision = copiedCallbackRevision
+                        try? await Task.sleep(for: .seconds(1.5))
+                        if copiedCallbackRevision == revision {
+                            copiedCallback = false
+                        }
                     }
                 }
                 .padding(.horizontal, 16)

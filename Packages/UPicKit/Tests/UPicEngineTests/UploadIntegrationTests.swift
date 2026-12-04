@@ -464,7 +464,7 @@ struct UploadInvocationIntegrationTests {
             Issue.record("The invocation must not return the main app's replacement result.")
         } catch {
             let originalFailure = try #require(failed.errorMessage)
-            #expect(error.localizedDescription == L10n.tr("\(1) 个文件已上传，\(1) 个未完成。成功链接已保留在 uPic 历史中：\(originalFailure)"))
+            #expect(error.localizedDescription == L10n.tr("\(1) 个文件已上传，\(1) 个未完成。已完成链接已保留在 uPic 历史中：\(originalFailure)"))
         }
         #expect(try await fixture.terminal(failed.id).state == .succeeded)
         #expect(try await fixture.terminal(waiting.id).state == .succeeded)

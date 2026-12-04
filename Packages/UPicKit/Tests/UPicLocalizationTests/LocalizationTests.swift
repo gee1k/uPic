@@ -52,15 +52,15 @@ struct LocalizationTests {
         // Complete sentences must not leak stray trailing spaces or missing
         // inter-sentence spaces in English.
         let completeKeys = [
-            "已恢复「%@」版本 %@。请核对权限后信任此版本。",
-            "已恢复「%@」版本 %@。请核对权限后信任此版本。插件仍处于停用状态。",
-            "已恢复「%@」版本 %@。插件仍处于停用状态，已有任务的原有授权保持不变。",
-            "已恢复「%@」版本 %@。原有授权保持不变，请返回上传页查看原任务状态。",
+            "已恢复“%@”版本 %@。请核对权限后信任此版本。",
+            "已恢复“%@”版本 %@。请核对权限后信任此版本。插件仍处于停用状态。",
+            "已恢复“%@”版本 %@。插件仍处于停用状态，已有任务的原有授权保持不变。",
+            "已恢复“%@”版本 %@。原有授权保持不变，请返回上传页查看原任务状态。",
             "已选择版本 %@，插件仍处于停用状态，自动更新保持关闭。",
             "新上传将使用版本 %@，自动更新已关闭。启用后可在详情中确认更新来源。",
             "新上传将使用版本 %@，自动更新已关闭。更新来源未保存，请在详情中重试。",
-            "显示%@",
-            "隐藏%@"
+            "显示“%@”",
+            "隐藏“%@”"
         ]
         for key in completeKeys {
             let value = try #require(en[key])
@@ -68,8 +68,8 @@ struct LocalizationTests {
             #expect(!value.contains(".A") && !value.contains(".T") && !value.contains(".R"))
         }
         let enBundle = try bundle("en")
-        #expect(L10n.render("显示\("API Key")", bundle: enBundle) == "Show API Key")
-        #expect(L10n.render("隐藏\("API Key")", bundle: enBundle) == "Hide API Key")
+        #expect(L10n.render("显示“\("API Key")”", bundle: enBundle) == "Show API Key")
+        #expect(L10n.render("隐藏“\("API Key")”", bundle: enBundle) == "Hide API Key")
         #expect(L10n.render("此插件需要当前 uPic 尚未支持的功能（\(["a", "b"].joined(separator: L10n.render("、", bundle: enBundle)))），请更新 uPic 后重试。", bundle: enBundle)
             .contains("(a, b)"))
     }

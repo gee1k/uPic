@@ -229,7 +229,7 @@ import UPicDomain
                 phase = .finished
                 if completingRequest { context.completeRequest(returningItems: nil) }
             } catch {
-                message = L10n.tr("暂时无法停止上传，请再次点按关闭重试。")
+                message = L10n.tr("暂时无法停止上传，请再次关闭重试。")
                 phase = accountChanged ? .accountChanged : previous
             }
         }

@@ -6,10 +6,10 @@
 "通过 uPic 上传" = "Upload with uPic";
 "上传文件" = "Upload Files";
 "上传目标" = "Destination";
-"将文件上传到你的存储服务，按输入顺序返回成功链接。" = "Upload files to your storage service and return successful links in input order.";
+"将文件上传到你的存储服务，按输入顺序返回链接。" = "Upload files to your storage service and return links in input order.";
 "文件" = "Files";
 "目标名称" = "Destination Name";
-"输出格式" = "Output Format";
+"链接格式" = "Link Format";
 "跟随应用设置" = "App Default";
 "自定义模板" = "Custom Template";
 "上传剪贴板内容" = "Upload Clipboard with uPic";
@@ -17,7 +17,7 @@
 "上传剪贴板" = "Upload Clipboard";
 "上传最新截图" = "Upload Latest Screenshot with uPic";
 "获取相册中最近的一张截图并上传，复制并返回格式化链接。" = "Fetch your most recent screenshot from Photos, upload it, copy the formatted link, and return it.";
-"转存网络图片链接" = "Re-host URL with uPic";
+"转存网络链接" = "Re-host URL with uPic";
 "下载公开的网络图片或文件链接并转存到你的存储服务，复制并返回格式化链接。" = "Download a public image or file URL, re-host it to your storage service, copy the formatted link, and return it.";
 "链接地址" = "URL";
 "转存链接" = "Re-host URL";

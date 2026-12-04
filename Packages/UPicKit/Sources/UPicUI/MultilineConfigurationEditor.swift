@@ -148,8 +148,6 @@ struct MultilineConfigurationEditor: View {
                 .background(MacTheme.wellSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.11), lineWidth: 1))
                 #endif
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("destination.multiline.editor")
                 .disabled(importTask != nil)
             HStack(spacing: 10) {
                 Button { importing = true } label: {

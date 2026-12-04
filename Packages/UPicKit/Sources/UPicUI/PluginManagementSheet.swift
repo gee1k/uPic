@@ -26,6 +26,8 @@ struct PluginManagementSheet: View {
             }
             #endif
         }
+        .onAppear { model.modalErrorPresenterCount += 1 }
+        .onDisappear { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
         .alert(L10n.tr("未能完成插件操作"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
         )) {

@@ -1,7 +1,7 @@
 {
   "id": "app.upic.webdav",
   "name": "WebDAV",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "上传到 WebDAV 服务器（Nextcloud、AList、群晖等）。",
@@ -58,7 +58,7 @@
     },
     {
       "id": "createDirectories",
-      "label": "自动创建目录 (MKCOL)",
+      "label": "自动创建目录（MKCOL）",
       "type": "toggle",
       "required": false,
       "defaultValue": "true",

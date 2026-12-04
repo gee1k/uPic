@@ -114,7 +114,7 @@ struct PrivacyDataView: View {
                     }
                     explanationText(L10n.tr("删除历史记录会移除本机记录与缩略图。"), id: "deletion")
                     Divider()
-                    explanationText(L10n.tr("默认保留云端文件；勾选“同时删除远端文件”时会一并清理。"), id: "retention")
+                    explanationText(L10n.tr("默认保留远端文件；勾选“同时删除远端文件”时会一并清理。"), id: "retention")
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,7 +195,7 @@ struct PrivacyDataView: View {
                     }
                     explanationText(L10n.tr("删除历史记录会移除本机记录与缩略图。"), id: "deletion")
                     Divider()
-                    explanationText(L10n.tr("默认保留云端文件；勾选“同时删除远端文件”时会一并清理。"), id: "retention")
+                    explanationText(L10n.tr("默认保留远端文件；勾选“同时删除远端文件”时会一并清理。"), id: "retention")
                 }
 
                 Link(destination: UPicWebsite.privacyPolicy(for: locale)) {

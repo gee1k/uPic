@@ -222,20 +222,22 @@ struct ProView: View {
                         .accessibilityIdentifier("pro.message")
                 }
 
-                VStack(spacing: 6) {
-                    Text(L10n.tr("没有订阅，也不会自动续费。"))
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    permanentPriceNotice
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
+                if !model.entitlements.isPro {
+                    VStack(spacing: 6) {
+                        Text(L10n.tr("没有订阅，也不会自动续费。"))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        permanentPriceNotice
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
+                            .font(.footnote)
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 8)
                 }
-                .padding(.horizontal, 8)
             }
             .padding(.horizontal, UPicTheme.pageHorizontalPadding)
             .padding(.top, 6)
@@ -408,11 +410,13 @@ struct ProView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("pro.message")
                 }
-                Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
+                if !model.entitlements.isPro {
+                    Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 16)

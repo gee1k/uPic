@@ -20,14 +20,14 @@ public final class ContinuedUploadSession {
 
         public var errorDescription: String? {
             switch self {
-            case .notRegistered: L10n.tr("尚未注册后台上传任务；保持 uPic 在前台可继续上传。")
-            case .invalidConfiguration: L10n.tr("后台上传配置无效；保持 uPic 在前台可继续上传。")
+            case .notRegistered: L10n.tr("当前无法启用后台续传，请保持 uPic 在前台继续上传。")
+            case .invalidConfiguration: L10n.tr("后台续传暂不可用，请保持 uPic 在前台继续上传。")
             case .alreadyRunning: L10n.tr("已有一批上传正在使用后台运行时间。")
             case .foregroundRequired: L10n.tr("请在 uPic 前台发起上传，才能申请继续在后台运行。")
             case .capacityUnavailable: L10n.tr("系统暂未提供后台运行时间；请保持 uPic 在前台继续上传。")
             case .unavailable: L10n.tr("当前设备或系统设置不支持后台继续上传；请保持 uPic 在前台。")
             case .permissionDenied: L10n.tr("系统未允许此次后台上传；请保持 uPic 在前台继续上传。")
-            case .submissionFailed: L10n.tr("未能申请后台运行时间；请保持 uPic 在前台继续上传。")
+            case .submissionFailed: L10n.tr("未能启用后台续传，请保持 uPic 在前台继续上传。")
             }
         }
     }

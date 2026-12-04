@@ -108,9 +108,9 @@ final class OutputTemplateUITests: XCTestCase {
 
     @MainActor private func chooseCustomFormat(in app: XCUIApplication) {
         #if os(macOS)
-        let format = app.popUpButtons["复制格式"].firstMatch
+        let format = app.popUpButtons["链接格式"].firstMatch
         #else
-        let format = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "复制格式")).firstMatch
+        let format = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "链接格式")).firstMatch
         #endif
         activate(format, in: app)
         #if os(macOS)

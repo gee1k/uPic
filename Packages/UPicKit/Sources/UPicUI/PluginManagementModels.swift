@@ -46,7 +46,7 @@ struct PluginRepairTarget: Equatable, Sendable {
     let version: String
     let name: String
 
-    var instruction: String { L10n.tr("请选择「\(name)」版本 \(version) 的原始 .upicplugin 插件包。其他版本不能恢复已有任务使用的文件。") }
+    var instruction: String { L10n.tr("请选择“\(name)”版本 \(version) 的原始 .upicplugin 插件包。其他版本不能恢复已有任务使用的文件。") }
 
     func install(from url: URL, catalog: PluginCatalog) async throws -> PluginPackage {
         try await catalog.install(from: url, expectedID: id, expectedVersion: version)
@@ -55,26 +55,26 @@ struct PluginRepairTarget: Equatable, Sendable {
     func completionMessage(trusted: Bool, enabled: Bool) -> String {
         switch (trusted, enabled) {
         case (false, true):
-            L10n.tr("已恢复「\(name)」版本 \(version)。请核对权限后信任此版本。")
+            L10n.tr("已恢复“\(name)”版本 \(version)。请核对权限后信任此版本。")
         case (false, false):
-            L10n.tr("已恢复「\(name)」版本 \(version)。请核对权限后信任此版本。插件仍处于停用状态。")
+            L10n.tr("已恢复“\(name)”版本 \(version)。请核对权限后信任此版本。插件仍处于停用状态。")
         case (true, false):
-            L10n.tr("已恢复「\(name)」版本 \(version)。插件仍处于停用状态，已有任务的原有授权保持不变。")
+            L10n.tr("已恢复“\(name)”版本 \(version)。插件仍处于停用状态，已有任务的原有授权保持不变。")
         case (true, true):
-            L10n.tr("已恢复「\(name)」版本 \(version)。原有授权保持不变，请返回上传页查看原任务状态。")
+            L10n.tr("已恢复“\(name)”版本 \(version)。原有授权保持不变，请返回上传页查看原任务状态。")
         }
     }
 
     func failureMessage(_ error: any Error) -> String {
         switch error as? PluginFailure {
         case .unexpectedPlugin:
-            return L10n.tr("所选安装包不是「\(name)」。请选择该插件版本 \(version) 的原始包。")
+            return L10n.tr("所选安装包不是“\(name)”。请选择该插件版本 \(version) 的原始包。")
         case .unexpectedVersion:
-            return L10n.tr("所选安装包不是版本 \(version)。请选择「\(name)」版本 \(version) 的原始包。")
+            return L10n.tr("所选安装包不是版本 \(version)。请选择“\(name)”版本 \(version) 的原始包。")
         case .alreadyInstalled:
             return L10n.tr("此文件不是版本 \(version) 的原始安装包，无法用于修复。请重新下载原包，或联系发布者获取新版。")
         case .unsupportedArchive, .invalidPackage, .changedPackage:
-            return L10n.tr("未能读取完整的插件包。请从原发布者重新下载「\(name)」版本 \(version) 的原始 .upicplugin 插件包。")
+            return L10n.tr("未能读取完整的插件包。请从原发布者重新下载“\(name)”版本 \(version) 的原始 .upicplugin 插件包。")
         case .unsupportedProtocol, .unsupportedCapabilities:
             return L10n.tr("此插件需要更新版本的 uPic。请更新 uPic 后，再恢复版本 \(version)。")
         case .networkDenied:
@@ -82,7 +82,7 @@ struct PluginRepairTarget: Equatable, Sendable {
         case .resourceLimit:
             return L10n.tr("安装包超过大小限制。请向发布者获取完整且符合要求的版本 \(version) 安装包。")
         default:
-            return L10n.tr("未能恢复「\(name)」版本 \(version)。请确认文件可读取、设备空间充足后重试。")
+            return L10n.tr("未能恢复“\(name)”版本 \(version)。请确认文件可读取、设备空间充足后重试。")
         }
     }
 }

@@ -9,7 +9,7 @@ public enum CredentialError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .keychain: L10n.tr("暂时无法访问钥匙串中的存储服务凭据。")
-        case .immutableIdentifier: L10n.tr("更新凭据时必须创建新的凭据版本。")
+        case .immutableIdentifier: L10n.tr("无法更新访问凭据，请重新保存上传目标。")
         case .invalidData: L10n.tr("钥匙串中的凭据格式无效。")
         }
     }

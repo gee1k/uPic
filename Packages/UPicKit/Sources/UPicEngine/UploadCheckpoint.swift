@@ -29,7 +29,7 @@ public enum UploadCheckpointError: LocalizedError, Equatable, Sendable {
         switch self {
         case .keychain: L10n.tr("暂时无法访问钥匙串中的上传恢复信息。")
         case .invalidData: L10n.tr("上传恢复信息已损坏，无法确认原始上传请求。")
-        case .immutableIdentifier: L10n.tr("此上传任务已有不同的恢复信息，请先明确重试。")
+        case .immutableIdentifier: L10n.tr("该上传任务状态已变更，请重新发起上传。")
         case .resourceLimit: L10n.tr("插件生成的上传恢复信息过大。")
         }
     }

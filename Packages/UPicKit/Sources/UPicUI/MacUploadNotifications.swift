@@ -128,7 +128,9 @@ enum MacUploadNotificationFormatter {
             return MacUploadNotificationPayload(
                 title: L10n.tr("上传失败"),
                 subtitle: subtitle,
-                body: L10n.tr("\(completion.failed) 个文件上传失败，点击查看详情"),
+                body: completion.failed == 1
+                    ? L10n.tr("1 个文件上传失败 · 点击查看详情")
+                    : L10n.tr("\(completion.failed) 个文件上传失败 · 点击查看详情"),
                 categoryIdentifier: nil,
                 succeededRecordIDs: []
             )

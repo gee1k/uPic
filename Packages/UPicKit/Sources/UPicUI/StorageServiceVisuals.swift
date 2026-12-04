@@ -22,12 +22,12 @@ struct StorageService: Identifiable, Hashable {
         .init(id: "amazon", pluginID: "app.upic.s3", name: "Amazon S3", subtitle: L10n.tr("AWS 对象存储"), brand: "amazon"),
         .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
         .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: "s3"),
-        .init(id: "oss", pluginID: "app.upic.oss", name: "Alibaba Cloud OSS", subtitle: "", brand: "alibabacloud"),
-        .init(id: "cos", pluginID: "app.upic.cos", name: "Tencent Cloud COS", subtitle: "", brand: "tencent"),
-        .init(id: "qiniu", pluginID: "app.upic.qiniu", name: "Qiniu Kodo", subtitle: "", brand: "qiniu"),
+        .init(id: "oss", pluginID: "app.upic.oss", name: L10n.tr("阿里云 OSS"), subtitle: "", brand: "alibabacloud"),
+        .init(id: "cos", pluginID: "app.upic.cos", name: L10n.tr("腾讯云 COS"), subtitle: "", brand: "tencent"),
+        .init(id: "qiniu", pluginID: "app.upic.qiniu", name: L10n.tr("七牛云 Kodo"), subtitle: "", brand: "qiniu"),
         .init(id: "github", pluginID: "app.upic.github", name: "GitHub", subtitle: "", brand: "github"),
         .init(id: "imgur", pluginID: "app.upic.imgur", name: "Imgur", subtitle: "", brand: "imgur"),
-        .init(id: "lsky", pluginID: "app.upic.lsky", name: "Lsky Pro", subtitle: "", brand: "lsky"),
+        .init(id: "lsky", pluginID: "app.upic.lsky", name: L10n.tr("兰空图床（Lsky Pro）"), subtitle: "", brand: "lsky"),
         .init(id: "see", pluginID: "app.upic.see", name: "S.EE", subtitle: "", brand: "see"),
         .init(id: "webdav", pluginID: "app.upic.webdav", name: "WebDAV", subtitle: "", brand: "webdav"),
         .init(id: "custom-http", pluginID: "app.upic.custom-http", name: L10n.tr("自定义 HTTP"), subtitle: "", brand: "custom-http")
@@ -85,6 +85,25 @@ struct StorageService: Identifiable, Hashable {
         let manifest = plugin.localizedManifest()
         let brand = manifest.id == "app.upic.s3" ? "s3" : presets.first { $0.pluginID == manifest.id }?.brand
         return .init(id: manifest.id, pluginID: manifest.id, name: manifest.name, subtitle: manifest.description, brand: brand)
+    }
+
+    func destinationSubtitle(for destination: Destination, state: ConfigurationState) -> String {
+        let matchesServiceName = destination.name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .localizedCaseInsensitiveCompare(name) == .orderedSame
+        if state != .ready {
+            return matchesServiceName ? state.label : "\(name) · \(state.label)"
+        }
+        if let address = destination.configuration["publicBaseURL"],
+           let host = URL(string: address)?.host, !host.isEmpty {
+            return matchesServiceName ? host : "\(name) · \(host)"
+        }
+        if matchesServiceName,
+           let endpoint = destination.configuration["endpoint"],
+           let host = URL(string: endpoint)?.host, !host.isEmpty {
+            return host
+        }
+        return name
     }
 }
 

@@ -11,6 +11,6 @@
   "fields.username.help": "HTTP Basic 认证用户名。",
   "fields.password.label": "密码",
   "fields.password.help": "登录密码或应用专用密码。",
-  "fields.createDirectories.label": "自动创建目录 (MKCOL)",
+  "fields.createDirectories.label": "自动创建目录（MKCOL）",
   "fields.createDirectories.help": "上传前通过 MKCOL 自动创建缺失的父目录。"
 }

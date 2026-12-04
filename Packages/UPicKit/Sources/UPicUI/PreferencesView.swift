@@ -207,7 +207,7 @@ struct PreferencesView: View {
                 Picker(selection: $state.preferences.outputFormat) {
                     ForEach(OutputFormat.allCases, id: \.self) { Text($0.label).tag($0) }
                 } label: {
-                    settingsRowLabel(L10n.tr("复制格式"), symbol: "link", color: UPicTheme.brandAzure)
+                    settingsRowLabel(L10n.tr("链接格式"), symbol: "link", color: UPicTheme.brandAzure)
                 }
                 .disabled(!preferencesReady)
                 if state.preferences.outputFormat == .custom {

@@ -96,7 +96,7 @@ public struct RootView: View {
             }
         }
         #endif
-        .alert(L10n.tr("未能完成操作"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert(L10n.tr("未能完成操作"), isPresented: Binding(get: { model.error != nil && model.modalErrorPresenterCount == 0 }, set: { if !$0 { model.error = nil } })) {
             Button(L10n.tr("好"), role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
         .task { await model.start() }

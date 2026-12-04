@@ -1,7 +1,7 @@
 {
   "id": "app.upic.lsky",
-  "name": "兰空图床 (Lsky Pro)",
-  "version": "1.0.0",
+  "name": "兰空图床（Lsky Pro）",
+  "version": "1.0.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "连接自建兰空图床（Lsky Pro v2）。",
@@ -24,11 +24,11 @@
   "fields": [
     {
       "id": "endpoint",
-      "label": "图床地址",
+      "label": "服务地址",
       "type": "text",
       "required": true,
       "placeholder": "https://img.example.com",
-      "help": "图床站点 HTTPS 根地址（不含 /api/v1/upload）。"
+      "help": "站点 HTTPS 根地址（不含 /api/v1/upload）。"
     },
     {
       "id": "token",

@@ -65,7 +65,7 @@ final class LocalizationUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["destination.form"].firstMatch.waitForNonExistence(timeout: 5))
 
         selectPage(copy("设置", "Settings"), app)
-        assertText(copy("复制格式", "Copy Format"), app)
+        assertText(copy("链接格式", "Link Format"), app)
         capture(language + "-settings", app)
         #if os(macOS)
         selectPage(copy("插件", "Plugins"), app)

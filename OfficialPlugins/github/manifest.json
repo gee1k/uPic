@@ -1,10 +1,10 @@
 {
   "id": "app.upic.github",
   "name": "GitHub",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "通过 GitHub Contents API 上传到仓库，支持 jsDelivr 或自定义 CDN 域名。",
+  "description": "上传到 GitHub 仓库，支持 jsDelivr 或自定义 CDN 域名。",
   "homepage": "https://docs.github.com/en/rest/repos/contents",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.github.json",
   "entry": "plugin.js",

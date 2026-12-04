@@ -62,7 +62,7 @@ enum SyncStatusPresentation {
     static func macScopeDescription(for phase: LibrarySyncStatus.Phase?) -> String {
         switch phase {
         case nil: L10n.tr("正在检查 iCloud 与本机资料库。")
-        case .localOnly: L10n.tr("当前资料库仅保存在这台 Mac。原文件不占用 iCloud 空间。")
+        case .localOnly: L10n.tr("当前资料库仅保存在这台 Mac。")
         case .waitingForAccount: L10n.tr("登录 iCloud 后，配置、访问凭据和历史将自动同步。原文件不占用 iCloud 空间。")
         case .ready, .syncing: L10n.tr("配置、访问凭据和历史自动同步。原文件不占用 iCloud 空间。")
         case .error: L10n.tr("请在同步详情中查看当前问题。已有配置和历史会保留在本机。")
@@ -112,6 +112,7 @@ public struct ExternalOpenResult {
     public private(set) var pluginIssues: [PluginCatalogIssue] = []
     public var selectedDestinationID: UUID?
     public var error: String?
+    var modalErrorPresenterCount = 0
     public private(set) var syncPhase: LibrarySyncStatus.Phase?
     public var syncStatus: String { SyncStatusPresentation.detailTitle(for: syncPhase) }
     public private(set) var syncMessage: String?

@@ -175,9 +175,9 @@ struct MacImageProcessingOptionsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text(L10n.tr("输出格式"))
+                Text(L10n.tr("图片格式"))
                 Spacer(minLength: 8)
-                Picker(L10n.tr("输出格式"), selection: $outputFormat) {
+                Picker(L10n.tr("图片格式"), selection: $outputFormat) {
                     ForEach(ImageFormatPresentation.orderedFormats, id: \.self) { format in
                         Text(format.label).tag(format)
                     }
@@ -284,7 +284,7 @@ struct ImageProcessingOptionsEditor: View {
     }
 
     var body: some View {
-        Picker(L10n.tr("输出格式"), selection: $outputFormat) {
+        Picker(L10n.tr("图片格式"), selection: $outputFormat) {
             ForEach(ImageFormatPresentation.orderedFormats, id: \.self) { format in
                 Text(format.label).tag(format)
             }

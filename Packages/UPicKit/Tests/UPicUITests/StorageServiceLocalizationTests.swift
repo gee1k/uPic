@@ -70,6 +70,31 @@ struct StorageServiceLocalizationTests {
         }
     }
 
+    @Test func destinationSubtitleOmitsRedundantServiceNameWhenNamesMatch() {
+        let r2 = StorageService.presets.first { $0.id == "r2" }!
+        let defaultNamed = Destination(
+            name: "Cloudflare R2",
+            pluginID: "app.upic.s3",
+            configuration: [
+                StorageService.presentationKey: "r2",
+                "publicBaseURL": "https://cdn.example.com"
+            ]
+        )
+        #expect(r2.destinationSubtitle(for: defaultNamed, state: .ready) == "cdn.example.com")
+        #expect(r2.destinationSubtitle(for: defaultNamed, state: .missing) == ConfigurationState.missing.label)
+
+        let customNamed = Destination(
+            name: "Work Assets",
+            pluginID: "app.upic.s3",
+            configuration: [
+                StorageService.presentationKey: "r2",
+                "publicBaseURL": "https://assets.example.com"
+            ]
+        )
+        #expect(r2.destinationSubtitle(for: customNamed, state: .ready) == "Cloudflare R2 · assets.example.com")
+        #expect(r2.destinationSubtitle(for: customNamed, state: .missing) == "Cloudflare R2 · \(ConfigurationState.missing.label)")
+    }
+
     private func package(id: String, name: String, displayName: String, description: String) -> PluginPackage {
         let manifest = PluginManifest(id: id, name: name, sdkVersion: 2,
             description: "Inline fallback", requiredCapabilities: ["metadata.localization"],

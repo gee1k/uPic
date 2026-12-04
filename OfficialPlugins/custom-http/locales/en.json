@@ -15,7 +15,7 @@
   "fields.bodyMode.options.json-base64.label": "JSON (Base64)",
   "fields.fileField.label": "File Field Name",
   "fields.fileField.placeholder": "file",
-  "fields.fileField.help": "Field name for multipart or JSON-Base64 uploads (ignored for raw binary).",
+  "fields.fileField.help": "Field name for multipart or JSON (Base64) uploads (ignored for raw binary).",
   "fields.authorization.label": "Authorization Secret",
   "fields.authorization.placeholder": "Bearer your-token",
   "fields.authorization.help": "Optional secret; sent as Authorization header unless referenced via {{authorization}}.",
@@ -24,7 +24,7 @@
   "fields.headersJSON.help": "Optional JSON object; supports {{authorization}}, {{filename}}, {{mimeType}}.",
   "fields.extraFieldsJSON.label": "Extra Fields (JSON)",
   "fields.extraFieldsJSON.placeholder": "{\"folder\": \"uploads\"}",
-  "fields.extraFieldsJSON.help": "Optional JSON object for multipart/JSON-Base64; supports {{authorization}}, {{filename}}, {{objectKey}}, {{mimeType}}.",
+  "fields.extraFieldsJSON.help": "Optional JSON object for multipart or JSON (Base64); supports {{authorization}}, {{filename}}, {{objectKey}}, {{mimeType}}.",
   "fields.responseURLTemplate.label": "Response URL Path / Template",
   "fields.responseURLTemplate.placeholder": "data.url or https://cdn.example.com/{{data.path}}",
   "fields.responseURLTemplate.help": "JSON path (e.g. data.url) or URL template (e.g. https://cdn.example.com/{{data.key}})."

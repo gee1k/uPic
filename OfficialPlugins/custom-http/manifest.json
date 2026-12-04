@@ -1,10 +1,10 @@
 {
   "id": "app.upic.custom-http",
   "name": "自定义 HTTP 接口",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "连接任意自定义 HTTPS 上传接口，支持自定义请求头与 JSON 结果提取。",
+  "description": "连接任意自定义 HTTPS 上传接口，支持 POST/PUT、自定义请求头与 JSON 结果提取。",
   "homepage": "https://github.com/gee1k/uPic/tree/main/OfficialPlugins/custom-http",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.custom-http.json",
   "entry": "plugin.js",
@@ -66,7 +66,7 @@
         },
         {
           "value": "json-base64",
-          "label": "JSON (Base64)"
+          "label": "JSON（Base64）"
         }
       ]
     },
@@ -86,11 +86,11 @@
       "required": false,
       "credentialRole": "secret",
       "placeholder": "Bearer your-token",
-      "help": "可选密文；未在下方引用 {{authorization}} 时自动作为 Authorization 头发送。"
+      "help": "可选密钥；未在下方引用 {{authorization}} 时自动作为 Authorization 头发送。"
     },
     {
       "id": "headersJSON",
-      "label": "自定义请求头 (JSON)",
+      "label": "自定义请求头（JSON）",
       "type": "text",
       "required": false,
       "multiline": true,
@@ -99,7 +99,7 @@
     },
     {
       "id": "extraFieldsJSON",
-      "label": "附加字段 (JSON)",
+      "label": "附加字段（JSON）",
       "type": "text",
       "required": false,
       "multiline": true,

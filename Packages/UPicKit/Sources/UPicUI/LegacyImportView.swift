@@ -573,9 +573,9 @@ struct LegacyImportView: View {
 
     private func cleanupConfirmationMessage(for summary: LegacyOnDeviceSummary) -> String {
         if summary.unsupportedHostCount > 0 {
-            return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和云端文件。旧版中还有 \(summary.unsupportedHostCount) 个未转换的存储服务，清理后将无法恢复。")
+            return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。旧版中还有 \(summary.unsupportedHostCount) 个未转换的存储服务，清理后将无法恢复。")
         }
-        return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和云端文件。此操作无法撤销。")
+        return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。此操作无法撤销。")
     }
 
     private var importLifecycle: ImportLifecycle {

@@ -297,7 +297,7 @@ extension PluginsView {
             Form {
                 Section {
                     HStack(alignment: .top, spacing: 14) {
-                        IOSTintedSymbolBadge(symbol: "checkmark.shield.fill", color: .orange, size: 44)
+                        IOSTintedSymbolBadge(symbol: "exclamationmark.shield.fill", color: .orange, size: 44)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(L10n.tr("请逐个核对权限与更新来源，勾选即表示信任对应版本。"))
                                 .font(.subheadline)
@@ -483,7 +483,7 @@ extension PluginsView {
                         .tag(candidate.manifest.version)
                         .disabled(unavailableVersions.contains(versionKey(candidate)))
                 }
-            }.labelsHidden().frame(width: 156, alignment: .trailing).disabled(!trustStateLoaded || busy.contains(plugin.manifest.id))
+            }.labelsHidden().frame(minWidth: 160, maxWidth: 220, alignment: .trailing).disabled(!trustStateLoaded || busy.contains(plugin.manifest.id))
                 .accessibilityIdentifier("plugin.version.selection")
         }
     }
@@ -522,7 +522,9 @@ extension PluginsView {
                     .keyboardShortcut(.defaultAction).disabled(installing || packageURL(remoteURL) == nil)
             }
         }.background(MacCanvasBackground())
-            .frame(width: 480, height: 292).interactiveDismissDisabled(installing)
+            .frame(width: 480)
+            .frame(minHeight: 292)
+            .interactiveDismissDisabled(installing)
     }
 
     private func desktopPermissionReview(_ plugin: PluginPackage) -> some View {
@@ -686,7 +688,7 @@ private struct PluginPermissionDetails: View {
                         ForEach(plugin.manifest.endpointFields, id: \.self) { id in
                             HStack(spacing: 6) {
                                 Image(systemName: "slider.horizontal.3").font(.caption2).foregroundStyle(.secondary)
-                                Text(L10n.tr("配置中的 \(plugin.localizedManifest().fields.first { $0.id == id }?.label ?? id)"))
+                                Text(L10n.tr("配置中的“\(plugin.localizedManifest().fields.first { $0.id == id }?.label ?? id)”"))
                                     .font(.callout)
                             }
                         }
@@ -757,7 +759,7 @@ private struct PluginPermissionDetails: View {
                             Image(systemName: "slider.horizontal.3")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-                            Text(L10n.tr("配置中的 \(plugin.localizedManifest().fields.first { $0.id == id }?.label ?? id)"))
+                            Text(L10n.tr("配置中的“\(plugin.localizedManifest().fields.first { $0.id == id }?.label ?? id)”"))
                                 .font(.subheadline)
                         }
                     }

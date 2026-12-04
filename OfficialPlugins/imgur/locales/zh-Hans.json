@@ -7,5 +7,5 @@
   "fields.clientID.label": "Client ID",
   "fields.clientID.help": "使用 Client ID 认证时填写。",
   "fields.accessToken.label": "Access Token",
-  "fields.accessToken.help": "使用 Access Token 认证时填写，不支持自动续期。"
+  "fields.accessToken.help": "使用 Access Token 认证时填写，不支持自动刷新。"
 }

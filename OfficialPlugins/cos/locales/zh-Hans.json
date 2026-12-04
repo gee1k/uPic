@@ -2,7 +2,7 @@
   "plugin.name": "腾讯云 COS",
   "plugin.description": "上传到腾讯云 COS 存储桶，使用自定义域名分享。",
   "fields.endpoint.label": "上传地址",
-  "fields.endpoint.help": "含 APPID 的存储桶 HTTPS Endpoint（不含路径）。",
+  "fields.endpoint.help": "含 APPID 的存储桶 HTTPS 访问域名（不含路径）。",
   "fields.endpoint.placeholder": "https://my-bucket-1250000000.cos.ap-guangzhou.myqcloud.com",
   "fields.publicBaseURL.label": "公开访问地址",
   "fields.publicBaseURL.help": "对应存储桶的公开访问或 CDN HTTPS 地址。",

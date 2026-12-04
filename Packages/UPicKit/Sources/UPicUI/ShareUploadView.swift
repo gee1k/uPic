@@ -407,12 +407,14 @@ public struct ShareUploadView: View {
                                     }
                                 }
                                 Spacer(minLength: 8)
-                                MacMetadataPill(
-                                    text: state.label,
-                                    symbol: state == .ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                    tint: state == .ready ? .green : .orange,
-                                    prominent: true
-                                )
+                                if state != .ready {
+                                    MacMetadataPill(
+                                        text: state.label,
+                                        symbol: "exclamationmark.triangle.fill",
+                                        tint: .orange,
+                                        prominent: true
+                                    )
+                                }
                             }
                             if session.supportsCompressionToggle {
                                 Divider()
@@ -642,7 +644,7 @@ struct IOSShareResults: View {
         }
         if !successfulOutput.isEmpty {
             Section {
-                ShareCopyButton(title: jobs.count == 1 ? L10n.tr("复制链接") : L10n.tr("复制全部成功链接"),
+                ShareCopyButton(title: jobs.count == 1 ? L10n.tr("复制链接") : L10n.tr("复制全部链接"),
                                 hint: jobs.count == 1 ? (jobs.first?.filename ?? "") : L10n.tr("按所选文件顺序合并"),
                                 identifier: "share.copySuccessful", isFormRow: true, action: copyAll)
                 ShareLink(item: successfulOutput) {
@@ -727,9 +729,22 @@ struct ShareCopyButton: View {
             feedback.record(success: action())
         } label: {
             #if os(iOS)
-            FormActionLabel(title: feedback.isCopied ? L10n.tr("已复制") : title,
-                            symbol: feedback.isCopied ? "checkmark" : "doc.on.doc")
-                .frame(minHeight: isFormRow ? nil : 44)
+            if prominent && !isFormRow {
+                HStack(spacing: 8) {
+                    Image(systemName: feedback.isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.body.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(feedback.isCopied ? L10n.tr("已复制") : title)
+                        .font(.body.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            } else {
+                FormActionLabel(title: feedback.isCopied ? L10n.tr("已复制") : title,
+                                symbol: feedback.isCopied ? "checkmark" : "doc.on.doc")
+                    .frame(minHeight: isFormRow ? nil : 44)
+            }
             #else
             Label(feedback.isCopied ? L10n.tr("已复制") : title,
                   systemImage: feedback.isCopied ? "checkmark" : "doc.on.doc")
