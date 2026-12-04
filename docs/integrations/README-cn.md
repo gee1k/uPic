@@ -46,7 +46,7 @@
 
 ### 在 Typora 中指定特定图床
 
-在「快捷指令」App 中复制 **`通过 uPic 上传`** 并重命名（例如 **`上传到博客 R2`**），把其中 **上传目标** 固定为对应图床，然后将 Typora 命令改为：
+在「快捷指令」App 中复制 **`通过 uPic 上传`** 并重命名（例如 **`上传到博客 R2`**），把其中 **上传目标** 固定为对应图床（保留末尾的「合并文本」与「停止并输出」动作），然后将 Typora 命令改为：
 
 ```sh
 /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -s "上传到博客 R2"

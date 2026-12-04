@@ -30,8 +30,8 @@ Repo-specific invariants and non-obvious traps for AI agents working on uPic. Fo
 
 ## macOS Integrations & Shortcuts
 
-- `Scripts/upic-upload.sh` is copied into `uPic.app/Contents/Resources/` with mode `0644` (non-executable for Mac App Store review) and invoked as `/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh`. Standalone executable scripts are exported via Settings with `0755`.
-- `Config/Shortcuts/*.shortcut` are Apple-signed archives. If `UploadToUPic` AppIntent parameters change, regenerate via `python3 Scripts/generate-shortcuts.py` on an iCloud-signed-in Mac and verify zero personal account/email strings appear in `strings Config/Shortcuts/*.shortcut`.
+- `Scripts/upic-upload.sh` is copied into `uPic.app/Contents/Resources/` with mode `0644` (non-executable for Mac App Store review) and invoked as `/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh`. Standalone executable scripts are exported via Settings with `0755`. `shortcuts run -o <file>` **must** pass `--output-type public.plain-text` (never `public.utf8-plain-text`, which macOS `shortcuts` silently drops without writing the output file).
+- `Config/Shortcuts/*.shortcut` are Apple-signed archives that **must** chain `UploadToUPic` → `is.workflow.actions.text.combine` (`New Lines`) → `is.workflow.actions.output` so `shortcuts run` emits uploaded URLs. If `UploadToUPic` AppIntent parameters change, regenerate via `python3 Scripts/generate-shortcuts.py` on an iCloud-signed-in Mac and verify zero personal account/email strings appear in `strings Config/Shortcuts/*.shortcut`.
 
 ## Verification & Safety
 

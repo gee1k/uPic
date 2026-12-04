@@ -46,7 +46,7 @@ Open **uPic → Settings → Integrations**:
 
 ### Targeting a Specific Destination in Typora
 
-Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`Upload to Blog R2`** and select your blog bucket in **Destination**), then set Typora's Custom Command to:
+Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`Upload to Blog R2`** and select your blog bucket in **Destination**, keeping the trailing **Combine Text** and **Stop and Output** actions), then set Typora's Custom Command to:
 
 ```sh
 /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -s "Upload to Blog R2"

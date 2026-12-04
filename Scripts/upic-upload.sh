@@ -207,7 +207,7 @@ run_shortcut_once() {
   for f in "$@"; do
     cmd+=(-i "$f")
   done
-  cmd+=(-o "$out_file" --output-type public.utf8-plain-text)
+  cmd+=(-o "$out_file" --output-type public.plain-text)
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     printf '[dry-run]' >&2
@@ -237,7 +237,7 @@ run_shortcut_once() {
   elif [[ -n "$stdout_fallback" ]]; then
     printf '%s\n' "$stdout_fallback"
   else
-    die "shortcut \"$shortcut\" produced no output."
+    die "shortcut \"$shortcut\" produced no output (ensure it ends with \"Stop and Output\" / \"停止并输出\", or re-add it from uPic -> Settings -> Integrations)."
   fi
 }
 

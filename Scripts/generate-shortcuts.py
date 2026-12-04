@@ -17,16 +17,25 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "Config" / "Shortcuts"
 
 SHORTCUT_SPECS = [
-    ("Upload with uPic", "8F0C4E12-7A4D-4D62-9B4C-2B6E4F7D9A01"),
-    ("通过 uPic 上传", "8F0C4E12-7A4D-4D62-9B4C-2B6E4F7D9A02"),
+    (
+        "Upload with uPic",
+        "8F0C4E12-7A4D-4D62-9B4C-2B6E4F7D9A01",
+        "8F0C4E12-7A4D-4D62-9B4C-2B6E4F7D9B01",
+    ),
+    (
+        "通过 uPic 上传",
+        "8F0C4E12-7A4D-4D62-9B4C-2B6E4F7D9A02",
+        "8F0C4E12-7A4D-4D62-9B4C-2B6E4F7D9B02",
+    ),
 ]
 
 
-def build_shortcut_plist(action_uuid: str) -> bytes:
+def build_shortcut_plist(action_uuid: str, combine_uuid: str) -> bytes:
     shortcut = {
         "WFWorkflowClientVersion": "3607.0.2",
         "WFWorkflowMinimumClientVersion": 1113,
         "WFWorkflowMinimumClientVersionString": "1113",
+        "WFWorkflowHasOutputFallback": False,
         "WFWorkflowHasShortcutInputVariables": True,
         "WFWorkflowIcon": {
             "WFWorkflowIconStartColor": 463140863,  # Blue
@@ -75,6 +84,39 @@ def build_shortcut_plist(action_uuid: str) -> bytes:
                     "outputFormat": "url",
                 },
             },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.text.combine",
+                "WFWorkflowActionParameters": {
+                    "UUID": combine_uuid,
+                    "WFTextSeparator": "New Lines",
+                    "text": {
+                        "Value": {
+                            "OutputName": "Uploaded Links",
+                            "OutputUUID": action_uuid,
+                            "Type": "ActionOutput",
+                        },
+                        "WFSerializationType": "WFTextTokenAttachment",
+                    },
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.output",
+                "WFWorkflowActionParameters": {
+                    "WFOutput": {
+                        "Value": {
+                            "attachmentsByRange": {
+                                "{0, 1}": {
+                                    "OutputName": "Combined Text",
+                                    "OutputUUID": combine_uuid,
+                                    "Type": "ActionOutput",
+                                },
+                            },
+                            "string": "\ufffc",
+                        },
+                        "WFSerializationType": "WFTextTokenString",
+                    },
+                },
+            },
         ],
     }
     return plistlib.dumps(shortcut, fmt=plistlib.FMT_BINARY)
@@ -84,10 +126,10 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        for name, action_uuid in SHORTCUT_SPECS:
+        for name, action_uuid, combine_uuid in SHORTCUT_SPECS:
             raw_path = tmp_dir / f"{name}.raw.shortcut"
             out_path = OUT_DIR / f"{name}.shortcut"
-            raw_path.write_bytes(build_shortcut_plist(action_uuid))
+            raw_path.write_bytes(build_shortcut_plist(action_uuid, combine_uuid))
             subprocess.run(
                 [
                     "shortcuts",

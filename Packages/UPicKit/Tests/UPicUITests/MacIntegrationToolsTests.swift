@@ -57,5 +57,27 @@ struct MacIntegrationToolsTests {
         let text = try String(contentsOf: target, encoding: .utf8)
         #expect(text.contains("echo ok"))
     }
+
+    @Test func bundledScriptAndShortcutGeneratorPreserveShortcutsCLIOutputContract() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // MacIntegrationToolsTests.swift -> UPicUITests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // UPicKit
+            .deletingLastPathComponent() // Packages
+            .deletingLastPathComponent() // repo root
+        let scriptText = try String(
+            contentsOf: repoRoot.appendingPathComponent("Scripts/upic-upload.sh"),
+            encoding: .utf8
+        )
+        #expect(scriptText.contains("--output-type public.plain-text"))
+        #expect(!scriptText.contains("public.utf8-plain-text"))
+
+        let generatorText = try String(
+            contentsOf: repoRoot.appendingPathComponent("Scripts/generate-shortcuts.py"),
+            encoding: .utf8
+        )
+        #expect(generatorText.contains("is.workflow.actions.text.combine"))
+        #expect(generatorText.contains("is.workflow.actions.output"))
+    }
 }
 #endif
