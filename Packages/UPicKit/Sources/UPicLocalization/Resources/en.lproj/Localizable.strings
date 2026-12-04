@@ -31,7 +31,7 @@
 "%@：%@" = "%@: %@";
 "1 个文件上传失败 · 点击查看详情" = "1 file failed · Click to view details";
 "AWS 对象存储" = "AWS object storage";
-"Alfred 工作流" = "Alfred Workflow";
+"Alfred 官方工作流" = "Official Alfred Workflow";
 "App Store 暂未提供免费体验，请稍后重试。" = "The free trial is currently unavailable in the App Store. Please try again later.";
 "App Store 暂未提供购买项目，请稍后再试。" = "This purchase is not available in the App Store yet. Try again shortly.";
 "Apple · 2001 年" = "Apple · 2001";
@@ -43,11 +43,11 @@
 "Markdown 链接" = "Markdown Link";
 "Obsidian 官方插件" = "Official Obsidian Plugin";
 "R2 填 auto；Amazon S3 填实际区域；MinIO 使用服务端配置的区域。" = "Use auto for R2, your AWS region for S3, or the region configured on your MinIO server.";
-"Raycast 与 Alfred" = "Raycast & Alfred";
-"Raycast 扩展" = "Raycast Extension";
+"Raycast 官方扩展" = "Official Raycast Extension";
 "S3 兼容存储" = "S3-Compatible Storage";
 "Typora 与命令行" = "Typora & Command Line";
-"Typora、Obsidian 与命令行脚本通过快捷指令将本机文件交给 uPic 上传。" = "Typora, Obsidian, and shell scripts send local files to uPic through a Shortcut.";
+"Typora、Obsidian、Raycast、Alfred 文件上传与命令行脚本通过快捷指令将本机文件交给 uPic 上传。" = "Typora, Obsidian, Raycast, Alfred file uploads, and shell scripts send local files to uPic through a Shortcut.";
+"URL Scheme（upic://）" = "URL Scheme (upic://)";
 "URL 路径编码" = "Percent-Encode URL Path";
 "Unix · 1970 年" = "Unix · 1970";
 "credentialRole 只能用于 secret 字段" = "credentialRole is only valid for secret fields";
@@ -112,9 +112,11 @@
 "上传请求过于频繁，请稍后重试" = "Too many upload requests; try again later";
 "上传连接已中断，无法确定存储服务是否收到了文件。请检查远端后再决定是否重试。" = "The connection was interrupted, and it is unclear whether the file arrived. Check your storage service before retrying.";
 "下载 .upicplugin 插件包后需核对来源与访问权限，确认后才会启用。" = "Download the .upicplugin package, then review its source and permissions before enabling.";
-"下载 Obsidian 插件" = "Download Obsidian Plugin";
+"下载 uPic.alfredworkflow 双击导入（兼容 Alfred 5 / 6），内置剪贴板、截图、转存关键词与多文件上传动作。" = "Download uPic.alfredworkflow and double-click to import into Alfred 5 or 6 for clipboard, screenshot, remote URL keywords, and multi-file uploads.";
+"下载工作流" = "Download Workflow";
 "下载并上传" = "Download & Upload";
 "下载并转存网络文件" = "Download and re-host a remote file";
+"下载扩展包" = "Download Package";
 "不保存缩略图" = "Do Not Save Thumbnails";
 "不安全的包内路径" = "Unsafe package path";
 "不转换数字日期" = "Keep Numeric Dates Unchanged";
@@ -156,6 +158,7 @@
 "使用版本" = "Use Version";
 "使用版本 %@" = "Use Version %@";
 "使用系统原生选择器截取窗口或屏幕。" = "Capture a window or display with the system picker.";
+"使用说明" = "Usage Guide";
 "例如：images" = "For example: images";
 "保存" = "Save";
 "保存位置预览" = "Save Location Preview";
@@ -261,7 +264,6 @@
 "取消所有上传" = "Cancel All Uploads";
 "取消登录启动" = "Cancel Launch at Login";
 "取消选择" = "Deselect";
-"可直接安装官方 Raycast 扩展与 Alfred 工作流，或复制下方 upic:// 链接用于自定义工作流：" = "Install the official Raycast extension or Alfred workflow, or copy the upic:// links below:";
 "可读取的目标凭据" = "Accessible Destination Credentials";
 "可选" = "Optional";
 "可选。自动附加在生成链接末尾，用于 CDN 样式处理（如 ?x-oss-process=... 或 !style）。" = "Optional. Appended to generated links for CDN image styles (such as ?x-oss-process=... or !style).";
@@ -288,7 +290,9 @@
 "图片最大尺寸必须大于零。" = "The maximum image dimension must be greater than zero.";
 "图片格式" = "Image Format";
 "图片较大，请在浏览器中查看原图。" = "This image is too large to preview. Open the original in your browser.";
-"在 Typora（Custom Command）或命令行脚本中填入以下命令即可使用：" = "Paste this command into Typora (Custom Command) or shell scripts:";
+"在 Obsidian 社区插件市场搜索“uPic”安装，支持粘贴或拖入图片自动上传、批量上传本地图片与转存网络图片。" = "Search for “uPic” in Obsidian Community Plugins to auto-upload pasted or dropped images, batch-upload local note assets, and re-host remote links.";
+"在 Raycast Store 搜索“uPic”（作者 Svend）安装，内置访达选中文件、本地选图、剪贴板、截图与网络链接转存 5 项命令。" = "Install “uPic” by Svend from the Raycast Store for 5 commands covering Finder selections, file picker, clipboard, screenshots, and remote URL re-hosting.";
+"在 Typora（设置 → 图像 → Custom Command）或命令行脚本中粘贴以下命令即可使用：" = "Paste this command into Typora (Settings → Image → Custom Command) or shell scripts:";
 "在列表中显示" = "Show in List";
 "在浏览器中打开" = "Open in Browser";
 "地址无效。请检查端口是否为 1–65535，并使用存储服务提供的完整地址。" = "Invalid address. Use the complete address from your storage service and a port between 1 and 65535.";
@@ -328,7 +332,6 @@
 "存储空间" = "Bucket";
 "存在多个同名上传目标，请在快捷指令中选择具体的上传目标。" = "Several destinations have this name. Choose a specific destination in Shortcuts.";
 "安装" = "Install";
-"安装 uPic 官方 Obsidian 插件，粘贴或拖入图片即可自动上传，并支持批量上传本地图片与转存网络图片。" = "Install the official uPic Obsidian plugin to auto-upload pasted or dropped images, batch-upload local note images, and re-host remote links.";
 "安装包超过大小限制。请向发布者获取完整且符合要求的版本 %@ 安装包。" = "The package exceeds the size limit. Ask the publisher for a complete, supported package for version %@.";
 "安装插件" = "Install Plugin";
 "安装目录必须是本地目录" = "The installation directory must be local";
@@ -475,11 +478,13 @@
 "所选安装包的版本不符合要求，请重新选择。" = "This package version does not meet the requirements. Choose another package.";
 "所选文件未交给对应的 uPic 应用。请关闭其他版本，重新打开已安装的应用后再试。" = "The files were not sent to this copy of uPic. Quit other copies, open the installed app, and try again.";
 "所需插件版本尚未安装。" = "The required plugin version is not installed.";
+"手动下载" = "Manual Download";
 "打开 uPic" = "Open uPic";
 "打开快捷指令" = "Open Shortcuts";
 "打开插件管理以恢复上传" = "Open plugin settings to restore uploads";
 "打开系统设置" = "Open System Settings";
 "扩展名会按实际上传格式自动补齐。" = "The extension is added automatically to match the uploaded format.";
+"扩展说明" = "Extension Guide";
 "批量审核插件" = "Review Plugins";
 "批量操作" = "Batch Actions";
 "批量链接操作" = "Batch Link Actions";
@@ -990,6 +995,7 @@
 "退出多选" = "Done Selecting";
 "适应画面" = "Fit Screen";
 "适应窗口" = "Fit to Window";
+"适用于 BetterTouchTool、Keyboard Maestro、自定义 Quicklink 或本地脚本，一行链接即可触发上传：" = "Trigger uploads from BetterTouchTool, Keyboard Maestro, custom Quicklinks, or local scripts using the upic:// routes below:";
 "选择" = "Select";
 "选择 JSON 文件…" = "Select JSON File…";
 "选择一个上传目标" = "Select a Destination";

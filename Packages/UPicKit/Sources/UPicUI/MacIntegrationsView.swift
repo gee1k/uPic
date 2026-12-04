@@ -75,9 +75,11 @@ struct MacIntegrationsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             shortcutCard
-            editorsCard
             obsidianCard
-            launchersCard
+            editorsCard
+            raycastCard
+            alfredCard
+            urlSchemeCard
             guideLinkCard
         }
         .onDisappear { clearCopiedTask?.cancel() }
@@ -86,25 +88,18 @@ struct MacIntegrationsView: View {
     private var shortcutCard: some View {
         card(title: L10n.tr("第 1 步：添加快捷指令"), symbol: "square.stack.3d.up.fill", color: .indigo) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.tr("Typora、Obsidian 与命令行脚本通过快捷指令将本机文件交给 uPic 上传。"))
+                Text(L10n.tr("Typora、Obsidian、Raycast、Alfred 文件上传与命令行脚本通过快捷指令将本机文件交给 uPic 上传。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 10) {
-                    Button {
-                        installShortcut()
-                    } label: {
-                        Label(L10n.tr("一键添加快捷指令"), systemImage: "plus.circle.fill")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        shortcutActions
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(UPicTheme.brandAzure)
-                    .accessibilityIdentifier("integrations.addShortcut")
-
-                    Button(L10n.tr("打开快捷指令")) {
-                        openShortcutsApp()
+                    VStack(alignment: .leading, spacing: 8) {
+                        shortcutActions
                     }
-                    .accessibilityIdentifier("integrations.openShortcuts")
                 }
 
                 if let status = shortcutStatus {
@@ -117,10 +112,29 @@ struct MacIntegrationsView: View {
         }
     }
 
+    @ViewBuilder
+    private var shortcutActions: some View {
+        Button {
+            installShortcut()
+        } label: {
+            Label(L10n.tr("一键添加快捷指令"), systemImage: "plus.circle.fill")
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(UPicTheme.brandAzure)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.addShortcut")
+
+        Button(L10n.tr("打开快捷指令")) {
+            openShortcutsApp()
+        }
+        .fixedSize()
+        .accessibilityIdentifier("integrations.openShortcuts")
+    }
+
     private var editorsCard: some View {
         card(title: L10n.tr("Typora 与命令行"), symbol: "doc.text.fill", color: UPicTheme.brandAzure) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.tr("在 Typora（Custom Command）或命令行脚本中填入以下命令即可使用："))
+                Text(L10n.tr("在 Typora（设置 → 图像 → Custom Command）或命令行脚本中粘贴以下命令即可使用："))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +176,7 @@ struct MacIntegrationsView: View {
     private var obsidianCard: some View {
         card(title: L10n.tr("Obsidian 官方插件"), symbol: "puzzlepiece.extension.fill", color: .purple) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.tr("安装 uPic 官方 Obsidian 插件，粘贴或拖入图片即可自动上传，并支持批量上传本地图片与转存网络图片。"))
+                Text(L10n.tr("在 Obsidian 社区插件市场搜索“uPic”安装，支持粘贴或拖入图片自动上传、批量上传本地图片与转存网络图片。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -184,14 +198,6 @@ struct MacIntegrationsView: View {
 
     @ViewBuilder
     private var obsidianLinks: some View {
-        Link(destination: UPicWebsite.obsidianPluginReleases) {
-            Label(L10n.tr("下载 Obsidian 插件"), systemImage: "arrow.down.circle")
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .fixedSize()
-        .accessibilityIdentifier("integrations.obsidianDownload")
-
         Link(destination: UPicWebsite.obsidianPluginGuide(for: locale)) {
             Label(L10n.tr("安装说明"), systemImage: "arrow.up.right")
         }
@@ -199,29 +205,110 @@ struct MacIntegrationsView: View {
         .controlSize(.small)
         .fixedSize()
         .accessibilityIdentifier("integrations.obsidianGuide")
+
+        Link(destination: UPicWebsite.obsidianPluginReleases) {
+            Label(L10n.tr("手动下载"), systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.obsidianDownload")
     }
 
-    private var launchersCard: some View {
-        card(title: L10n.tr("Raycast 与 Alfred"), symbol: "bolt.horizontal.circle.fill", color: .orange) {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.tr("可直接安装官方 Raycast 扩展与 Alfred 工作流，或复制下方 upic:// 链接用于自定义工作流："))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+    private var raycastCard: some View {
+        card(title: L10n.tr("Raycast 官方扩展"), symbol: "bolt.circle.fill", color: .red) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.tr("在 Raycast Store 搜索“uPic”（作者 Svend）安装，内置访达选中文件、本地选图、剪贴板、截图与网络链接转存 5 项命令。"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            launcherLinks
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            launcherLinks
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        raycastLinks
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        raycastLinks
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var raycastLinks: some View {
+        Link(destination: UPicWebsite.raycastExtensionGuide(for: locale)) {
+            Label(L10n.tr("扩展说明"), systemImage: "arrow.up.right")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.raycastGuide")
+
+        Link(destination: UPicWebsite.integrationsReleases) {
+            Label(L10n.tr("下载扩展包"), systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.raycastDownload")
+    }
+
+    private var alfredCard: some View {
+        card(title: L10n.tr("Alfred 官方工作流"), symbol: "bolt.horizontal.circle.fill", color: .orange) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.tr("下载 uPic.alfredworkflow 双击导入（兼容 Alfred 5 / 6），内置剪贴板、截图、转存关键词与多文件上传动作。"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        alfredLinks
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        alfredLinks
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var alfredLinks: some View {
+        Link(destination: UPicWebsite.integrationsReleases) {
+            Label(L10n.tr("下载工作流"), systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.alfredDownload")
+
+        Link(destination: UPicWebsite.alfredWorkflowGuide(for: locale)) {
+            Label(L10n.tr("使用说明"), systemImage: "arrow.up.right")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.alfredGuide")
+    }
+
+    private var urlSchemeCard: some View {
+        card(title: L10n.tr("URL Scheme（upic://）"), symbol: "link.circle.fill", color: .teal) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(L10n.tr("适用于 BetterTouchTool、Keyboard Maestro、自定义 Quicklink 或本地脚本，一行链接即可触发上传："))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 12)
 
                 Divider().padding(.leading, 16)
                 urlRow(id: "url-clipboard", title: L10n.tr("上传剪贴板"), url: "upic://upload-clipboard")
@@ -232,25 +319,6 @@ struct MacIntegrationsView: View {
             }
             .padding(.bottom, 4)
         }
-    }
-
-    @ViewBuilder
-    private var launcherLinks: some View {
-        Link(destination: UPicWebsite.raycastExtensionGuide(for: locale)) {
-            Label(L10n.tr("Raycast 扩展"), systemImage: "arrow.up.right")
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .fixedSize()
-        .accessibilityIdentifier("integrations.raycastGuide")
-
-        Link(destination: UPicWebsite.alfredWorkflowGuide(for: locale)) {
-            Label(L10n.tr("Alfred 工作流"), systemImage: "arrow.down.circle")
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .fixedSize()
-        .accessibilityIdentifier("integrations.alfredGuide")
     }
 
     private var guideLinkCard: some View {
@@ -284,7 +352,9 @@ struct MacIntegrationsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 MacSettingsBadge(symbol: symbol, color: color, size: 22)
-                Text(title).font(.subheadline.weight(.semibold))
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -315,6 +385,7 @@ struct MacIntegrationsView: View {
                 }
             }
             .controlSize(.small)
+            .fixedSize()
             .accessibilityIdentifier("integrations.copy.\(id)")
         }
         .padding(.horizontal, 12)
@@ -331,10 +402,12 @@ struct MacIntegrationsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.callout.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(url)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Button {
@@ -348,6 +421,7 @@ struct MacIntegrationsView: View {
                 }
             }
             .controlSize(.small)
+            .fixedSize()
             .accessibilityIdentifier("integrations.copy.\(id)")
         }
         .padding(.horizontal, 16)

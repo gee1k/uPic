@@ -59,7 +59,7 @@ Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`U
 uPic provides an official Obsidian desktop plugin distributed via **[gee1k/obsidian-upic](https://github.com/gee1k/obsidian-upic)** (source maintained in **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)**) — no third-party uploader plugin required:
 
 1. **Install**:
-   - **Community Plugins / BRAT (Recommended)**: Once listed in Obsidian Community Plugins, search for **uPic** and install directly; for early access today, install via **BRAT** with `gee1k/obsidian-upic`.
+   - **Community Plugins / BRAT (Recommended)**: Search for **uPic** in Obsidian Community Plugins and install directly, or install via **BRAT** using `gee1k/obsidian-upic`.
    - **Manual Install**: Download `manifest.json`, `main.js`, and `styles.css` from [obsidian-upic Releases](https://github.com/gee1k/obsidian-upic/releases/latest) into `<YourVault>/.obsidian/plugins/upic/`, reload Community plugins, and enable **uPic**.
 2. **Verify & Use**: Open **Settings → uPic** — the plugin detects `upic-upload.sh` and your Apple Shortcut automatically (with one-click **Add shortcut** if needed). Click **Test upload** to verify.
 3. **Capabilities**: Auto-upload on paste/drop, File Explorer & editor context menus, **Upload all local images in current note**, **Re-host remote images in current note**, and per-vault Shortcut overrides.
@@ -72,15 +72,15 @@ uPic provides an official Obsidian desktop plugin distributed via **[gee1k/obsid
 
 ### Official Raycast Extension (Recommended)
 
-Install the official uPic Raycast extension from **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/raycast)** for 5 native commands:
+Install **uPic** by **Svend** from the **Raycast Store** (source maintained in **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/raycast)**) for 5 native commands:
 
 - **Upload Selected Files** — Upload selected Finder files and copy URLs
 - **Upload Files** — Pick local files with `URL` / `Markdown` format & Shortcut selector
 - **Upload Clipboard** — Trigger `upic://upload-clipboard` silently
 - **Screenshot & Upload** — Trigger `upic://screenshot`
-- **Re-host Image URL** — Auto-fill clipboard HTTP/HTTPS URL and re-host to a named destination
+- **Re-Host Image URL** — Auto-fill clipboard HTTP/HTTPS URL and re-host to a named destination
 
-Download `uPic-raycast.zip` from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) or read the [Raycast Extension README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README.md).
+You can also download `uPic-raycast.zip` from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases/latest) or read the [Raycast Extension README](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README.md).
 
 ### Quicklinks (Zero Code)
 

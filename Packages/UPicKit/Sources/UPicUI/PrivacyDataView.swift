@@ -19,6 +19,7 @@ enum UPicWebsite {
     }
 
     static let obsidianPluginReleases = URL(string: "https://github.com/gee1k/obsidian-upic/releases/latest")!
+    static let integrationsReleases = URL(string: "https://github.com/gee1k/uPic-Integrations/releases/latest")!
 
     static func obsidianPluginGuide(for locale: Locale) -> URL {
         URL(

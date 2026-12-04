@@ -59,7 +59,7 @@
 uPic 提供独立的官方 Obsidian 桌面端插件（分发仓 **[gee1k/obsidian-upic](https://github.com/gee1k/obsidian-upic)**，源码统一维护于 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/obsidian)**），无需依赖任何第三方图床插件：
 
 1. **安装插件**：
-   - **社区插件市场 / BRAT（推荐）**：上架后可在 Obsidian 社区插件市场直接搜索 **`uPic`** 安装；抢先体验可通过 **BRAT** 添加 `gee1k/obsidian-upic`。
+   - **社区插件市场 / BRAT（推荐）**：在 Obsidian 社区插件市场直接搜索 **`uPic`** 安装，也可通过 **BRAT** 添加 `gee1k/obsidian-upic` 安装。
    - **手动安装**：前往 [obsidian-upic Releases](https://github.com/gee1k/obsidian-upic/releases/latest) 下载 `manifest.json`、`main.js`、`styles.css`，放入 `<你的笔记库>/.obsidian/plugins/upic/` 并在第三方插件中启用 **uPic**。
 2. **验证与使用**：打开 Obsidian → **设置 → uPic**，插件会自动检测 `upic-upload.sh` 与快捷指令状态（未添加可直接在设置页点 **「一键添加快捷指令」**），点击 **「测试上传」** 即可开始使用。
 3. **支持能力**：粘贴/拖入图片自动上传、文件列表与编辑器右键上传、命令面板一键 **上传当前笔记中的所有本地图片** 与 **转存当前笔记中的网络图片**，并可按笔记库指定不同快捷指令目标。
@@ -72,15 +72,15 @@ uPic 提供独立的官方 Obsidian 桌面端插件（分发仓 **[gee1k/obsidia
 
 ### 官方 Raycast 扩展（推荐）
 
-uPic 提供官方 Raycast 扩展（维护于 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/raycast)**），内置 5 项命令：
+在 **Raycast Store** 搜索 **`uPic`**（作者 **`Svend`**）一键安装官方扩展（源码维护于 **[gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations/tree/main/integrations/raycast)**），内置 5 项命令：
 
 - **Upload Selected Files**：直接上传当前访达（Finder）中选中的文件并复制链接
 - **Upload Files**：选择本地文件上传，支持切换 `URL` / `Markdown` 格式与指定快捷指令
 - **Upload Clipboard**：静默上传剪贴板内容
 - **Screenshot & Upload**：调用 uPic 配置的截图方式并上传
-- **Re-host Image URL**：自动读取剪贴板中的 HTTP/HTTPS 链接并转存到指定目标
+- **Re-Host Image URL**：自动读取剪贴板中的 HTTP/HTTPS 链接并转存到指定目标
 
-前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载 `uPic-raycast.zip` 或查阅 [Raycast 扩展说明](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README-cn.md)。
+也可前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases/latest) 下载 `uPic-raycast.zip` 或查阅 [Raycast 扩展说明](https://github.com/gee1k/uPic-Integrations/blob/main/integrations/raycast/README-cn.md)。
 
 ### Quicklinks（零代码快速配置）
 
