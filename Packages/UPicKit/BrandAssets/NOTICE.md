@@ -4,9 +4,10 @@ Used only to identify the storage service selected by the user. Brand names and 
 
 ## Simple Icons artwork
 
-Cloudflare, MinIO, Alibaba Cloud and Imgur marks are from [Simple Icons](https://github.com/simple-icons/simple-icons/tree/1089fb7d2bf0e323f834c205ab76265005a6d5e8/icons), commit `1089fb7d2bf0e323f834c205ab76265005a6d5e8`. The artwork is distributed under CC0 1.0 Universal; full text is in `Simple-Icons-LICENSE.md`. CC0 does not grant trademark rights. Original SVG files are retained here; the app embeds PNG rasterizations at 96 pixels, using their established brand colors.
+Cloudflare, MinIO, Alibaba Cloud, Imgur, and GitHub marks are from [Simple Icons](https://github.com/simple-icons/simple-icons/tree/1089fb7d2bf0e323f834c205ab76265005a6d5e8/icons), commit `1089fb7d2bf0e323f834c205ab76265005a6d5e8`. The artwork is distributed under CC0 1.0 Universal; full text is in `Simple-Icons-LICENSE.md`. CC0 does not grant trademark rights. Original SVG files are retained here; the app embeds PNG rasterizations at 96 pixels, using their established brand colors (GitHub is rendered as a white Invertocat on a dark `#24292F` rounded badge for legibility across light and dark surfaces).
 
 Cloudflare official brand references: https://www.cloudflare.com/press/press-kit/ and https://www.cloudflare.com/trademark/ .
+GitHub official brand references: https://github.com/logos .
 
 ## Official website icons
 
