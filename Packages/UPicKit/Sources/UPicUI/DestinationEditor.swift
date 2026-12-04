@@ -4,7 +4,9 @@ import UniformTypeIdentifiers
 import UPicDomain
 import UPicData
 import UPicPlugins
-#if os(iOS)
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
 import UIKit
 #endif
 
@@ -49,6 +51,10 @@ struct DestinationEditor: View {
     @State private var macTemporaryCredentials = false
     @State private var multilineField: PluginField?
     @State private var showingPluginManager = false
+    @State private var testState: TestUploadState = .idle
+    @State private var testTask: Task<Void, Never>?
+    @State private var testRunID = UUID()
+    @State private var copiedTestURL = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -109,6 +115,15 @@ struct DestinationEditor: View {
 
     private enum DiscardAction { case close, changeService }
 
+    private enum TestUploadState: Equatable {
+        case idle
+        case running
+        case succeeded(DestinationTestOutcome)
+        case failed(String)
+
+        var isRunning: Bool { self == .running }
+    }
+
     private var draft: EditorDraft {
         EditorDraft(name: name, pluginID: pluginID, values: values, apiAddress: apiAddress,
                     bucketName: bucketName, splitEndpoint: splitEndpoint, resize: resize,
@@ -148,6 +163,13 @@ struct DestinationEditor: View {
             #endif
         }
         .interactiveDismissDisabled(preventsInteractiveDismiss)
+        .onAppear {
+            if !embedded { model.modalErrorPresenterCount += 1 }
+        }
+        .onDisappear {
+            cancelTestUpload(clearState: false)
+            if !embedded { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
+        }
         .task {
             if !loaded {
                 if accountGeneration == nil && existing == nil { accountGeneration = model.snapshotGeneration }
@@ -156,13 +178,19 @@ struct DestinationEditor: View {
         }
         .onChange(of: draft) { old, new in
             onDirtyChange?(hasChanges)
+            if old != new {
+                cancelTestUpload(clearState: true)
+            }
             if let validationIssue,
                !validationValue(validationIssue.fieldID, in: old).utf8.elementsEqual(validationValue(validationIssue.fieldID, in: new).utf8) {
                 self.validationIssue = nil
             }
         }
         .onChange(of: saving) { _, value in onSavingChange?(value) }
-        .onChange(of: model.snapshotGeneration) { _, _ in multilineField = nil }
+        .onChange(of: model.snapshotGeneration) { _, _ in
+            multilineField = nil
+            cancelTestUpload(clearState: true)
+        }
         .sheet(isPresented: $showingPluginManager) { PluginManagementSheet(model: model) }
         .sheet(item: $multilineField) { field in
             let editorPluginID = pluginID
@@ -224,16 +252,32 @@ struct DestinationEditor: View {
         #if os(macOS)
         VStack(spacing: 0) {
             editorContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if testState != .idle, existing != nil || selectedService != nil {
+                Divider()
+                macTestUploadBanner
+            }
             DesktopPanelFooter {
                 if saving {
                     ProgressView().controlSize(.small)
                     Text(L10n.tr("正在保存…")).font(.caption).foregroundStyle(.secondary)
                 } else if hasChanges {
                     MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
+                        .fixedSize()
                 }
                 Spacer()
+                if existing != nil || selectedService != nil {
+                    Button {
+                        startTestUpload()
+                    } label: {
+                        Label(L10n.tr("测试上传"), systemImage: "paperplane")
+                    }
+                    .fixedSize()
+                    .disabled(saving || testState.isRunning || plugin == nil || !loaded)
+                    .accessibilityIdentifier("destination.testUpload")
+                }
                 Button(L10n.tr("取消")) { cancel() }
                     .keyboardShortcut(.cancelAction)
+                    .fixedSize()
                     .disabled(saving)
                     .accessibilityIdentifier("destination.cancel")
                 if existing != nil || selectedService != nil {
@@ -241,6 +285,7 @@ struct DestinationEditor: View {
                         .buttonStyle(.borderedProminent)
                         .tint(UPicTheme.brandAzure)
                         .keyboardShortcut(.defaultAction)
+                        .fixedSize()
                         .disabled(saving || plugin == nil || accountGeneration == nil)
                 }
             }
@@ -271,6 +316,10 @@ struct DestinationEditor: View {
     private var embeddedContent: some View {
         VStack(spacing: 0) {
             editorContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if testState != .idle, existing != nil || selectedService != nil {
+                Divider()
+                macTestUploadBanner
+            }
             Divider()
             HStack(spacing: 10) {
                 if saving {
@@ -278,19 +327,118 @@ struct DestinationEditor: View {
                     Text(L10n.tr("正在保存…")).font(.caption).foregroundStyle(.secondary)
                 } else if hasChanges {
                     MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
+                        .fixedSize()
                 }
                 Spacer()
-                Button(L10n.tr("取消")) { cancel() }.keyboardShortcut(.cancelAction).disabled(saving)
+                if existing != nil || selectedService != nil {
+                    Button {
+                        startTestUpload()
+                    } label: {
+                        Label(L10n.tr("测试上传"), systemImage: "paperplane")
+                    }
+                    .fixedSize()
+                    .disabled(saving || testState.isRunning || plugin == nil || !loaded)
+                    .accessibilityIdentifier("destination.testUpload")
+                }
+                Button(L10n.tr("取消")) { cancel() }.keyboardShortcut(.cancelAction).fixedSize().disabled(saving)
                     .accessibilityIdentifier("destination.cancel")
                 Button(saving ? L10n.tr("正在保存…") : L10n.tr("保存")) { Task { await save() } }
                     .buttonStyle(.borderedProminent)
                     .tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction)
+                    .fixedSize()
                     .disabled(saving || plugin == nil || accountGeneration == nil || (existing != nil && !hasChanges))
             }
             .frame(height: 48)
             .padding(.horizontal, 20)
             .background(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+
+    @ViewBuilder
+    private var macTestUploadBanner: some View {
+        switch testState {
+        case .idle:
+            EmptyView()
+        case .running:
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(L10n.tr("正在测试上传…"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(L10n.tr("停止测试")) { cancelTestUpload(clearState: true) }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .accessibilityIdentifier("destination.testUpload.cancel")
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(UPicTheme.brandAzure.opacity(0.08))
+            .accessibilityIdentifier("destination.testUpload.status")
+        case .succeeded(let outcome):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(outcome.statusMessage)
+                    .font(.callout)
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if outcome.cleanup != .cleanedUp {
+                    Button {
+                        copyTestURL(outcome.displayURL)
+                    } label: {
+                        Text(copiedTestURL ? L10n.tr("已复制") : L10n.tr("复制链接"))
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .accessibilityIdentifier("destination.testUpload.copyURL")
+                }
+                Button {
+                    testState = .idle
+                    copiedTestURL = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L10n.tr("关闭"))
+                .accessibilityIdentifier("destination.testUpload.dismiss")
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(Color.green.opacity(0.10))
+            .accessibilityIdentifier("destination.testUpload.status")
+        case .failed(let message):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Text(L10n.tr("测试上传失败：\(message)"))
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button {
+                    testState = .idle
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L10n.tr("关闭"))
+                .accessibilityIdentifier("destination.testUpload.dismiss")
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(Color.red.opacity(0.09))
+            .accessibilityIdentifier("destination.testUpload.status")
         }
     }
     #endif
@@ -305,6 +453,7 @@ struct DestinationEditor: View {
     }
 
     private func finishCancelling() {
+        cancelTestUpload(clearState: true)
         #if os(iOS)
         credentialInputs.finish()
         #endif
@@ -322,6 +471,7 @@ struct DestinationEditor: View {
     }
 
     private func resetSelectedService() {
+        cancelTestUpload(clearState: true)
         selectedService = nil
         selectedServiceDraft = nil
         error = nil
@@ -792,6 +942,96 @@ struct DestinationEditor: View {
                                           maximumDimension: $maximumDimension, compress: $compress,
                                           quality: $quality, convert: $convert, stripLocation: $stripLocation,
                                           outputFormat: $outputFormat)
+            if plugin != nil {
+                Section {
+                    if testState.isRunning {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                                .tint(UPicTheme.brandAzure)
+                            Text(L10n.tr("正在测试上传…"))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Button(L10n.tr("停止测试")) {
+                                cancelTestUpload(clearState: true)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .fixedSize()
+                            .accessibilityIdentifier("destination.testUpload.cancel")
+                        }
+                        .accessibilityIdentifier("destination.testUpload.status")
+                    } else {
+                        Button {
+                            #if os(iOS)
+                            focusedInput = nil
+                            #endif
+                            startTestUpload()
+                        } label: {
+                            HStack(spacing: 12) {
+                                IOSSettingsBadge(symbol: "paperplane.fill", color: UPicTheme.brandAzure, size: 28)
+                                Text(L10n.tr("测试上传"))
+                                    .foregroundStyle(UPicTheme.brandAzure)
+                                    .font(.body.weight(.medium))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .disabled(saving || plugin == nil || !loaded)
+                        .accessibilityIdentifier("destination.testUpload")
+                    }
+
+                    switch testState {
+                    case .succeeded(let outcome):
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                    .padding(.top, 2)
+                                Text(outcome.statusMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.primary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if outcome.cleanup != .cleanedUp {
+                                Button {
+                                    copyTestURL(outcome.displayURL)
+                                } label: {
+                                    Label(copiedTestURL ? L10n.tr("已复制") : L10n.tr("复制链接"),
+                                          systemImage: copiedTestURL ? "checkmark" : "doc.on.doc")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .accessibilityIdentifier("destination.testUpload.copyURL")
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .accessibilityIdentifier("destination.testUpload.status")
+                    case .failed(let message):
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                                .padding(.top, 2)
+                            Text(L10n.tr("测试上传失败：\(message)"))
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2)
+                        .accessibilityIdentifier("destination.testUpload.status")
+                    case .idle, .running:
+                        EmptyView()
+                    }
+                } footer: {
+                    Text(L10n.tr("上传一张 1×1 测试图片验证当前配置，不会写入上传历史。"))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .id("destination.row.testUpload")
+            }
         }
     }
     #endif
@@ -1051,6 +1291,7 @@ struct DestinationEditor: View {
     private func value(_ key: String) -> Binding<String> { Binding(get: { values[key] ?? "" }, set: { values[key] = $0 }) }
 
     private func choose(_ service: StorageService) {
+        cancelTestUpload(clearState: true)
         selectedService = service; pluginID = service.pluginID; name = ""; error = nil; validationIssue = nil; credentialVisibility = [:]
         values = Dictionary(uniqueKeysWithValues: (plugin?.manifest.fields ?? []).compactMap { field in field.defaultValue.map { (field.id, $0) } })
         if service.id == "r2" { values["region"] = "auto" }
@@ -1082,59 +1323,136 @@ struct DestinationEditor: View {
         macTemporaryCredentials = !(values["sessionToken"] ?? "").isEmpty
     }
 
+    private func buildValidatedDestination(
+        plugin: PluginPackage,
+        service: StorageService
+    ) throws -> (destination: Destination, submittedValues: [String: String]) {
+        do { try fileSaveOptions.validate(capability: plugin.manifest.effectiveFileSaveCapability) }
+        catch { throw FieldValidation(fieldID: "fileSave", message: error.localizedDescription) }
+        var submittedValues = values
+        var configuration = existing?.configuration ?? [:]
+        if splitEndpoint && (existing == nil || endpointEdited) {
+            let base = try validatedAddress(apiAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+                                            fieldID: "endpoint", label: service.id == "r2" ? L10n.tr("账户 API 地址") : L10n.tr("服务地址"))
+            let bucket = bucketName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !bucket.isEmpty else { throw FieldValidation(fieldID: "storageBucket", message: L10n.tr("请填写存储桶名称。")) }
+            guard bucket.range(of: #"^[a-z0-9][a-z0-9.\-]*$"#, options: .regularExpression) != nil else {
+                throw FieldValidation(fieldID: "storageBucket", message: L10n.tr("存储桶名称只能包含小写字母、数字、短横线或点。"))
+            }
+            if service.id == "r2" && !base.path.isEmpty && base.path != "/" {
+                throw FieldValidation(fieldID: "endpoint", message: L10n.tr("账户 API 地址不应包含存储桶名称，请将名称填写在下方。"))
+            }
+            submittedValues["endpoint"] = base.appendingPathComponent(bucket).absoluteString
+        }
+        for field in plugin.manifest.fields {
+            if field.type == .secret && !secretFields.contains(where: { $0.id == field.id }) { continue }
+            let raw = submittedValues[field.id] ?? field.defaultValue ?? ""
+            let text = field.type == .secret || field.multiline == true ? raw : raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if fieldIsRequired(field) && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw FieldValidation(fieldID: field.id, message: L10n.tr("请填写\(fieldLabel(field))。"))
+            }
+            // Keep existing addresses byte-for-byte when unrelated fields are edited.
+            // Third-party field semantics belong to their own plugin contract.
+            if isOfficialService && pluginID != "app.upic.custom-http"
+                && submittedValues["allowInsecureHTTP"] != "true"
+                && (field.id == "endpoint" || field.id == "publicBaseURL")
+                && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
+                _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field))
+            }
+            configuration[field.id] = existing?.configuration[field.id] == raw ? raw : text
+        }
+        if existing == nil { configuration[StorageService.presentationKey] = service.id }
+        var destination = existing ?? Destination(name: name, pluginID: pluginID)
+        destination.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? service.name : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        destination.configuration = configuration
+        destination.imageOptions = ImageOptions(
+            maximumDimension: resize ? maximumDimension : nil,
+            jpegQuality: (compress && outputFormat != .png) ? quality : nil,
+            convertHEICToJPEG: outputFormat == .original ? convert : false,
+            removeLocation: stripLocation,
+            outputFormat: outputFormat
+        )
+        destination.fileSaveOptions = fileSaveOptions
+        destination.urlSuffix = urlSuffix.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (destination, submittedValues)
+    }
+
+    private func startTestUpload() {
+        guard loaded, !saving, !testState.isRunning, let plugin, let service else { return }
+        validationIssue = nil
+        error = nil
+        copiedTestURL = false
+
+        let draftDestination: Destination
+        do {
+            draftDestination = try buildValidatedDestination(plugin: plugin, service: service).destination
+        } catch let issue as FieldValidation {
+            validationIssue = issue
+            if issue.fieldID == "sessionToken" { macTemporaryCredentials = true }
+            validationAttempt += 1
+            testState = .idle
+            return
+        } catch {
+            testState = .failed(error.localizedDescription)
+            return
+        }
+
+        cancelTestUpload(clearState: false)
+        let runID = UUID()
+        testRunID = runID
+        testState = .running
+
+        let uploader = DestinationTestUploader(catalog: model.catalog)
+        testTask = Task {
+            do {
+                let outcome = try await uploader.testUpload(destination: draftDestination, plugin: plugin)
+                guard testRunID == runID, !Task.isCancelled else { return }
+                testTask = nil
+                testState = .succeeded(outcome)
+            } catch is CancellationError {
+                guard testRunID == runID else { return }
+                testTask = nil
+                testState = .idle
+            } catch {
+                guard testRunID == runID, !Task.isCancelled else { return }
+                testTask = nil
+                if let urlError = error as? URLError, urlError.code == .cancelled {
+                    testState = .idle
+                    return
+                }
+                testState = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func cancelTestUpload(clearState: Bool) {
+        testRunID = UUID()
+        testTask?.cancel()
+        testTask = nil
+        if clearState {
+            testState = .idle
+            copiedTestURL = false
+        }
+    }
+
+    private func copyTestURL(_ url: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url, forType: .string)
+        #elseif os(iOS)
+        UIPasteboard.general.string = url
+        #endif
+        copiedTestURL = true
+    }
+
     private func save() async {
         guard !saving, let plugin, let service else { return }
         guard let accountGeneration else { error = L10n.tr("资料库尚未就绪，请重新打开此表单。"); return }
+        cancelTestUpload(clearState: true)
         validationIssue = nil; error = nil
         saving = true; defer { saving = false }
         do {
-            do { try fileSaveOptions.validate(capability: plugin.manifest.effectiveFileSaveCapability) }
-            catch { throw FieldValidation(fieldID: "fileSave", message: error.localizedDescription) }
-            var submittedValues = values
-            var configuration = existing?.configuration ?? [:]
-            if splitEndpoint && (existing == nil || endpointEdited) {
-                let base = try validatedAddress(apiAddress.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                fieldID: "endpoint", label: service.id == "r2" ? L10n.tr("账户 API 地址") : L10n.tr("服务地址"))
-                let bucket = bucketName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !bucket.isEmpty else { throw FieldValidation(fieldID: "storageBucket", message: L10n.tr("请填写存储桶名称。")) }
-                guard bucket.range(of: #"^[a-z0-9][a-z0-9.\-]*$"#, options: .regularExpression) != nil else {
-                    throw FieldValidation(fieldID: "storageBucket", message: L10n.tr("存储桶名称只能包含小写字母、数字、短横线或点。"))
-                }
-                if service.id == "r2" && !base.path.isEmpty && base.path != "/" {
-                    throw FieldValidation(fieldID: "endpoint", message: L10n.tr("账户 API 地址不应包含存储桶名称，请将名称填写在下方。"))
-                }
-                submittedValues["endpoint"] = base.appendingPathComponent(bucket).absoluteString
-            }
-            for field in plugin.manifest.fields {
-                if field.type == .secret && !secretFields.contains(where: { $0.id == field.id }) { continue }
-                let raw = submittedValues[field.id] ?? field.defaultValue ?? ""
-                let text = field.type == .secret || field.multiline == true ? raw : raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if fieldIsRequired(field) && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    throw FieldValidation(fieldID: field.id, message: L10n.tr("请填写\(fieldLabel(field))。"))
-                }
-                // Keep existing addresses byte-for-byte when unrelated fields are edited.
-                // Third-party field semantics belong to their own plugin contract.
-                if isOfficialService && pluginID != "app.upic.custom-http"
-                    && submittedValues["allowInsecureHTTP"] != "true"
-                    && (field.id == "endpoint" || field.id == "publicBaseURL")
-                    && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
-                    _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field))
-                }
-                configuration[field.id] = existing?.configuration[field.id] == raw ? raw : text
-            }
-            if existing == nil { configuration[StorageService.presentationKey] = service.id }
-            var destination = existing ?? Destination(name: name, pluginID: pluginID)
-            destination.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? service.name : name.trimmingCharacters(in: .whitespacesAndNewlines)
-            destination.configuration = configuration
-            destination.imageOptions = ImageOptions(
-                maximumDimension: resize ? maximumDimension : nil,
-                jpegQuality: (compress && outputFormat != .png) ? quality : nil,
-                convertHEICToJPEG: outputFormat == .original ? convert : false,
-                removeLocation: stripLocation,
-                outputFormat: outputFormat
-            )
-            destination.fileSaveOptions = fileSaveOptions
-            destination.urlSuffix = urlSuffix.trimmingCharacters(in: .whitespacesAndNewlines)
+            let (destination, submittedValues) = try buildValidatedDestination(plugin: plugin, service: service)
             let intent: DestinationSaveIntent = existing.map { .update(expectedRevision: $0.revision) } ?? .create
             try await model.saveDestination(destination, intent: intent, expectedGeneration: accountGeneration)
             values = submittedValues

@@ -73,6 +73,7 @@
 "一键添加快捷指令" = "Add Shortcut";
 "七牛云 Kodo" = "Qiniu Kodo";
 "上传" = "Upload";
+"上传一张 1×1 测试图片验证当前配置，不会写入上传历史。" = "Uploads a 1×1 test image using the current settings without adding it to your upload history.";
 "上传中" = "Uploading";
 "上传任务" = "Upload Tasks";
 "上传到" = "Upload To";
@@ -173,6 +174,7 @@
 "信任此更新来源" = "Trust This Update Source";
 "信任此版本" = "Trust This Version";
 "信任版本与更新来源" = "Trust Version and Update Source";
+"停止测试" = "Stop Test";
 "停用 %@" = "Disable %@";
 "停用后无法发起新上传，已有配置、历史和进行中的任务会保留。" = "New uploads will stop. Your destinations, history, and existing tasks will be kept.";
 "停用插件" = "Disable Plugin";
@@ -331,6 +333,8 @@
 "存储服务的网关响应异常" = "The storage gateway returned an invalid response";
 "存储服务的网关等待响应超时" = "The storage gateway timed out";
 "存储服务认为上传请求无效，请检查上传目标配置" = "The storage service rejected the upload request; check the destination configuration";
+"存储服务返回了重定向，请检查服务地址" = "The storage service returned a redirect; check the endpoint URL";
+"存储服务返回了错误响应" = "The storage service returned an error response";
 "存储桶名称" = "Bucket Name";
 "存储桶名称只能包含小写字母、数字、短横线或点。" = "Bucket names can contain lowercase letters, numbers, hyphens, and periods only.";
 "存储空间" = "Bucket";
@@ -750,6 +754,7 @@
 "正在接收文件 %@/%@" = "Receiving files %@/%@";
 "正在检查 iCloud 与本机资料库。" = "Checking iCloud and the local library.";
 "正在检查更新…" = "Checking for Updates…";
+"正在测试上传…" = "Testing upload…";
 "正在清理本机旧版数据…" = "Cleaning up legacy data on this device…";
 "正在编辑“%@”" = "Editing “%@”";
 "正在读取 App Store 项目…" = "Loading App Store Products…";
@@ -800,6 +805,13 @@
 "没有收到可上传的文件。" = "No files were received to upload.";
 "没有收到有效的本机文件，请重新在访达中选择。" = "No valid local files were received. Select the files again in Finder.";
 "没有订阅，也不会自动续费。" = "No subscription or automatic renewal.";
+"测试上传" = "Test Upload";
+"测试上传失败（退出码 %@）。" = "Test upload failed (exit code %@).";
+"测试上传失败：%@" = "Test upload failed: %@";
+"测试上传成功，但未能自动清理测试文件：%@" = "Test upload succeeded, but automatic cleanup failed: %@";
+"测试上传成功，已自动清理测试文件。" = "Test upload succeeded and the test file was cleaned up.";
+"测试上传成功：%@" = "Test upload succeeded: %@";
+"测试上传未返回有效链接，请确认已添加快捷指令并配置默认上传目标。" = "Test upload did not return a valid link. Make sure the Shortcut is added and a default destination is configured.";
 "添加" = "Add";
 "添加上传目标" = "Add Destination";
 "添加上传目标，将文件上传到你的存储空间。" = "Add a destination to upload files to your storage.";

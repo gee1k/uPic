@@ -1,6 +1,8 @@
 #if os(macOS)
 import AppKit
+import Foundation
 import SwiftUI
+import UPicDomain
 import UPicLocalization
 import UniformTypeIdentifiers
 
@@ -59,6 +61,239 @@ enum MacIntegrationTools {
         try data.write(to: destination, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
     }
+
+    static func executableScriptPath(
+        bundle: Bundle = .main,
+        fileManager: FileManager = .default
+    ) -> String? {
+        let primary = scriptPath(bundle: bundle)
+        if fileManager.isReadableFile(atPath: primary) {
+            return primary
+        }
+        if let bundled = bundledScriptURL(bundle: bundle)?.path,
+           fileManager.isReadableFile(atPath: bundled) {
+            return bundled
+        }
+        return nil
+    }
+
+    @concurrent
+    static func runTestUpload(
+        scriptPath: String,
+        bashPath: String = "/bin/bash",
+        environment: [String: String]? = nil
+    ) async throws -> String {
+        try Task.checkCancellation()
+        let testID = UUID()
+        let shortID = String(testID.uuidString.lowercased().prefix(8))
+        let workspace = try DestinationTestUploader.makePrivateWorkspace(prefix: "uPicIntegrationTest-")
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let pngURL = try DestinationTestUploader.writeTestPNG(named: "upic-test-\(shortID).png", in: workspace)
+        try Task.checkCancellation()
+
+        let output = try await runProcess(
+            executablePath: bashPath,
+            arguments: [scriptPath, pngURL.path],
+            environment: environment
+        )
+        try Task.checkCancellation()
+        return try parseTestUploadOutput(
+            exitCode: output.exitCode,
+            stdout: output.stdout,
+            stderr: output.stderr
+        )
+    }
+
+    static func parseTestUploadOutput(exitCode: Int32, stdout: String, stderr: String) throws -> String {
+        let trimmedStderr = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedStdout = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if exitCode == 0 {
+            let lines = stdout
+                .split(whereSeparator: \.isNewline)
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if let url = lines.first(where: { isValidHTTPURL($0) }) {
+                return url
+            }
+            if !trimmedStderr.isEmpty {
+                throw UPicError.message(trimmedStderr)
+            }
+            throw UPicError.message(L10n.tr("测试上传未返回有效链接，请确认已添加快捷指令并配置默认上传目标。"))
+        }
+
+        if !trimmedStderr.isEmpty {
+            throw UPicError.message(trimmedStderr)
+        }
+        if !trimmedStdout.isEmpty {
+            throw UPicError.message(trimmedStdout)
+        }
+        throw UPicError.message(L10n.tr("测试上传失败（退出码 \(exitCode)）。"))
+    }
+
+    private static func isValidHTTPURL(_ value: String) -> Bool {
+        guard let url = URL(string: value),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            return false
+        }
+        return true
+    }
+
+    private struct ProcessOutput: Sendable {
+        let exitCode: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    private final class LockedData: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+
+        func set(_ newValue: Data) {
+            lock.withLock { data = newValue }
+        }
+
+        func value() -> Data {
+            lock.withLock { data }
+        }
+    }
+
+    private final class ProcessController: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var cancelled = false
+
+        func start(_ process: Process) throws -> Bool {
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                return false
+            }
+            self.process = process
+            lock.unlock()
+            do {
+                try process.run()
+            } catch {
+                lock.withLock { self.process = nil }
+                throw error
+            }
+            if isCancelled && process.isRunning {
+                process.terminate()
+            }
+            return true
+        }
+
+        func cancel() {
+            let running = lock.withLock { () -> Process? in
+                cancelled = true
+                return process
+            }
+            if let running, running.isRunning {
+                running.terminate()
+            }
+        }
+
+        var isCancelled: Bool {
+            lock.withLock { cancelled }
+        }
+
+        func finish() {
+            lock.withLock { process = nil }
+        }
+    }
+
+    private static func runProcess(
+        executablePath: String,
+        arguments: [String],
+        environment: [String: String]?
+    ) async throws -> ProcessOutput {
+        try Task.checkCancellation()
+        let controller = ProcessController()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: executablePath)
+                process.arguments = arguments
+                if let environment { process.environment = environment }
+                process.standardInput = FileHandle.nullDevice
+
+                let stdoutPipe = Pipe()
+                let stderrPipe = Pipe()
+                process.standardOutput = stdoutPipe
+                process.standardError = stderrPipe
+
+                let stdoutBox = LockedData()
+                let stderrBox = LockedData()
+                let readGroup = DispatchGroup()
+                // Enter for both pipe readers before launching so a fast-exiting child
+                // cannot trigger `readGroup.notify` before the readers are scheduled.
+                readGroup.enter()
+                readGroup.enter()
+
+                process.terminationHandler = { terminated in
+                    readGroup.notify(queue: .global(qos: .utility)) {
+                        controller.finish()
+                        if controller.isCancelled {
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
+                        let outText = String(data: stdoutBox.value(), encoding: .utf8) ?? ""
+                        let errText = String(data: stderrBox.value(), encoding: .utf8) ?? ""
+                        continuation.resume(returning: ProcessOutput(
+                            exitCode: terminated.terminationStatus,
+                            stdout: outText,
+                            stderr: errText
+                        ))
+                    }
+                }
+
+                do {
+                    let started = try controller.start(process)
+                    guard started else {
+                        readGroup.leave()
+                        readGroup.leave()
+                        try? stdoutPipe.fileHandleForReading.close()
+                        try? stdoutPipe.fileHandleForWriting.close()
+                        try? stderrPipe.fileHandleForReading.close()
+                        try? stderrPipe.fileHandleForWriting.close()
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stderrPipe.fileHandleForWriting.close()
+
+                    DispatchQueue.global(qos: .utility).async {
+                        defer { readGroup.leave() }
+                        if let data = try? stdoutPipe.fileHandleForReading.readToEnd() {
+                            stdoutBox.set(data)
+                        }
+                        try? stdoutPipe.fileHandleForReading.close()
+                    }
+                    DispatchQueue.global(qos: .utility).async {
+                        defer { readGroup.leave() }
+                        if let data = try? stderrPipe.fileHandleForReading.readToEnd() {
+                            stderrBox.set(data)
+                        }
+                        try? stderrPipe.fileHandleForReading.close()
+                    }
+                } catch {
+                    readGroup.leave()
+                    readGroup.leave()
+                    controller.finish()
+                    try? stdoutPipe.fileHandleForReading.close()
+                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stderrPipe.fileHandleForReading.close()
+                    try? stderrPipe.fileHandleForWriting.close()
+                    continuation.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            controller.cancel()
+        }
+    }
 }
 
 struct MacIntegrationsView: View {
@@ -67,6 +302,9 @@ struct MacIntegrationsView: View {
     @State private var shortcutStatus: (message: String, isError: Bool)?
     @State private var exportStatus: (message: String, isError: Bool)?
     @State private var clearCopiedTask: Task<Void, Never>?
+    @State private var testingShortcut = false
+    @State private var shortcutTestTask: Task<Void, Never>?
+    @State private var shortcutTestRunID = UUID()
 
     private var uploadCommand: String {
         MacIntegrationTools.customCommand()
@@ -82,7 +320,10 @@ struct MacIntegrationsView: View {
             urlSchemeCard
             guideLinkCard
         }
-        .onDisappear { clearCopiedTask?.cancel() }
+        .onDisappear {
+            clearCopiedTask?.cancel()
+            cancelShortcutTest(clearStatus: false)
+        }
     }
 
     private var shortcutCard: some View {
@@ -102,8 +343,26 @@ struct MacIntegrationsView: View {
                     }
                 }
 
-                if let status = shortcutStatus {
+                if testingShortcut {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(L10n.tr("正在测试上传…"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(L10n.tr("停止测试")) {
+                            cancelShortcutTest(clearStatus: true)
+                        }
+                        .controlSize(.small)
+                        .fixedSize()
+                        .accessibilityIdentifier("integrations.cancelTestUpload")
+                    }
+                    .accessibilityIdentifier("integrations.testUpload.status")
+                } else if let status = shortcutStatus {
                     statusBanner(status.message, isError: status.isError)
+                        .accessibilityIdentifier("integrations.shortcutStatus")
                 }
             }
             .padding(.horizontal, 16)
@@ -129,6 +388,15 @@ struct MacIntegrationsView: View {
         }
         .fixedSize()
         .accessibilityIdentifier("integrations.openShortcuts")
+
+        Button {
+            runShortcutTestUpload()
+        } label: {
+            Label(L10n.tr("测试上传"), systemImage: "paperplane")
+        }
+        .disabled(testingShortcut)
+        .fixedSize()
+        .accessibilityIdentifier("integrations.testUpload")
     }
 
     private var editorsCard: some View {
@@ -429,10 +697,17 @@ struct MacIntegrationsView: View {
     }
 
     private func statusBanner(_ message: String, isError: Bool) -> some View {
-        Label(message, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-            .font(.caption)
-            .foregroundStyle(isError ? .red : .green)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(isError ? .red : .green)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(isError ? .red : .green)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func copyText(_ text: String, id: String) {
@@ -449,6 +724,7 @@ struct MacIntegrationsView: View {
     }
 
     private func installShortcut() {
+        cancelShortcutTest(clearStatus: false)
         guard let url = MacIntegrationTools.bundledShortcutURL(for: locale) else {
             shortcutStatus = (
                 L10n.tr("未找到内置快捷指令，请手动在“快捷指令”中新建“通过 uPic 上传”。"),
@@ -470,6 +746,48 @@ struct MacIntegrationsView: View {
         guard let url = URL(string: "shortcuts://"), NSWorkspace.shared.open(url) else {
             shortcutStatus = (L10n.tr("无法打开“快捷指令”应用。"), true)
             return
+        }
+    }
+
+    private func runShortcutTestUpload() {
+        guard !testingShortcut else { return }
+        guard let scriptPath = MacIntegrationTools.executableScriptPath() else {
+            shortcutStatus = (L10n.tr("未找到内置上传脚本。"), true)
+            return
+        }
+        cancelShortcutTest(clearStatus: false)
+        let runID = UUID()
+        shortcutTestRunID = runID
+        testingShortcut = true
+        shortcutStatus = nil
+
+        shortcutTestTask = Task {
+            do {
+                let url = try await MacIntegrationTools.runTestUpload(scriptPath: scriptPath)
+                guard shortcutTestRunID == runID, !Task.isCancelled else { return }
+                testingShortcut = false
+                shortcutTestTask = nil
+                shortcutStatus = (L10n.tr("测试上传成功：\(url)"), false)
+            } catch is CancellationError {
+                guard shortcutTestRunID == runID else { return }
+                testingShortcut = false
+                shortcutTestTask = nil
+            } catch {
+                guard shortcutTestRunID == runID, !Task.isCancelled else { return }
+                testingShortcut = false
+                shortcutTestTask = nil
+                shortcutStatus = (L10n.tr("测试上传失败：\(error.localizedDescription)"), true)
+            }
+        }
+    }
+
+    private func cancelShortcutTest(clearStatus: Bool) {
+        shortcutTestRunID = UUID()
+        shortcutTestTask?.cancel()
+        shortcutTestTask = nil
+        testingShortcut = false
+        if clearStatus {
+            shortcutStatus = nil
         }
     }
 
