@@ -568,8 +568,11 @@ import UPicUI
     }
 
     private func uploadCapturedImage(_ image: CGImage, using selection: UploadSelection, model: AppModel) async throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(L10n.tr("截图-\(UUID().uuidString).png"))
-        defer { try? FileManager.default.removeItem(at: file) }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upic-capture-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent(L10n.tr("截图-\(AppModel.captureTimestampTag()).png"))
         guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw MacInteractionError.imageWriteFailed
         }
@@ -580,12 +583,16 @@ import UPicUI
 
     private func uploadImagePayload(_ payload: ClipboardImagePayload, isScreenshot: Bool,
                                     using selection: UploadSelection, model: AppModel) async {
+        let timestamp = AppModel.captureTimestampTag()
         let filename = isScreenshot
-            ? L10n.tr("截图-\(UUID().uuidString).\(payload.fileExtension)")
-            : L10n.tr("图片-\(UUID().uuidString).\(payload.fileExtension)")
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        defer { try? FileManager.default.removeItem(at: file) }
+            ? L10n.tr("截图-\(timestamp).\(payload.fileExtension)")
+            : L10n.tr("图片-\(timestamp).\(payload.fileExtension)")
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upic-capture-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
         do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent(filename)
             try payload.data.write(to: file, options: .atomic)
             await model.upload([file], to: selection.destination, expectedGeneration: selection.generation)
         } catch {

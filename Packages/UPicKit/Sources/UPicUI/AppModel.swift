@@ -168,6 +168,7 @@ public struct ExternalOpenResult {
     private var didPrepareStore = false
     private let usesICloud: Bool
     private var copiedBatches: Set<UUID> = []
+    @ObservationIgnored public private(set) var autoCopiedBatchIDs: Set<UUID> = []
     private var clipboardGeneration: UUID?
     public static let groupID = "group.svend.uPic"
 
@@ -306,15 +307,20 @@ public struct ExternalOpenResult {
                     ?? destinations.first?.id
             }
             updateContinuedUpload?(snapshot.jobs)
-            try await refreshPluginInventory()
             #if os(macOS)
-            let copyScopeIDs = uploader.executionScope == .library ? Set<UUID>() : await uploader.ownedResultJobIDs(in: generation)
+            let copyScopeIDs: Set<UUID>
+            if uploader.executionScope == .library {
+                copyScopeIDs = []
+            } else {
+                copyScopeIDs = await uploader.ownedResultJobIDs(in: generation)
+            }
             let batches = Dictionary(grouping: snapshot.jobs, by: \.batchID)
             if clipboardGeneration != generation {
                 // Opening the app or switching accounts must not replace the clipboard
                 // with links from uploads that were already complete before this session.
                 clipboardGeneration = generation
                 copiedBatches = Set(batches.filter { $0.value.allSatisfy(\.state.isTerminal) }.keys)
+                autoCopiedBatchIDs = []
             } else {
                 for (batch, jobs) in batches where !copiedBatches.contains(batch) && jobs.allSatisfy(\.state.isTerminal) {
                     if snapshot.preferences.copyAfterUpload {
@@ -322,6 +328,7 @@ public struct ExternalOpenResult {
                                                                          admittedJobIDs: copyScopeIDs)
                         if !successful.isEmpty {
                             if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, for: job) } }.joined(separator: "\n")) {
+                                autoCopiedBatchIDs.insert(batch)
                                 uploadNotice = L10n.tr("已复制 \(successful.count) 个链接")
                             }
                         }
@@ -331,6 +338,7 @@ public struct ExternalOpenResult {
                 }
             }
             #endif
+            try await refreshPluginInventory()
         } catch { self.error = error.localizedDescription }
         await refreshSyncStatus()
     }
@@ -1067,7 +1075,7 @@ public struct ExternalOpenResult {
                 error = L10n.tr("剪贴板中没有可上传的文件或图片。"); return
             }
             let url = try await TemporaryUploadFiles.write(payload.data,
-                filename: L10n.tr("剪贴板-\(UUID().uuidString).\(payload.fileExtension)"))
+                filename: L10n.tr("剪贴板-\(Self.captureTimestampTag()).\(payload.fileExtension)"))
             defer { TemporaryUploadFiles.cleanUp([url]) }
             guard !Task.isCancelled else { return }
             await upload([url], to: selection?.destination, expectedGeneration: selection?.generation)
@@ -1076,5 +1084,16 @@ public struct ExternalOpenResult {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    public nonisolated static func captureTimestampTag(for date: Date = .now, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return String(
+            format: "%04d%02d%02d-%02d%02d%02d",
+            c.year ?? 0, c.month ?? 0, c.day ?? 0,
+            c.hour ?? 0, c.minute ?? 0, c.second ?? 0
+        )
     }
 }
