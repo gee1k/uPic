@@ -1103,8 +1103,8 @@ struct UploadView: View {
                     } else {
                         ScrollView {
                             activity
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
                         }
                         .background(MacTheme.wellSurface)
                     }
@@ -1280,6 +1280,7 @@ struct UploadView: View {
                 UploadBatchView(model: model, batch: batch)
                 if batch.id != batches.last?.id {
                     Divider()
+                        .padding(.horizontal, 8)
                 }
             }
         }
@@ -1484,7 +1485,7 @@ private struct UploadBatchView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             if batch.jobs.count > 1 {
                 Group {
                     if accessibleLayout {
@@ -1505,10 +1506,32 @@ private struct UploadBatchView: View {
                             batchActions
                         }
                     }
-                }.font(.caption)
+                }
+                .font(.caption)
+                #if os(macOS)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+                #else
+                .padding(.top, 2)
+                .padding(.bottom, 6)
+                #endif
             }
-            ForEach(batch.jobs) { job in JobRow(model: model, job: job) }
-        }.padding(.vertical, 6)
+            ForEach(batch.jobs) { job in
+                if job.id != batch.jobs.first?.id {
+                    #if os(macOS)
+                    Divider()
+                        .padding(.leading, 52)
+                        .padding(.horizontal, 8)
+                    #else
+                    Divider()
+                        .padding(.leading, accessibleLayout ? 0 : 56)
+                    #endif
+                }
+                JobRow(model: model, job: job)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder private var batchActions: some View {
@@ -1654,15 +1677,25 @@ private struct JobRow: View {
                     #if os(iOS)
                     details.padding(.leading, 56)
                     #else
-                    details.padding(.leading, 48)
+                    details.padding(.leading, 52)
                     #endif
                 }
             }
         }.buttonStyle(.borderless)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("upload.job.\(job.id.uuidString)")
+            #if os(macOS)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .macRowHover(radius: 8)
+            #else
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            #endif
         .contextMenu {
             if let url = job.resultURL {
                 Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
