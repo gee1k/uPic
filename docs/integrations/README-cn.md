@@ -136,7 +136,7 @@ open -g "upic://upload-clipboard"
 
 ### 官方 Alfred 工作流（推荐）
 
-前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载 **`uPic.alfredworkflow`** 并双击导入 Alfred 5，无需手动连线即可直接使用：
+前往 [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) 下载 **`uPic.alfredworkflow`** 并双击导入 Alfred（支持 Alfred 5 / 6），无需手动连线即可直接使用：
 
 - 关键词 **`uc`**：上传剪贴板
 - 关键词 **`us`**：截图并上传

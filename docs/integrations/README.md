@@ -136,7 +136,7 @@ open -g "upic://upload-clipboard"
 
 ### Official Alfred Workflow (Recommended)
 
-Download **`uPic.alfredworkflow`** from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) and double-click to import into Alfred 5:
+Download **`uPic.alfredworkflow`** from [uPic-Integrations Releases](https://github.com/gee1k/uPic-Integrations/releases) and double-click to import into Alfred (supports Alfred 5 & 6):
 
 - Keyword **`uc`** — Upload clipboard
 - Keyword **`us`** — Screenshot & upload
