@@ -141,6 +141,7 @@ public struct ExternalOpenResult {
     }
     private var fileSelection: UploadSelection?
     @ObservationIgnored private var fileSelectionTask: Task<Void, Never>?
+    @ObservationIgnored private var filePickerDismissCleanupTask: Task<Void, Never>?
     @ObservationIgnored private var fileSelectionRevision: UUID?
     @ObservationIgnored private var preparationAccessCheck: (@MainActor () async -> Bool)?
     public var uploadNotice: String?
@@ -415,6 +416,11 @@ public struct ExternalOpenResult {
     /// Capture synchronously at button press, then authorize before presenting an
     /// external picker. A request remains reserved until its completion consumes it.
     @discardableResult public func requestFileSelection() -> Task<Void, Never>? {
+        if filePickerDismissCleanupTask != nil, !showFilePicker {
+            // The previous picker already dismissed without delivering completion/cancellation;
+            // release the stale reservation immediately so a new tap is never dropped.
+            invalidateFileSelection()
+        }
         guard fileSelectionRevision == nil, !showFilePicker else { return nil }
         guard let selection = captureUploadSelection() else {
             error = L10n.tr("请先添加并选择一个上传目标。")
@@ -439,6 +445,20 @@ public struct ExternalOpenResult {
         }
         fileSelectionTask = task
         return task
+    }
+
+    /// Defensive fallback when SwiftUI dismisses `.fileImporter` (`showFilePicker: true -> false`)
+    /// without invoking `onCompletion` or `onCancellation`. Waits briefly so a normal completion
+    /// firing right after `isPresented` flips false still consumes the captured selection.
+    public func handleFilePickerDismissed(graceDuration: Duration = .milliseconds(80)) {
+        guard !showFilePicker, let revision = fileSelectionRevision, fileSelection != nil else { return }
+        filePickerDismissCleanupTask?.cancel()
+        filePickerDismissCleanupTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: graceDuration) } catch { return }
+            guard let self, !Task.isCancelled,
+                  self.fileSelectionRevision == revision, !self.showFilePicker else { return }
+            self.invalidateFileSelection()
+        }
     }
 
     /// Consume synchronously in the picker's completion, before starting a Task.
@@ -468,6 +488,7 @@ public struct ExternalOpenResult {
     private func invalidateFileSelection() {
         fileSelectionRevision = nil
         fileSelectionTask?.cancel(); fileSelectionTask = nil
+        filePickerDismissCleanupTask?.cancel(); filePickerDismissCleanupTask = nil
         isPreparingFileSelection = false
         fileSelection = nil
         showFilePicker = false
@@ -579,6 +600,14 @@ public struct ExternalOpenResult {
             error = state.uploadIssue
             return false
         }
+        // Fast path: when entitlement state is already hydrated and grants upload
+        // access (Pro or active trial, live-observed via StoreKitTransactionHub),
+        // avoid blocking picker presentation on a full Transaction.all scan and
+        // redundant second refresh. Actual upload admission in `upload(...)`
+        // still performs a fresh StoreKit entitlement check before enqueuing.
+        if preparationAccessCheck == nil && entitlements.canUpload {
+            return true
+        }
         var accessAllowed = false
         let task = Task { @MainActor in
             if let preparationAccessCheck { accessAllowed = await preparationAccessCheck() }
@@ -654,6 +683,7 @@ public struct ExternalOpenResult {
         catch { return [] }
         guard !Task.isCancelled else { return [] }
         guard entitlements.canUpload else { showPro = true; return [] }
+        uploadNotice = nil
         do {
             let ids = try await uploader.enqueue(files: files, destination: destination, expectedGeneration: generation)
             prepareContinuedUpload?(ids, generation); await refresh()

@@ -87,17 +87,30 @@ public struct RootView: View {
                 ProView(model: model)
             }
         }
-        .fileImporter(isPresented: $model.showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            let selection = model.finishFileSelection()
-            switch result {
-            case .success(let urls):
-                guard let selection else { return }
-                Task { await model.upload(urls, to: selection.destination, expectedGeneration: selection.generation) }
-            case .failure(let error):
-                let cocoaError = error as NSError
-                if !(cocoaError.domain == NSCocoaErrorDomain && cocoaError.code == NSUserCancelledError) {
-                    model.error = error.localizedDescription
+        .fileImporter(
+            isPresented: $model.showFilePicker,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: true,
+            onCompletion: { result in
+                let selection = model.finishFileSelection()
+                switch result {
+                case .success(let urls):
+                    guard let selection else { return }
+                    Task { await model.upload(urls, to: selection.destination, expectedGeneration: selection.generation) }
+                case .failure(let error):
+                    let cocoaError = error as NSError
+                    if !(cocoaError.domain == NSCocoaErrorDomain && cocoaError.code == NSUserCancelledError) {
+                        model.error = error.localizedDescription
+                    }
                 }
+            },
+            onCancellation: {
+                _ = model.finishFileSelection()
+            }
+        )
+        .onChange(of: model.showFilePicker) { wasPresented, isPresented in
+            if wasPresented && !isPresented {
+                model.handleFilePickerDismissed()
             }
         }
         .onChange(of: model.snapshotGeneration) { _, _ in

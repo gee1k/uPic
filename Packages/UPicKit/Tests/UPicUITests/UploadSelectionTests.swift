@@ -501,6 +501,246 @@ final class UploadSelectionTests: XCTestCase {
         XCTAssertEqual(selection.destination, second)
         XCTAssertEqual(selection.generation, model.snapshotGeneration)
     }
+
+    @MainActor func testFilePickerDismissedWithoutCompletionReleasesReservationAndPreservesNormalCompletion() async throws {
+        let fixture = try PickerFixture(); defer { fixture.clean() }
+        try await fixture.installPlugin()
+        let target = try await fixture.destination("Dismissed without completion")
+        await fixture.select(target)
+        let model = fixture.model
+
+        // Case 1: SwiftUI flips showFilePicker false without calling onCompletion/onCancellation;
+        // waiting past the grace window releases the reservation so a second tap succeeds.
+        let first = try XCTUnwrap(model.requestFileSelection())
+        await first.value
+        XCTAssertTrue(model.showFilePicker)
+        XCTAssertNotNil(model.presentedFileSelectionID)
+
+        model.showFilePicker = false
+        model.handleFilePickerDismissed(graceDuration: .milliseconds(25))
+        try await Task.sleep(for: .milliseconds(60))
+
+        let second = try XCTUnwrap(model.requestFileSelection(), "A dismissed fileImporter without completion must not deadlock future taps")
+        await second.value
+        XCTAssertTrue(model.showFilePicker)
+
+        // Case 2: Re-tapping immediately after dismiss (even before the grace window elapses)
+        // releases the stale reservation right away and reopens the picker.
+        model.showFilePicker = false
+        model.handleFilePickerDismissed(graceDuration: .milliseconds(500))
+        let third = try XCTUnwrap(model.requestFileSelection(), "Immediate re-tap after silent dismissal must succeed")
+        await third.value
+        XCTAssertTrue(model.showFilePicker)
+
+        // Case 3: Normal file confirmation sets showFilePicker = false right before onCompletion.
+        // Calling finishFileSelection() synchronously inside onCompletion still consumes the selection.
+        model.showFilePicker = false
+        model.handleFilePickerDismissed(graceDuration: .milliseconds(150))
+        let confirmed = try XCTUnwrap(model.finishFileSelection(), "Normal completion firing after isPresented=false must keep captured selection")
+        XCTAssertEqual(confirmed.destination, target)
+        XCTAssertNil(model.finishFileSelection())
+
+        // Case 4: Explicit onCancellation consumes reservation synchronously for immediate reopen.
+        let fourth = try XCTUnwrap(model.requestFileSelection())
+        await fourth.value
+        _ = model.finishFileSelection() // Simulates .fileImporter(..., onCancellation:)
+        let fifth = try XCTUnwrap(model.requestFileSelection())
+        await fifth.value
+        XCTAssertEqual(model.finishFileSelection()?.destination, target)
+    }
+
+    @MainActor func testPhotosPickerCancelClearsCapturedTargetAndNeverEmitsStaleNotice() async throws {
+        let fixture = try PickerFixture(); defer { fixture.clean() }
+        try await fixture.installPlugin()
+        let target = try await fixture.destination("Photos target")
+        await fixture.select(target)
+        let model = fixture.model
+        let lifecycle = PhotoSelectionLifecycle()
+        lifecycle.dismissGraceDuration = .milliseconds(25)
+
+        let auth = try XCTUnwrap(lifecycle.beginSelection(model: model))
+        await auth.value
+        XCTAssertTrue(lifecycle.showingPhotos)
+        XCTAssertEqual(lifecycle.destination, target)
+        XCTAssertEqual(lifecycle.generation, model.snapshotGeneration)
+
+        // User cancels PhotosPicker without selecting items.
+        lifecycle.showingPhotos = false
+        let cleanup = lifecycle.handlePickerDismissed(itemsAreEmpty: { true })
+
+        // Even an immediate destination edit after closing must not emit a bogus notice.
+        var edited = target
+        edited.name = "Renamed target"
+        edited.revision = UUID()
+        XCTAssertFalse(lifecycle.handleDestinationsChanged([edited], model: model))
+        XCTAssertNil(model.uploadNotice)
+
+        await cleanup?.value
+        XCTAssertNil(lifecycle.destination)
+        XCTAssertNil(lifecycle.generation)
+
+        // Reopening PhotosPicker works immediately after cancellation.
+        let reopen = try XCTUnwrap(lifecycle.beginSelection(model: model))
+        await reopen.value
+        XCTAssertTrue(lifecycle.showingPhotos)
+        XCTAssertEqual(lifecycle.destination, target)
+    }
+
+    @MainActor func testPhotosPickerDismissBeforeSelectionDeliveryKeepsCapturedTarget() async throws {
+        let fixture = try PickerFixture(); defer { fixture.clean() }
+        try await fixture.installPlugin()
+        let target = try await fixture.destination("Photos race target")
+        await fixture.select(target)
+        let model = fixture.model
+        let expectedGeneration = try XCTUnwrap(model.snapshotGeneration)
+        let lifecycle = PhotoSelectionLifecycle()
+        lifecycle.dismissGraceDuration = .milliseconds(200)
+
+        let auth = try XCTUnwrap(lifecycle.beginSelection(model: model))
+        await auth.value
+        XCTAssertTrue(lifecycle.showingPhotos)
+
+        // Real iOS ordering: PhotosPicker flips isPresented = false shortly before delivering photoItems.
+        lifecycle.showingPhotos = false
+        _ = lifecycle.handlePickerDismissed(itemsAreEmpty: { true })
+        try await Task.sleep(for: .milliseconds(15))
+
+        var receivedDestination: Destination?
+        var receivedGeneration: UUID?
+        let prep = try XCTUnwrap(lifecycle.beginPreparation(count: 2) { dest, gen, didPrepareOne in
+            receivedDestination = dest
+            receivedGeneration = gen
+            didPrepareOne()
+            didPrepareOne()
+        })
+        await prep.value
+
+        XCTAssertEqual(receivedDestination, target)
+        XCTAssertEqual(receivedGeneration, expectedGeneration)
+        XCTAssertEqual(lifecycle.preparedCount, 2)
+        XCTAssertNil(lifecycle.destination)
+        XCTAssertNil(lifecycle.generation)
+    }
+
+    @MainActor func testPhotosPickerFailedAuthorizationClearsCapturedTargetImmediately() async throws {
+        let fixture = try PickerFixture(allowed: false); defer { fixture.clean() }
+        try await fixture.installPlugin()
+        let target = try await fixture.destination("Unauthorized photos target")
+        await fixture.select(target)
+        let model = fixture.model
+        let lifecycle = PhotoSelectionLifecycle()
+
+        let auth = try XCTUnwrap(lifecycle.beginSelection(model: model))
+        await auth.value
+
+        XCTAssertFalse(lifecycle.showingPhotos)
+        XCTAssertTrue(model.showPro)
+        XCTAssertNil(lifecycle.destination, "Failed preflight must clear photoDestination so later edits never emit a stale notice")
+        XCTAssertNil(lifecycle.generation)
+        var edited = target
+        edited.revision = UUID()
+        XCTAssertFalse(lifecycle.handleDestinationsChanged([edited], model: model))
+        XCTAssertNil(model.uploadNotice)
+    }
+
+    @MainActor func testPrePickerAuthNeverExposesBottomPreparationDockOrDimsHeroDeck() {
+        // Pre-picker authorization (file or photo) is not part of the bottom dock or hero dimming policy.
+        XCTAssertFalse(UploadPreparationPresentation.shouldShowBottomDock(
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: false,
+            isDownloadingRemoteURL: false
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldShowBottomDock(
+            isPhotoPreparationVisible: true,
+            isDropPreparationVisible: false,
+            isDownloadingRemoteURL: false
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldShowBottomDock(
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: true,
+            isDownloadingRemoteURL: false
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldShowBottomDock(
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: false,
+            isDownloadingRemoteURL: true
+        ))
+        XCTAssertFalse(UploadPreparationPresentation.shouldDimHeroDeck(
+            targetIsReady: true,
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: false
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldDimHeroDeck(
+            targetIsReady: false,
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: false
+        ))
+        XCTAssertEqual(UploadPreparationPresentation.contentPreparationGraceDelay, .milliseconds(200))
+        XCTAssertEqual(UploadPreparationPresentation.slowAuthSpinnerDelay, .milliseconds(350))
+    }
+
+    @MainActor func testCompletedJobRecordResolverAndCompactCompressionFormatting() throws {
+        let target = Destination(name: "Cloudflare R2", pluginID: "app.upic.s3")
+        let succeededID = UUID()
+        let succeededJob = UploadJob(
+            id: succeededID,
+            destination: target,
+            pluginVersion: "1.0.0",
+            filename: "banner.png",
+            stagedFileName: "banner.webp",
+            objectKey: "banner.webp",
+            state: .succeeded,
+            resultURL: "https://cdn.example.invalid/banner.webp",
+            uploadFilename: "banner.webp",
+            originalByteCount: 2_400_000,
+            uploadedByteCount: 186_000
+        )
+
+        // Fallback synthesizes an UploadRecord from succeeded job metadata when history record is absent.
+        let fallback = try XCTUnwrap(UploadJobRecordResolver.resolvedRecord(for: succeededJob, in: []))
+        XCTAssertEqual(fallback.id, succeededID)
+        XCTAssertEqual(fallback.filename, "banner.png")
+        XCTAssertEqual(fallback.url, "https://cdn.example.invalid/banner.webp")
+        XCTAssertEqual(fallback.mimeType, "image/webp")
+        XCTAssertEqual(fallback.originalByteCount, 2_400_000)
+        XCTAssertEqual(fallback.uploadedByteCount, 186_000)
+        XCTAssertEqual(fallback.byteCount, 186_000)
+
+        // Matching live record in model.records takes precedence over fallback.
+        let liveRecord = UploadRecord(
+            id: succeededID,
+            destinationID: target.id,
+            destinationName: target.name,
+            pluginID: target.pluginID,
+            filename: "banner.png",
+            mimeType: "image/webp",
+            byteCount: 186_000,
+            url: "https://cdn.example.invalid/banner.webp",
+            thumbnailName: "thumb-banner.jpg",
+            originalByteCount: 2_400_000,
+            uploadedByteCount: 186_000
+        )
+        XCTAssertEqual(UploadJobRecordResolver.resolvedRecord(for: succeededJob, in: [liveRecord]), liveRecord)
+
+        // Failed job without matching record does not open detail sheet.
+        let failedJob = UploadJob(
+            destination: target,
+            pluginVersion: "1.0.0",
+            filename: "broken.png",
+            stagedFileName: "broken.png",
+            objectKey: "broken.png",
+            state: .failed,
+            errorMessage: "Network failed"
+        )
+        XCTAssertNil(UploadJobRecordResolver.resolvedRecord(for: failedJob, in: []))
+
+        // Compact compression formatting stays concise for narrow rows while matching full summary.
+        let savings = try XCTUnwrap(UploadCompressionFormatting.presentation(for: succeededJob))
+        XCTAssertEqual(savings.compactPercent, "-92%")
+        XCTAssertEqual(savings.full, CompressionSavingsFormatter.format(for: succeededJob))
+        XCTAssertTrue(savings.sizeTransition.contains("→"))
+        XCTAssertNil(UploadCompressionFormatting.presentation(for: failedJob))
+    }
 }
 
 @MainActor private struct PickerFixture {

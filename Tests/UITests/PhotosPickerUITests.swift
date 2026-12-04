@@ -74,6 +74,8 @@ final class PhotosPickerUITests: XCTestCase {
             XCTAssertFalse(destinationButton.frame.intersects(photos.frame), "Destination card must not overlap Choose Photos")
         }
         photos.tap()
+        XCTAssertFalse(app.descendants(matching: .any)["upload.photoAuthorization"].firstMatch.exists,
+                       "Opening PhotosPicker must never flash a pre-picker preparation dock")
         // System PhotosPicker may live in PhotosUIService, whose image elements
         // are not cells in the underlying app's collection view.
         capturePicker("photos-picker-open", app)

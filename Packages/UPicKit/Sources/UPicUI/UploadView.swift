@@ -20,21 +20,16 @@ struct UploadView: View {
     var dropCoordinator: IOSAppDropCoordinator? = nil
     #endif
     @State private var photoItems: [PhotosPickerItem] = []
-    @State private var showingPhotos = false
-    @State private var photoDestination: Destination?
-    @State private var photoGeneration: UUID?
-    @State private var photoPreparation: Task<Void, Never>?
-    @State private var photoAuthorization: Task<Void, Never>?
-    @State private var photoAuthorizationRevision = UUID()
-    @State private var preparedPhotoCount = 0
-    @State private var photoCount = 0
+    @State private var photoSelection = PhotoSelectionLifecycle()
+    @State private var previewRecord: UploadRecord?
+    @State private var detailRecord: UploadRecord?
+    @State private var showSlowAuthSpinner = false
     #if os(iOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var localDropCoordinator = IOSAppDropCoordinator()
-    @State private var showAuthPreparationFeedback = false
-    @State private var previewRecord: UploadRecord?
-    @State private var detailRecord: UploadRecord?
+    @State private var showPhotoPreparationDock = false
+    @State private var showDropPreparationDock = false
     #else
     @State private var targeted = false
     #endif
@@ -43,6 +38,7 @@ struct UploadView: View {
     @State private var legacyOnDeviceSummary: LegacyOnDeviceSummary?
     @State private var editingDestination: Destination?
     @State private var showingRemoteURLSheet = false
+    @State private var resumeProAfterRemoteURLSheet = false
     private var batches: [UploadBatch] { UploadBatch.group(model.jobs) }
     private var destination: Destination? { model.destinations.first { $0.id == model.selectedDestinationID } }
     private var targetIsReady: Bool { model.canUploadToSelectedDestination }
@@ -54,10 +50,16 @@ struct UploadView: View {
                 Task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
             }) { LegacyImportView(model: model, autoLoadOnDevice: true) }
             .sheet(item: $editingDestination) { DestinationEditor(model: model, existing: $0) }
-            .sheet(isPresented: $showingRemoteURLSheet) {
-                RemoteURLUploadSheet(model: model, initialDestinationID: model.selectedDestinationID)
+            .sheet(isPresented: $showingRemoteURLSheet, onDismiss: {
+                if resumeProAfterRemoteURLSheet {
+                    resumeProAfterRemoteURLSheet = false
+                    model.showPro = true
+                }
+            }) {
+                RemoteURLUploadSheet(model: model, initialDestinationID: model.selectedDestinationID) {
+                    resumeProAfterRemoteURLSheet = true
+                }
             }
-            #if os(iOS)
             .sheet(item: $previewRecord) { record in
                 HistoryPreviewView(
                     record: record,
@@ -72,29 +74,57 @@ struct UploadView: View {
             .sheet(item: $detailRecord) { record in
                 HistoryDetailView(model: model, record: record)
             }
+            .onChange(of: isAuthPreflightActive) { _, active in
+                if !active { showSlowAuthSpinner = false }
+            }
+            .task(id: isAuthPreflightActive) {
+                guard isAuthPreflightActive else {
+                    showSlowAuthSpinner = false
+                    return
+                }
+                do { try await Task.sleep(for: UploadPreparationPresentation.slowAuthSpinnerDelay) } catch { return }
+                if isAuthPreflightActive { showSlowAuthSpinner = true }
+            }
+            #if os(iOS)
             .photosPicker(
-                isPresented: $showingPhotos,
+                isPresented: $photoSelection.showingPhotos,
                 selection: $photoItems,
                 selectionBehavior: .ordered,
                 matching: .any(of: [.images, .videos]),
                 preferredItemEncoding: .current
             )
+            .onChange(of: photoSelection.showingPhotos) { wasPresented, isPresented in
+                if wasPresented && !isPresented {
+                    photoSelection.handlePickerDismissed(itemsAreEmpty: { photoItems.isEmpty })
+                }
+            }
             .onChange(of: uploadInputBusyForDrop, initial: true) { _, busy in
                 activeDropCoordinator.isUploadInputBusy = busy
             }
             .onAppear {
                 activeDropCoordinator.isUploadInputBusy = uploadInputBusyForDrop
             }
-            .onChange(of: isAuthPreflightActive) { _, active in
-                if !active { showAuthPreparationFeedback = false }
+            .onChange(of: photoSelection.isPreparing) { _, preparing in
+                if !preparing { showPhotoPreparationDock = false }
             }
-            .task(id: isAuthPreflightActive) {
-                guard isAuthPreflightActive else {
-                    showAuthPreparationFeedback = false
+            .task(id: photoSelection.isPreparing) {
+                guard photoSelection.isPreparing else {
+                    showPhotoPreparationDock = false
                     return
                 }
-                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-                if isAuthPreflightActive { showAuthPreparationFeedback = true }
+                do { try await Task.sleep(for: UploadPreparationPresentation.contentPreparationGraceDelay) } catch { return }
+                if photoSelection.isPreparing { showPhotoPreparationDock = true }
+            }
+            .onChange(of: activeDropCoordinator.isPreparing) { _, preparing in
+                if !preparing { showDropPreparationDock = false }
+            }
+            .task(id: activeDropCoordinator.isPreparing) {
+                guard activeDropCoordinator.isPreparing else {
+                    showDropPreparationDock = false
+                    return
+                }
+                do { try await Task.sleep(for: UploadPreparationPresentation.contentPreparationGraceDelay) } catch { return }
+                if activeDropCoordinator.isPreparing { showDropPreparationDock = true }
             }
             #endif
             .onChange(of: photoItems) { _, items in
@@ -103,20 +133,20 @@ struct UploadView: View {
             .onChange(of: model.snapshotGeneration) { _, _ in
                 cancelPhotoSelection()
                 showingRemoteURLSheet = false
-                #if os(iOS)
-                if usesLocalDropTarget { localDropCoordinator.handleSnapshotGenerationChanged() }
+                resumeProAfterRemoteURLSheet = false
                 previewRecord = nil
                 detailRecord = nil
+                #if os(iOS)
+                if usesLocalDropTarget { localDropCoordinator.handleSnapshotGenerationChanged() }
                 #endif
             }
             .onChange(of: model.destinations) { _, destinations in
                 #if os(iOS)
                 if usesLocalDropTarget { localDropCoordinator.handleDestinationsChanged(destinations, model: model) }
                 #endif
-                guard let captured = photoDestination,
-                      !destinations.contains(where: { $0.id == captured.id && $0.revision == captured.revision }) else { return }
-                cancelPhotoSelection()
-                model.uploadNotice = L10n.tr("上传目标已更改，请重新选择照片。")
+                if photoSelection.handleDestinationsChanged(destinations, model: model) {
+                    if !photoSelection.isPreparing { photoItems = [] }
+                }
             }
     }
 
@@ -160,16 +190,12 @@ struct UploadView: View {
     }
 
     private func handlePhotoItemsChange(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty, photoPreparation == nil,
-              let destination = photoDestination, let generation = photoGeneration else { return }
-        preparedPhotoCount = 0; photoCount = items.count
-        photoPreparation = Task {
+        guard !items.isEmpty else { return }
+        photoSelection.beginPreparation(count: items.count, onFinish: {
+            photoItems = []
+        }) { destination, generation, didPrepareOne in
             var urls: [URL] = []
-            defer {
-                TemporaryUploadFiles.cleanUp(urls)
-                photoItems = []; photoPreparation = nil
-                photoDestination = nil; photoGeneration = nil
-            }
+            defer { TemporaryUploadFiles.cleanUp(urls) }
             do {
                 for item in items {
                     try Task.checkCancellation()
@@ -178,7 +204,7 @@ struct UploadView: View {
                     }
                     urls.append(file.url)
                     try Task.checkCancellation()
-                    preparedPhotoCount += 1
+                    didPrepareOne()
                 }
                 await model.upload(urls, to: destination, expectedGeneration: generation)
             } catch is CancellationError {
@@ -192,30 +218,24 @@ struct UploadView: View {
     }
 
     private func cancelPhotoSelection() {
-        showingPhotos = false
-        photoAuthorizationRevision = UUID()
-        photoAuthorization?.cancel(); photoAuthorization = nil
-        photoPreparation?.cancel()
-        if photoPreparation == nil {
-            photoDestination = nil; photoGeneration = nil; photoItems = []
+        photoSelection.cancel()
+        if !photoSelection.isPreparing {
+            photoItems = []
         }
     }
 
     private func beginPhotoSelection() {
+        let dropPreparing: Bool
         #if os(iOS)
-        guard !activeDropCoordinator.isPreparing else { return }
+        dropPreparing = activeDropCoordinator.isPreparing
+        #else
+        dropPreparing = false
         #endif
-        guard photoAuthorization == nil, photoPreparation == nil, !model.isPreparingFileSelection,
-              let selection = model.captureUploadSelection() else { return }
-        let revision = UUID()
-        photoAuthorizationRevision = revision
-        photoDestination = selection.destination; photoGeneration = selection.generation
-        photoAuthorization = Task {
-            defer { if photoAuthorizationRevision == revision { photoAuthorization = nil } }
-            guard await model.authorizeFilePreparation(selection), !Task.isCancelled,
-                  photoAuthorizationRevision == revision else { return }
-            showingPhotos = true
-        }
+        photoSelection.beginSelection(model: model, isDropPreparing: dropPreparing)
+    }
+
+    private var isAuthPreflightActive: Bool {
+        model.isPreparingFileSelection || photoSelection.isAuthorizing
     }
 
     private var uploadMenu: some View {
@@ -243,28 +263,24 @@ struct UploadView: View {
     }
 
     private var uploadInputBusyForDrop: Bool {
-        photoAuthorization != nil || photoPreparation != nil || showingPhotos
-    }
-
-    private var isAuthPreflightActive: Bool {
-        model.isPreparingFileSelection || photoAuthorization != nil
-    }
-
-    private var isContentPreparationActive: Bool {
-        photoPreparation != nil || activeDropCoordinator.isPreparing || model.isDownloadingRemoteURL
+        photoSelection.isBusyForDrop
     }
 
     private var isPreparingInput: Bool {
-        photoPreparation != nil || photoAuthorization != nil || activeDropCoordinator.isPreparing || model.isPreparingFileSelection
+        photoSelection.isPreparing || photoSelection.isAuthorizing || activeDropCoordinator.isPreparing || model.isPreparingFileSelection
     }
 
     private var hasVisiblePreparationDock: Bool {
-        isContentPreparationActive || (isAuthPreflightActive && showAuthPreparationFeedback)
+        UploadPreparationPresentation.shouldShowBottomDock(
+            isPhotoPreparationVisible: photoSelection.isPreparing && showPhotoPreparationDock,
+            isDropPreparationVisible: activeDropCoordinator.isPreparing && showDropPreparationDock,
+            isDownloadingRemoteURL: model.isDownloadingRemoteURL
+        )
     }
 
     private var hasLocalBlockingModal: Bool {
         adding || importingLegacy || editingDestination != nil || showingRemoteURLSheet
-            || previewRecord != nil || detailRecord != nil || showingPhotos
+            || previewRecord != nil || detailRecord != nil || photoSelection.showingPhotos
             || model.showPlugins || model.showPro || model.showFilePicker || model.modalErrorPresenterCount > 0
     }
 
@@ -335,17 +351,33 @@ struct UploadView: View {
                 iosHeroDeck
 
                 if let notice = model.uploadNotice {
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .center, spacing: 10) {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(UPicTheme.brandAzure)
-                            .padding(.top, 1)
                         Text(notice)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("upload.notice")
+                        Spacer(minLength: 8)
+                        Button {
+                            model.uploadNotice = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                                .background(Color.primary.opacity(0.06), in: Circle())
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.tr("关闭"))
+                        .accessibilityIdentifier("upload.notice.dismiss")
                     }
-                    .padding(14)
+                    .padding(.leading, 14)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .iosFlagshipCard(radius: UPicTheme.tileRadius)
                 }
@@ -367,32 +399,21 @@ struct UploadView: View {
         }
     }
 
-    /// Docked in the bottom safe area inset so upload preparation never shifts
-    /// or collides with the destination picker and hero action cards above,
-    /// while remaining immediately visible and cancellable at all text sizes.
+    /// Docked in the bottom safe area inset only while actual content is being
+    /// exported, received, or downloaded — never before opening a system picker.
     @ViewBuilder private var iosPreparationDock: some View {
         if hasVisiblePreparationDock {
             VStack(spacing: 10) {
-                if model.isPreparingFileSelection && showAuthPreparationFeedback {
-                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.fileAuthorization") {
-                        model.cancelFileSelectionRequest()
-                    }
-                }
-                if photoAuthorization != nil && showAuthPreparationFeedback {
-                    UploadPreparationRow(title: L10n.tr("正在准备上传…"), identifier: "upload.photoAuthorization") {
-                        cancelPhotoSelection()
-                    }
-                }
-                if photoPreparation != nil {
+                if photoSelection.isPreparing && showPhotoPreparationDock {
                     UploadPreparationRow(
-                        title: L10n.tr("正在准备照片 \(preparedPhotoCount)/\(photoCount)"),
-                        subtitle: L10n.tr("上传到 \(photoDestination?.name ?? "")"),
+                        title: L10n.tr("正在准备照片 \(photoSelection.preparedCount)/\(photoSelection.totalCount)"),
+                        subtitle: L10n.tr("上传到 \(photoSelection.destination?.name ?? "")"),
                         identifier: "upload.photoPreparation"
                     ) {
-                        photoPreparation?.cancel()
+                        photoSelection.cancelPreparation()
                     }
                 }
-                if activeDropCoordinator.isPreparing {
+                if activeDropCoordinator.isPreparing && showDropPreparationDock {
                     UploadPreparationRow(
                         title: L10n.tr("正在接收文件 \(activeDropCoordinator.preparedCount)/\(activeDropCoordinator.totalCount)"),
                         subtitle: activeDropCoordinator.destinationName,
@@ -436,8 +457,12 @@ struct UploadView: View {
 
     private var iosHeroDeck: some View {
         let interactionDisabled = isPreparingInput || !targetIsReady
-        let isBlockingHeroInput = photoPreparation != nil || activeDropCoordinator.isPreparing
-        let visuallyDimmed = !targetIsReady || isBlockingHeroInput || (isAuthPreflightActive && showAuthPreparationFeedback)
+        let visuallyDimmed = UploadPreparationPresentation.shouldDimHeroDeck(
+            targetIsReady: targetIsReady,
+            isPhotoPreparationVisible: photoSelection.isPreparing && showPhotoPreparationDock,
+            isDropPreparationVisible: activeDropCoordinator.isPreparing && showDropPreparationDock
+        )
+        let showPhotosAuthSpinner = photoSelection.isAuthorizing && showSlowAuthSpinner
         return VStack(spacing: 12) {
             Button {
                 beginPhotoSelection()
@@ -463,12 +488,21 @@ struct UploadView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Image(systemName: "arrow.up.right")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(.white.opacity(0.18), in: Circle())
-                        .accessibilityHidden(true)
+                    ZStack {
+                        Circle()
+                            .fill(.white.opacity(0.18))
+                        if showPhotosAuthSpinner {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "arrow.up.right")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 20)
@@ -526,7 +560,8 @@ struct UploadView: View {
                 title: L10n.tr("选择文件"),
                 subtitle: L10n.tr("文档与任意格式"),
                 symbol: "folder.fill",
-                tint: .indigo
+                tint: .indigo,
+                isLoading: model.isPreparingFileSelection && showSlowAuthSpinner
             )
         }
         .buttonStyle(IOSCardPressStyle())
@@ -592,9 +627,18 @@ struct UploadView: View {
         .accessibilityIdentifier("upload.fromURL")
     }
 
-    private func iosSecondaryActionTile(title: String, subtitle: String, symbol: String, tint: Color) -> some View {
+    private func iosSecondaryActionTile(title: String, subtitle: String, symbol: String, tint: Color, isLoading: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            IOSTintedSymbolBadge(symbol: symbol, color: tint, size: 42)
+            HStack(alignment: .top) {
+                IOSTintedSymbolBadge(symbol: symbol, color: tint, size: 42)
+                Spacer(minLength: 0)
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(tint)
+                        .accessibilityHidden(true)
+                }
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.headline)
@@ -624,9 +668,20 @@ struct UploadView: View {
             VStack(spacing: 0) {
                 ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
                     if index > 0 { Divider().padding(.horizontal, 16) }
-                    UploadBatchView(model: model, batch: batch)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                    UploadBatchView(
+                        model: model,
+                        batch: batch,
+                        onSelectRecord: { record in
+                            previewRecord = nil
+                            detailRecord = record
+                        },
+                        onPreviewRecord: { record in
+                            detailRecord = nil
+                            previewRecord = record
+                        }
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 }
             }
             .iosFlagshipCard()
@@ -690,22 +745,41 @@ struct UploadView: View {
                 .padding(4)
             }
 
-            Button { detailRecord = record } label: {
+            Button {
+                previewRecord = nil
+                detailRecord = record
+            } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.filename)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(fullWidth ? 2 : 1)
                         .truncationMode(.middle)
-                    HStack(spacing: 4) {
-                        Text(record.destinationName)
-                            .lineLimit(1)
-                        Text("·")
-                        Text(record.createdAt, format: .dateTime.month().day().hour().minute())
-                            .lineLimit(1)
+                    if !fullWidth || dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(record.destinationName)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                            Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                                .monospacedDigit()
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    } else {
+                        HStack(spacing: 4) {
+                            Text(record.destinationName)
+                                .lineLimit(1)
+                            Text("·")
+                            Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -965,6 +1039,7 @@ struct UploadView: View {
                         #else
                         Label(L10n.tr("选择上传目标"), systemImage: "externaldrive")
                             .font(.headline)
+                            .foregroundStyle(.primary)
                         #endif
                     }
                     #if os(iOS)
@@ -1066,10 +1141,20 @@ struct UploadView: View {
                         .help(L10n.tr("从网络链接转存…"))
                         .disabled(!targetIsReady || model.isPreparingFileSelection || model.isDownloadingRemoteURL)
                         .accessibilityIdentifier("upload.fromURL")
-                    Button(L10n.tr("选择文件…"), systemImage: "folder") { model.requestFileSelection() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(UPicTheme.brandAzure)
-                        .disabled(!targetIsReady || model.isPreparingFileSelection)
+                    Button { model.requestFileSelection() } label: {
+                        if model.isPreparingFileSelection && showSlowAuthSpinner {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                Text(L10n.tr("选择文件…"))
+                            }
+                        } else {
+                            Label(L10n.tr("选择文件…"), systemImage: "folder")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(UPicTheme.brandAzure)
+                    .disabled(!targetIsReady || model.isPreparingFileSelection)
                 }
                 .controlSize(.regular)
                 .padding(.top, 9)
@@ -1077,22 +1162,6 @@ struct UploadView: View {
             .padding(.horizontal, MacTheme.pageHorizontalPadding)
             .padding(.top, 14)
             .padding(.bottom, 12)
-
-            if model.isPreparingFileSelection {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(L10n.tr("正在准备上传…")).font(.callout.weight(.medium))
-                    Spacer()
-                    Button(L10n.tr("取消")) { model.cancelFileSelectionRequest() }
-                        .controlSize(.small)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .macFlagshipCard(radius: MacTheme.controlRadius)
-                .padding(.horizontal, MacTheme.pageHorizontalPadding)
-                .padding(.bottom, 12)
-                .accessibilityIdentifier("upload.fileAuthorization")
-            }
 
             if model.isDownloadingRemoteURL {
                 HStack(spacing: 10) {
@@ -1168,8 +1237,18 @@ struct UploadView: View {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(UPicTheme.brandAzure)
                         Text(notice).lineLimit(1).help(notice)
+                        Button {
+                            model.uploadNotice = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.tr("关闭"))
+                        .accessibilityLabel(L10n.tr("关闭"))
+                        .accessibilityIdentifier("upload.notice.dismiss")
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("upload.notice")
                 } else if !model.jobs.isEmpty {
                     let activeCount = model.jobs.filter { !$0.state.isTerminal }.count
@@ -1235,8 +1314,18 @@ struct UploadView: View {
         }
         .background(MacCanvasBackground())
         .dropDestination(for: URL.self) { urls, _ in
-            guard !urls.isEmpty, urls.allSatisfy(\.isFileURL), let selection = model.captureUploadSelection() else { return false }
-            Task { await model.upload(urls, to: selection.destination, expectedGeneration: selection.generation) }
+            let localFiles = urls.filter(\.isFileURL)
+            guard !localFiles.isEmpty else { return false }
+            let pluginFiles = localFiles.filter { AppModel.isPluginPackageFileURL($0) }
+            let uploadFiles = localFiles.filter { !AppModel.isPluginPackageFileURL($0) }
+            let selection = uploadFiles.isEmpty ? nil : model.captureUploadSelection()
+            if !uploadFiles.isEmpty && selection == nil && pluginFiles.isEmpty { return false }
+            for pluginFile in pluginFiles {
+                model.requestExternalPluginInstall(pluginFile)
+            }
+            if !uploadFiles.isEmpty, let selection {
+                Task { await model.upload(uploadFiles, to: selection.destination, expectedGeneration: selection.generation) }
+            }
             return true
         } isTargeted: { targeted = $0 }
     }
@@ -1305,7 +1394,18 @@ struct UploadView: View {
     private var activity: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(batches) { batch in
-                UploadBatchView(model: model, batch: batch)
+                UploadBatchView(
+                    model: model,
+                    batch: batch,
+                    onSelectRecord: { record in
+                        previewRecord = nil
+                        detailRecord = record
+                    },
+                    onPreviewRecord: { record in
+                        detailRecord = nil
+                        previewRecord = record
+                    }
+                )
                 if batch.id != batches.last?.id {
                     Divider()
                         .padding(.horizontal, 8)
@@ -1538,7 +1638,11 @@ private struct UploadBatch: Identifiable {
 private struct UploadBatchView: View {
     let model: AppModel
     let batch: UploadBatch
+    let onSelectRecord: (UploadRecord) -> Void
+    let onPreviewRecord: (UploadRecord) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var copiedBatch = false
+    @State private var copyBatchRevision = 0
     private var accessibleLayout: Bool {
         #if os(iOS)
         dynamicTypeSize.isAccessibilitySize
@@ -1561,16 +1665,22 @@ private struct UploadBatchView: View {
                             Text(batch.jobs.first?.destination.name ?? L10n.tr("上传"))
                                 .fixedSize(horizontal: false, vertical: true)
                             HStack {
-                                Text(batch.createdAt, format: .dateTime.hour().minute()).foregroundStyle(.secondary)
+                                Text(batch.createdAt, format: .dateTime.hour().minute())
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
                                 Spacer()
                                 batchActions
                             }
                         }
                     } else {
-                        HStack {
+                        HStack(spacing: 6) {
                             Text(batch.jobs.first?.destination.name ?? L10n.tr("上传"))
-                            Text(batch.createdAt, format: .dateTime.hour().minute()).foregroundStyle(.secondary)
-                            Spacer()
+                                .lineLimit(1)
+                            Text(batch.createdAt, format: .dateTime.hour().minute())
+                                .monospacedDigit()
+                                .fixedSize()
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
                             batchActions
                         }
                     }
@@ -1596,19 +1706,33 @@ private struct UploadBatchView: View {
                         .padding(.leading, accessibleLayout ? 0 : 56)
                     #endif
                 }
-                JobRow(model: model, job: job)
+                JobRow(
+                    model: model,
+                    job: job,
+                    onSelectRecord: onSelectRecord,
+                    onPreviewRecord: onPreviewRecord
+                )
             }
         }
         .padding(.vertical, 2)
+        .task(id: copyBatchRevision) {
+            guard copiedBatch else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedBatch = false
+        }
     }
 
     @ViewBuilder private var batchActions: some View {
         if batch.successfulJobs.count > 1 {
             Menu {
-                Button(L10n.tr("复制全部链接"), systemImage: "doc.on.doc") { model.copy(output) }
+                Button(L10n.tr("复制全部链接"), systemImage: "doc.on.doc") {
+                    copyBatchRevision += 1
+                    copiedBatch = model.copy(output)
+                }
                 Menu {
                     UploadCopyFormatMenuItems(presets: model.snapshot.preferences.customOutputTemplates) { format, customTemplate in
-                        model.copy(
+                        copyBatchRevision += 1
+                        copiedBatch = model.copy(
                             UploadOutputFormatting.renderBatch(
                                 batch.successfulJobs,
                                 format: format,
@@ -1622,12 +1746,27 @@ private struct UploadBatchView: View {
                 }
                 ShareLink(item: output) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
             } label: {
-                Image(systemName: "ellipsis.circle")
-                    .frame(minWidth: accessibleLayout ? 44 : nil, minHeight: accessibleLayout ? 44 : nil)
+                #if os(iOS)
+                Image(systemName: copiedBatch ? "checkmark" : "ellipsis.circle")
+                    .font(.body)
+                    .foregroundStyle(copiedBatch ? Color.green : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                #else
+                Image(systemName: copiedBatch ? "checkmark" : "ellipsis.circle")
+                    .foregroundStyle(copiedBatch ? Color.green : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .contentShape(Rectangle())
+                #endif
             }
-                .menuStyle(.borderlessButton).fixedSize().help(L10n.tr("批量操作"))
-                .accessibilityLabel(L10n.tr("批量链接操作"))
+            #if os(iOS)
+            .tint(copiedBatch ? Color.green : Color.secondary)
+            #endif
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(copiedBatch ? L10n.tr("已复制") : L10n.tr("批量操作"))
+            .accessibilityLabel(copiedBatch ? L10n.tr("已复制") : L10n.tr("批量链接操作"))
         }
     }
 }
@@ -1635,6 +1774,8 @@ private struct UploadBatchView: View {
 private struct JobRow: View {
     let model: AppModel
     let job: UploadJob
+    let onSelectRecord: (UploadRecord) -> Void
+    let onPreviewRecord: (UploadRecord) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var accessibleLayout: Bool {
         #if os(iOS)
@@ -1646,6 +1787,25 @@ private struct JobRow: View {
     @State private var confirmRetry = false
     @State private var confirmOriginalConfiguration = false
     @State private var errorExpanded = false
+    private var existingRecord: UploadRecord? {
+        UploadJobRecordResolver.existingRecord(for: job, in: model.records)
+    }
+    private var resolvedRecord: UploadRecord? {
+        UploadJobRecordResolver.resolvedRecord(for: job, in: model.records)
+    }
+    private var compressionPresentation: UploadCompressionFormatting.Presentation? {
+        UploadCompressionFormatting.presentation(for: job)
+    }
+    private var isFailedExpandableOnIOS: Bool {
+        #if os(iOS)
+        job.state == .failed && job.errorMessage != nil
+        #else
+        false
+        #endif
+    }
+    private var supportsPrimaryRowTap: Bool {
+        resolvedRecord != nil || isFailedExpandableOnIOS
+    }
     private var currentTarget: Destination? { model.destinations.first { $0.id == job.destination.id } }
     private var currentTargetState: ConfigurationState? {
         currentTarget.map { model.configurationState(for: $0) }
@@ -1680,15 +1840,55 @@ private struct JobRow: View {
         )
     }
 
+    private func handlePrimaryTap() {
+        if let record = resolvedRecord {
+            onSelectRecord(record)
+        } else if isFailedExpandableOnIOS {
+            withAnimation { errorExpanded.toggle() }
+        }
+    }
+
+    private func requestReselectFiles() {
+        #if os(iOS)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            model.requestFileSelection()
+        }
+        #else
+        model.requestFileSelection()
+        #endif
+    }
+
     var body: some View {
         Group {
             if accessibleLayout {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        thumbnail
-                        Text(job.state.label).font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            thumbnail
+                            #if os(iOS)
+                            iosJobStateBadge
+                            #else
+                            Text(job.state.label).font(.caption).foregroundStyle(.secondary)
+                            #endif
+                        }
+                        filename
+                        #if os(iOS)
+                        if let savings = compressionPresentation {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(savings.sizeTransition)
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                iosCompressionBadge(savings)
+                            }
+                        }
+                        #endif
                     }
-                    filename
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap, action: handlePrimaryTap))
                     details
                     action.frame(minWidth: 44, minHeight: 44)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1696,48 +1896,73 @@ private struct JobRow: View {
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 12) {
-                        thumbnail
-                        VStack(alignment: .leading, spacing: 4) {
-                            filename
-                            #if os(macOS)
-                            HStack(spacing: 6) {
-                                Text(job.destination.name)
-                                Text("·")
-                                Text(job.createdAt, format: .dateTime.hour().minute())
-                                if let savings = CompressionSavingsFormatter.format(for: job) {
+                        HStack(spacing: 12) {
+                            thumbnail
+                            VStack(alignment: .leading, spacing: 4) {
+                                filename
+                                #if os(macOS)
+                                HStack(spacing: 6) {
+                                    Text(job.destination.name)
+                                        .lineLimit(1)
                                     Text("·")
-                                    Text(savings)
-                                        .foregroundStyle(.green)
+                                    Text(job.createdAt, format: .dateTime.hour().minute())
+                                        .monospacedDigit()
+                                        .fixedSize()
+                                    if let savings = compressionPresentation {
+                                        Text("·")
+                                        Text(savings.sizeTransition)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                            .fixedSize()
+                                        MacMetadataPill(
+                                            text: savings.compactPercent,
+                                            symbol: "arrow.down.right.and.arrow.up.left",
+                                            tint: .green,
+                                            prominent: true
+                                        )
+                                        .monospacedDigit()
+                                        .fixedSize()
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityLabel(savings.full)
                                         .accessibilityIdentifier("upload.job.savings.\(job.id.uuidString)")
+                                    }
+                                }.font(.caption).foregroundStyle(.secondary)
+                                #else
+                                if let savings = compressionPresentation {
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 6) {
+                                            iosJobStateBadge.fixedSize()
+                                            iosCompressionBadge(savings)
+                                        }
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            iosJobStateBadge.fixedSize()
+                                            iosCompressionBadge(savings)
+                                        }
+                                    }
+                                } else {
+                                    iosJobStateBadge
                                 }
-                            }.font(.caption).foregroundStyle(.secondary)
-                            #else
-                            HStack(spacing: 6) {
-                                iosJobStateBadge
-                                if let savings = CompressionSavingsFormatter.format(for: job) {
-                                    IOSMetadataPill(
-                                        text: savings,
-                                        symbol: "arrow.down.right.and.arrow.up.left",
-                                        tint: .green,
-                                        prominent: true
-                                    )
-                                    .accessibilityIdentifier("upload.job.savings.\(job.id.uuidString)")
-                                }
+                                #endif
+                            }
+                            Spacer(minLength: 12)
+                            #if os(macOS)
+                            if job.state == .succeeded {
+                                MacMetadataPill(text: L10n.tr("已完成"), symbol: "checkmark.circle.fill", tint: .green, prominent: true)
+                                    .fixedSize()
+                            } else if job.state == .failed {
+                                MacMetadataPill(text: job.state.label, symbol: "exclamationmark.circle.fill", tint: .red, prominent: true)
+                                    .fixedSize()
+                            } else if job.state == .cancelled || job.state == .uncertain {
+                                MacMetadataPill(text: job.state.label, symbol: "exclamationmark.triangle.fill", tint: .orange, prominent: true)
+                                    .fixedSize()
+                            } else {
+                                MacMetadataPill(text: job.state.label, tint: UPicTheme.brandAzure, prominent: true)
+                                    .fixedSize()
                             }
                             #endif
                         }
-                        Spacer(minLength: 12)
-                        #if os(macOS)
-                        if job.state == .succeeded {
-                            MacMetadataPill(text: L10n.tr("已完成"), symbol: "checkmark.circle.fill", tint: .green, prominent: true)
-                        } else if job.state == .failed {
-                            MacMetadataPill(text: job.state.label, symbol: "exclamationmark.circle.fill", tint: .red, prominent: true)
-                        } else if job.state == .cancelled || job.state == .uncertain {
-                            MacMetadataPill(text: job.state.label, symbol: "exclamationmark.triangle.fill", tint: .orange, prominent: true)
-                        } else {
-                            MacMetadataPill(text: job.state.label, tint: UPicTheme.brandAzure, prominent: true)
-                        }
-                        #endif
+                        .contentShape(Rectangle())
+                        .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap, action: handlePrimaryTap))
                         action
                     }
                     // Details follow the file identity without reserving the
@@ -1753,6 +1978,7 @@ private struct JobRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("upload.job.\(job.id.uuidString)")
+            .modifier(JobRowDetailAccessibilityActionModifier(record: resolvedRecord, onSelect: onSelectRecord))
             #if os(macOS)
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
@@ -1765,6 +1991,17 @@ private struct JobRow: View {
             .contentShape(Rectangle())
             #endif
         .contextMenu {
+            if let record = resolvedRecord {
+                if HistoryPreviewRequest.supports(record) {
+                    Button(L10n.tr("预览图片"), systemImage: "photo") {
+                        onPreviewRecord(record)
+                    }
+                }
+                Button(L10n.tr("查看详情"), systemImage: "info.circle") {
+                    onSelectRecord(record)
+                }
+                if job.resultURL != nil { Divider() }
+            }
             if let url = job.resultURL {
                 Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
                     model.copy(model.output(url: url, for: job))
@@ -1787,7 +2024,7 @@ private struct JobRow: View {
                 ShareLink(item: model.output(url: url, for: job)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
             }
             if job.state.isTerminal {
-                if job.resultURL != nil { Divider() }
+                if job.resultURL != nil || resolvedRecord != nil { Divider() }
                 Button(L10n.tr("移除本机任务"), role: .destructive) {
                     guard let generation = model.snapshotGeneration else { return }
                     Task { do { try await model.uploader.discard(job.id, expectedGeneration: generation); await model.refresh() } catch { model.error = error.localizedDescription } }
@@ -1803,7 +2040,7 @@ private struct JobRow: View {
                 if let reselectTarget = fallbackReselectTarget {
                     Button(L10n.tr("重新选择文件…")) {
                         model.selectedDestinationID = reselectTarget.id
-                        model.requestFileSelection()
+                        requestReselectFiles()
                     }
                 }
             } else {
@@ -1820,7 +2057,7 @@ private struct JobRow: View {
                 if let reselectTarget = fallbackReselectTarget {
                     Button(L10n.tr("重新选择文件…")) {
                         model.selectedDestinationID = reselectTarget.id
-                        model.requestFileSelection()
+                        requestReselectFiles()
                     }
                 }
             }
@@ -1861,14 +2098,28 @@ private struct JobRow: View {
             Text(job.state.label)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(job.state == .failed ? .red : .secondary)
+                .lineLimit(1)
         }
+    }
+
+    private func iosCompressionBadge(_ savings: UploadCompressionFormatting.Presentation) -> some View {
+        IOSMetadataPill(
+            text: savings.compactPercent,
+            symbol: "arrow.down.right.and.arrow.up.left",
+            tint: .green,
+            prominent: true
+        )
+        .monospacedDigit()
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(savings.full)
+        .accessibilityIdentifier("upload.job.savings.\(job.id.uuidString)")
     }
     #endif
 
     private var thumbnail: some View {
         Group {
-            if let record = model.records.first(where: { $0.id == job.id })
-                ?? job.resultURL.flatMap({ url in model.records.first(where: { $0.url == url }) }) {
+            if let record = existingRecord {
                 ThumbnailView(model: model, record: record)
             } else {
                 #if os(iOS)
@@ -2094,7 +2345,8 @@ struct CopyLinkButton: View {
             #if os(iOS)
             if prominent { button.buttonStyle(IOSCardPressStyle()) }
             else if showsTitle { button.buttonStyle(.automatic) }
-            else { button.buttonStyle(.borderless) }
+            else if elevatedBackdrop { button.buttonStyle(.borderless) }
+            else { button.buttonStyle(.borderless).tint(copied ? Color.green : Color.secondary) }
             #else
             if showsTitle { button.buttonStyle(.automatic) }
             else { button.buttonStyle(.borderless) }
@@ -2151,6 +2403,7 @@ struct CopyLinkButton: View {
                         .frame(minWidth: 44, minHeight: 44)
                 } else {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .foregroundStyle(copied ? Color.green : Color.secondary)
                         .contentTransition(.symbolEffect(.replace))
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -2185,15 +2438,18 @@ struct CopyLinkButton: View {
 /// for upload to the chosen destination. Never accepts local file paths.
 struct RemoteURLUploadSheet: View {
     let model: AppModel
+    var onRequirePro: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var urlText = ""
     @State private var selectedTargetID: UUID?
     @State private var submitting = false
+    @State private var submitTask: Task<Void, Never>?
     @State private var validationError: String?
     @State private var accountGeneration: UUID?
 
-    init(model: AppModel, initialDestinationID: UUID?) {
+    init(model: AppModel, initialDestinationID: UUID?, onRequirePro: (() -> Void)? = nil) {
         self.model = model
+        self.onRequirePro = onRequirePro
         _selectedTargetID = State(initialValue: initialDestinationID)
         _accountGeneration = State(initialValue: model.snapshotGeneration)
     }
@@ -2289,9 +2545,11 @@ struct RemoteURLUploadSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button(L10n.tr("取消")) { dismiss() }
+                Button(L10n.tr("取消")) {
+                    submitTask?.cancel()
+                    dismiss()
+                }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(submitting)
                     .accessibilityIdentifier("upload.remoteURL.cancel")
                 Button(L10n.tr("下载并上传")) { submit() }
                     .buttonStyle(.borderedProminent)
@@ -2303,11 +2561,17 @@ struct RemoteURLUploadSheet: View {
         }
         .frame(width: 460)
         .background(Color(nsColor: .windowBackgroundColor))
-        .interactiveDismissDisabled(submitting)
         .onAppear { model.modalErrorPresenterCount += 1 }
-        .onDisappear { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
+        .onDisappear {
+            submitTask?.cancel()
+            submitTask = nil
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+        }
         .onChange(of: urlText) { _, _ in validationError = nil }
-        .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
+        .onChange(of: model.snapshotGeneration) { _, _ in
+            submitTask?.cancel()
+            dismiss()
+        }
         #else
         NavigationStack {
             Form {
@@ -2380,8 +2644,10 @@ struct RemoteURLUploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.tr("取消")) { dismiss() }
-                        .disabled(submitting)
+                    Button(L10n.tr("取消")) {
+                        submitTask?.cancel()
+                        dismiss()
+                    }
                         .accessibilityIdentifier("upload.remoteURL.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -2391,11 +2657,17 @@ struct RemoteURLUploadSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(submitting)
         .onAppear { model.modalErrorPresenterCount += 1 }
-        .onDisappear { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
+        .onDisappear {
+            submitTask?.cancel()
+            submitTask = nil
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+        }
         .onChange(of: urlText) { _, _ in validationError = nil }
-        .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
+        .onChange(of: model.snapshotGeneration) { _, _ in
+            submitTask?.cancel()
+            dismiss()
+        }
         #endif
     }
 
@@ -2426,15 +2698,290 @@ struct RemoteURLUploadSheet: View {
         }
         submitting = true
         validationError = nil
-        Task {
-            defer { submitting = false }
+        submitTask = Task {
+            defer {
+                submitting = false
+                submitTask = nil
+            }
             let ids = await model.uploadRemoteURL(url, to: destination, expectedGeneration: generation)
+            guard !Task.isCancelled else { return }
             if !ids.isEmpty {
+                dismiss()
+            } else if model.showPro {
+                if let onRequirePro {
+                    model.showPro = false
+                    onRequirePro()
+                }
                 dismiss()
             } else if let error = model.error {
                 validationError = error
                 model.error = nil
             }
+        }
+    }
+}
+
+/// Coordinates PhotosPicker authorization, dismissal cleanup, and item preparation.
+/// Keeps captured destination/generation intact across the brief window where iOS
+/// flips `isPresented = false` slightly before delivering selected `photoItems`,
+/// while clearing stale state on cancellation or failed preflight so later target
+/// edits never emit bogus photo-change notices.
+@MainActor @Observable
+final class PhotoSelectionLifecycle {
+    var showingPhotos = false
+    private(set) var destination: Destination?
+    private(set) var generation: UUID?
+    private(set) var isAuthorizing = false
+    private(set) var isPreparing = false
+    private(set) var preparedCount = 0
+    private(set) var totalCount = 0
+
+    @ObservationIgnored private var authorizationTask: Task<Void, Never>?
+    @ObservationIgnored private var preparationTask: Task<Void, Never>?
+    @ObservationIgnored private var dismissCleanupTask: Task<Void, Never>?
+    @ObservationIgnored private var authorizationRevision = UUID()
+    @ObservationIgnored var dismissGraceDuration: Duration = .milliseconds(500)
+
+    var isBusyForDrop: Bool {
+        isAuthorizing || isPreparing || showingPhotos
+    }
+
+    @discardableResult
+    func beginSelection(model: AppModel, isDropPreparing: Bool = false) -> Task<Void, Never>? {
+        guard !isDropPreparing, !isAuthorizing, !isPreparing, !model.isPreparingFileSelection,
+              let selection = model.captureUploadSelection() else { return nil }
+        dismissCleanupTask?.cancel()
+        dismissCleanupTask = nil
+        let revision = UUID()
+        authorizationRevision = revision
+        destination = selection.destination
+        generation = selection.generation
+        isAuthorizing = true
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var authorized = false
+            defer {
+                if self.authorizationRevision == revision {
+                    self.authorizationTask = nil
+                    self.isAuthorizing = false
+                    if !authorized {
+                        self.destination = nil
+                        self.generation = nil
+                    }
+                }
+            }
+            guard await model.authorizeFilePreparation(selection), !Task.isCancelled,
+                  self.authorizationRevision == revision else { return }
+            authorized = true
+            self.showingPhotos = true
+        }
+        authorizationTask = task
+        return task
+    }
+
+    /// Called when `showingPhotos` transitions `true -> false`.
+    /// Waits briefly before clearing `destination`/`generation` so iOS picker
+    /// confirmation (which may dismiss before updating `selection`) still receives
+    /// its captured target, while a true cancel clears cleanly.
+    @discardableResult
+    func handlePickerDismissed(itemsAreEmpty: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
+        guard !showingPhotos, !isAuthorizing, !isPreparing, destination != nil else { return nil }
+        dismissCleanupTask?.cancel()
+        let revision = authorizationRevision
+        let grace = dismissGraceDuration
+        let task = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: grace) } catch { return }
+            guard let self, !Task.isCancelled,
+                  self.authorizationRevision == revision,
+                  !self.showingPhotos, !self.isAuthorizing, !self.isPreparing,
+                  itemsAreEmpty() else { return }
+            self.destination = nil
+            self.generation = nil
+            self.dismissCleanupTask = nil
+        }
+        dismissCleanupTask = task
+        return task
+    }
+
+    @discardableResult
+    func beginPreparation(
+        count: Int,
+        onFinish: @escaping @MainActor () -> Void = {},
+        work: @escaping @MainActor (Destination, UUID, @escaping @MainActor () -> Void) async -> Void
+    ) -> Task<Void, Never>? {
+        guard count > 0, !isPreparing,
+              let capturedDestination = destination,
+              let capturedGeneration = generation else { return nil }
+        dismissCleanupTask?.cancel()
+        dismissCleanupTask = nil
+        preparedCount = 0
+        totalCount = count
+        isPreparing = true
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.preparationTask = nil
+                self.isPreparing = false
+                self.destination = nil
+                self.generation = nil
+                onFinish()
+            }
+            await work(capturedDestination, capturedGeneration) { [weak self] in
+                self?.preparedCount += 1
+            }
+        }
+        preparationTask = task
+        return task
+    }
+
+    func cancelPreparation() {
+        preparationTask?.cancel()
+    }
+
+    func cancel() {
+        showingPhotos = false
+        authorizationRevision = UUID()
+        authorizationTask?.cancel()
+        authorizationTask = nil
+        isAuthorizing = false
+        dismissCleanupTask?.cancel()
+        dismissCleanupTask = nil
+        preparationTask?.cancel()
+        if !isPreparing {
+            destination = nil
+            generation = nil
+        }
+    }
+
+    /// Returns true if an active photo selection was invalidated by a destination change.
+    @discardableResult
+    func handleDestinationsChanged(_ destinations: [Destination], model: AppModel) -> Bool {
+        guard showingPhotos || isAuthorizing || isPreparing,
+              let captured = destination,
+              !destinations.contains(where: { $0.id == captured.id && $0.revision == captured.revision }) else {
+            return false
+        }
+        cancel()
+        model.uploadNotice = L10n.tr("上传目标已更改，请重新选择照片。")
+        return true
+    }
+}
+
+/// Pure presentation rules for Upload preparation feedback so unit tests can
+/// enforce that pre-picker authorization never triggers the bottom dock or
+/// dims the hero action cards.
+enum UploadPreparationPresentation {
+    static let contentPreparationGraceDelay: Duration = .milliseconds(200)
+    static let slowAuthSpinnerDelay: Duration = .milliseconds(350)
+
+    static func shouldShowBottomDock(
+        isPhotoPreparationVisible: Bool,
+        isDropPreparationVisible: Bool,
+        isDownloadingRemoteURL: Bool
+    ) -> Bool {
+        isPhotoPreparationVisible || isDropPreparationVisible || isDownloadingRemoteURL
+    }
+
+    static func shouldDimHeroDeck(
+        targetIsReady: Bool,
+        isPhotoPreparationVisible: Bool,
+        isDropPreparationVisible: Bool
+    ) -> Bool {
+        !targetIsReady || isPhotoPreparationVisible || isDropPreparationVisible
+    }
+}
+
+/// Resolves an `UploadRecord` for inspecting/previewing a completed `UploadJob`.
+/// Prefers the live record in `model.records`, falling back to a synthesized
+/// record from the succeeded job's own metadata when the job has a result URL.
+enum UploadJobRecordResolver {
+    static func existingRecord(for job: UploadJob, in records: [UploadRecord]) -> UploadRecord? {
+        if let exact = records.first(where: { $0.id == job.id }) {
+            return exact
+        }
+        guard let url = job.resultURL else { return nil }
+        return records.first(where: { $0.url == url && $0.destinationID == job.destination.id })
+            ?? records.first(where: { $0.url == url })
+    }
+
+    static func resolvedRecord(for job: UploadJob, in records: [UploadRecord]) -> UploadRecord? {
+        if let existing = existingRecord(for: job, in: records) {
+            return existing
+        }
+        guard job.state == .succeeded, let url = job.resultURL else { return nil }
+        let ext = (job.effectiveUploadFilename as NSString).pathExtension.lowercased()
+        let mimeType = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
+        return UploadRecord(
+            id: job.id,
+            destinationID: job.destination.id,
+            destinationName: job.destination.name,
+            pluginID: job.destination.pluginID,
+            filename: job.filename,
+            mimeType: mimeType,
+            byteCount: job.uploadedByteCount ?? 0,
+            url: url,
+            createdAt: job.createdAt,
+            updatedAt: job.updatedAt,
+            originalByteCount: job.originalByteCount,
+            uploadedByteCount: job.uploadedByteCount
+        )
+    }
+}
+
+/// Compact compression display aligned with `CompressionSavingsFormatter` so
+/// narrow Upload task rows never crush savings pills into ellipses.
+enum UploadCompressionFormatting {
+    struct Presentation: Equatable {
+        let full: String
+        let sizeTransition: String
+        let compactPercent: String
+    }
+
+    static func presentation(for job: UploadJob) -> Presentation? {
+        guard let full = CompressionSavingsFormatter.format(for: job),
+              let original = job.originalByteCount,
+              let uploaded = job.uploadedByteCount,
+              original > 0, uploaded > 0, uploaded < original else {
+            return nil
+        }
+        let savedPercent = Int(((Double(original - uploaded) / Double(original)) * 100.0).rounded())
+        guard savedPercent >= 1 else { return nil }
+        let originalText = ByteCountFormatter.string(fromByteCount: original, countStyle: .file)
+        let uploadedText = ByteCountFormatter.string(fromByteCount: uploaded, countStyle: .file)
+        return Presentation(
+            full: full,
+            sizeTransition: "\(originalText) → \(uploadedText)",
+            compactPercent: "-\(savedPercent)%"
+        )
+    }
+}
+
+private struct JobRowTapModifier: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onTapGesture(perform: action)
+        } else {
+            content
+        }
+    }
+}
+
+private struct JobRowDetailAccessibilityActionModifier: ViewModifier {
+    let record: UploadRecord?
+    let onSelect: (UploadRecord) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let record {
+            content.accessibilityAction(named: L10n.tr("查看详情")) {
+                onSelect(record)
+            }
+        } else {
+            content
         }
     }
 }
