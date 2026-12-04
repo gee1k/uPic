@@ -71,7 +71,7 @@ Apple 的非订阅限时试用使用零价格非消耗型商品。非消耗型�
 | 简体中文 Display Name | `uPic Pro` | `uPic Pro` |
 | 简体中文 Description | `永久解锁 Mac 上传功能，不自动续费。` | `永久解锁 iPhone 和 iPad 上传功能。` |
 
-已实际核对 iOS 现有 Pro 为非消耗型、已获批、175 地区，2.0 调整为美区 US$4.99／中国大陆维持 ¥28；新 Mac Pro 配置为美区 US$7.99／中国大陆 ¥48。**本地 fixture 的 `0.01` 是测试哨兵价格，不是实际商品价格。** 应用从 StoreKit 获取本地化价格，不硬编码金额；正式发布前若再次调整商业定价，须另行更新后台及验收截图。
+已实际核对 iOS 现有 Pro 为非消耗型、已获批，2.0 调整为美区 US$4.99（iOS 主 App 当前上架除中国大陆外的 174 个地区）；新 Mac Pro 配置为美区 US$7.99／中国大陆 ¥48（macOS 主 App 上架全部 175 个地区）。**本地 fixture 的 `0.01` 是测试哨兵价格，不是实际商品价格。** 应用从 StoreKit 获取本地化价格，不硬编码金额；正式发布前若再次调整商业定价，须另行更新后台及验收截图。
 
 新建商品默认不主动开启家庭共享；若旧 Pro 已开启，保留其承诺并验收共享与撤销，Apple 不允许开启后再关闭。[家庭共享](https://developer.apple.com/documentation/storekit/supporting-family-sharing-in-your-app)
 
