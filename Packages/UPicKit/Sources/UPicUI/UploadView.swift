@@ -61,7 +61,11 @@ struct UploadView: View {
                 HistoryPreviewView(
                     record: record,
                     thumbnailData: historyThumbnailData(model: model, record: record),
-                    copy: { model.copy(model.output(for: record)) }
+                    copy: { model.copy(model.output(for: record)) },
+                    copyFormatted: { format, template in
+                        model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+                    },
+                    customTemplates: model.snapshot.preferences.customOutputTemplates
                 )
             }
             .sheet(item: $detailRecord) { record in
