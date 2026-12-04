@@ -267,13 +267,16 @@ public actor UploadCoordinator {
         stopTrackedWork(ids: [id], generation: generation)
     }
 
-    public func retry(_ id: UUID, acknowledgePossibleDuplicate: Bool = false, expectedGeneration: UUID? = nil) async throws {
+    public func retry(_ id: UUID, acknowledgePossibleDuplicate: Bool = false,
+                      useCurrentDestination: Bool = false, expectedGeneration: UUID? = nil) async throws {
         try await FileRuntimeActivity.perform(reason: "uPic Retry Upload", factory: fileActivity) {
-            try await self.retryWithRuntime(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate, expectedGeneration: expectedGeneration)
+            try await self.retryWithRuntime(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate,
+                                            useCurrentDestination: useCurrentDestination, expectedGeneration: expectedGeneration)
         }
     }
 
-    private func retryWithRuntime(_ id: UUID, acknowledgePossibleDuplicate: Bool, expectedGeneration: UUID?) async throws {
+    private func retryWithRuntime(_ id: UUID, acknowledgePossibleDuplicate: Bool,
+                                  useCurrentDestination: Bool, expectedGeneration: UUID?) async throws {
         try Task.checkCancellation()
         let generation: UUID
         if let expectedGeneration { generation = expectedGeneration }
@@ -281,27 +284,129 @@ public actor UploadCoordinator {
         try Task.checkCancellation()
         guard let descriptor = try acquireTaskLock(id) else { throw UPicError.message(L10n.tr("原上传任务正在停止或处理结果，请稍后重试。")) }
         defer { flock(descriptor, LOCK_UN); close(descriptor) }
-        guard var job = try await store.snapshot(expectedGeneration: generation).jobs.first(where: { $0.id == id }) else { return }
+        let snapshot = try await store.snapshot(expectedGeneration: generation)
+        guard var job = snapshot.jobs.first(where: { $0.id == id }) else { return }
         try Task.checkCancellation()
         guard job.state == .failed || (acknowledgePossibleDuplicate && [.uncertain, .cancelled].contains(job.state)) else {
             throw UPicError.message(L10n.tr("此任务可能已经上传成功。请先检查存储服务，再确认是否重新上传。"))
         }
-        guard FileManager.default.fileExists(atPath: store.stagingDirectory.appendingPathComponent(job.stagedFileName).path) else {
+        let existingStagedFile = store.stagingDirectory.appendingPathComponent(job.stagedFileName)
+        guard FileManager.default.fileExists(atPath: existingStagedFile.path) else {
             throw UPicError.message(L10n.tr("本机的待上传文件已不存在，请重新选择文件。"))
         }
         let previousState = job.state
         let previousAttempt = job.executionAttemptID
-        let package = try await catalog.package(id: job.destination.pluginID, version: job.pluginVersion)
-        try await catalog.requireExecutionAuthorization(for: package)
+        let newAttemptID = UUID()
+        var createdStagedFile: URL?
+        var committed = false
+        defer {
+            if !committed, let createdStagedFile {
+                try? FileManager.default.removeItem(at: createdStagedFile)
+            }
+        }
+        if useCurrentDestination {
+            guard let currentDestination = snapshot.destinations.first(where: {
+                $0.id == job.destination.id && $0.deletedAt == nil
+            }) else {
+                throw UPicError.message(L10n.tr("原上传目标已删除，无法使用当前配置重试。"))
+            }
+            let package = try await catalog.package(id: currentDestination.pluginID)
+            try await catalog.requireExecutionAuthorization(for: package)
+            _ = try PluginConfiguration(currentDestination.configuration, manifest: package.manifest,
+                                        displayManifest: package.localizedManifest())
+            let capability = package.manifest.effectiveFileSaveCapability
+            try currentDestination.fileSaveOptions.validate(capability: capability)
+            try Task.checkCancellation()
+
+            var activeStagedFile = existingStagedFile
+            let contentMD5: String
+            let stagedByteCount: Int64
+            let originalByteCount: Int64
+            if currentDestination.imageOptions != job.destination.imageOptions && currentDestination.imageOptions.isActive {
+                let staged = try await UploadPreparation.stageWithMetadata(
+                    existingStagedFile,
+                    directory: store.stagingDirectory,
+                    id: newAttemptID,
+                    options: currentDestination.imageOptions
+                )
+                let expectedUnprocessedName = newAttemptID.uuidString
+                    + (existingStagedFile.pathExtension.isEmpty ? "" : "." + existingStagedFile.pathExtension)
+                if staged.url.lastPathComponent == expectedUnprocessedName {
+                    try? FileManager.default.removeItem(at: staged.url)
+                    activeStagedFile = existingStagedFile
+                } else {
+                    createdStagedFile = staged.url
+                    activeStagedFile = staged.url
+                }
+                contentMD5 = staged.md5
+                stagedByteCount = staged.stagedByteCount
+                originalByteCount = job.originalByteCount ?? staged.originalByteCount
+            } else {
+                let described = try await UploadPreparation.describe(existingStagedFile, name: job.filename)
+                contentMD5 = described.md5
+                stagedByteCount = described.size
+                originalByteCount = job.originalByteCount ?? described.size
+            }
+
+            let originalNameURL = URL(fileURLWithPath: job.filename)
+            let effectiveSourceName: String
+            if !activeStagedFile.pathExtension.isEmpty && activeStagedFile.pathExtension != originalNameURL.pathExtension {
+                effectiveSourceName = originalNameURL.deletingPathExtension().lastPathComponent + "." + activeStagedFile.pathExtension
+            } else {
+                effectiveSourceName = job.filename
+            }
+
+            let namingDate = Date.now
+            let namingTimeZone = TimeZone.current
+            let location: FileSaveLocation
+            if capability == .serverAssigned {
+                let date = namingDate.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+                let ext = activeStagedFile.pathExtension
+                location = .init(objectKey: "\(date)/\(job.id.uuidString.lowercased()).\(ext.isEmpty ? "bin" : ext)",
+                                 filename: effectiveSourceName)
+            } else {
+                var rules = currentDestination.fileSaveOptions
+                if capability == .filename { rules.directoryMode = .root }
+                location = try rules.resolve(filename: effectiveSourceName, date: namingDate, identifier: job.id,
+                                             timeZone: namingTimeZone, contentMD5: contentMD5)
+            }
+
+            try Task.checkCancellation()
+            let latestSnapshot = try await store.snapshot(expectedGeneration: generation)
+            guard latestSnapshot.destinations.contains(where: {
+                $0.id == currentDestination.id && $0.revision == currentDestination.revision && $0.deletedAt == nil
+            }) else {
+                throw UPicError.message(L10n.tr("上传目标已更改，请重新选择。"))
+            }
+            guard try await catalog.isEnabled(for: currentDestination.pluginID) else {
+                throw PluginFailure.disabled
+            }
+            try await catalog.requireExecutionAuthorization(for: package)
+
+            job.destination = currentDestination
+            job.pluginVersion = package.manifest.version
+            job.stagedFileName = activeStagedFile.lastPathComponent
+            job.objectKey = location.objectKey
+            job.uploadFilename = location.filename
+            job.originalByteCount = originalByteCount
+            job.uploadedByteCount = stagedByteCount
+        } else {
+            let package = try await catalog.package(id: job.destination.pluginID, version: job.pluginVersion)
+            try await catalog.requireExecutionAuthorization(for: package)
+        }
         try Task.checkCancellation()
         try transfer.forget(id)
         try checkpoints.remove(id: id)
         job.state = .queued; job.progress = 0; job.errorMessage = nil; job.updatedAt = .now
-        job.attemptID = UUID()
+        job.attemptID = newAttemptID
         job.transferSessionID = transfer.identifier
         guard try await store.updateExistingJob(job, expectedGeneration: generation,
                                                 expectedStates: [previousState], expectedAttemptID: previousAttempt) else {
             throw UPicError.message(L10n.tr("任务状态已改变，请刷新后重试。"))
+        }
+        committed = true
+        if let createdStagedFile, createdStagedFile != existingStagedFile {
+            try? FileManager.default.removeItem(at: existingStagedFile)
         }
         recordAdmissions([job], generation: generation)
         cancellations.removeValue(forKey: id)

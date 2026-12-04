@@ -1350,6 +1350,99 @@ struct UploadPreparationRow: View {
 }
 #endif
 
+@MainActor
+enum UploadOutputFormatting {
+    static func suffix(for job: UploadJob, model: AppModel) -> String {
+        job.destination.urlSuffix.isEmpty
+            ? (model.destinations.first(where: { $0.id == job.destination.id })?.urlSuffix ?? "")
+            : job.destination.urlSuffix
+    }
+
+    static func render(url: String, for job: UploadJob, format: OutputFormat,
+                       customTemplate: String? = nil, model: AppModel) -> String {
+        let template = customTemplate ?? model.snapshot.preferences.outputTemplate
+        return format.render(
+            url: url,
+            filename: job.filename,
+            template: template,
+            encodeURLPath: model.snapshot.preferences.encodeURLPath,
+            urlSuffix: suffix(for: job, model: model)
+        )
+    }
+
+    static func renderBatch(_ jobs: [UploadJob], format: OutputFormat,
+                            customTemplate: String? = nil, model: AppModel) -> String {
+        jobs.compactMap { job in
+            job.resultURL.map { render(url: $0, for: job, format: format, customTemplate: customTemplate, model: model) }
+        }.joined(separator: "\n")
+    }
+}
+
+private struct UploadCopyFormatMenuItems: View {
+    let presets: [OutputTemplatePreset]
+    let copyFormat: (OutputFormat, String?) -> Void
+
+    var body: some View {
+        Button("URL") { copyFormat(.url, nil) }
+        Button("Markdown") { copyFormat(.markdown, nil) }
+        Button("HTML") { copyFormat(.html, nil) }
+        Button(L10n.tr("自定义模板")) { copyFormat(.custom, nil) }
+        if !presets.isEmpty {
+            Divider()
+            ForEach(presets) { preset in
+                Button(preset.name) { copyFormat(.custom, preset.template) }
+            }
+        }
+    }
+}
+
+private struct UploadCopyAsMenuButton: View {
+    let filename: String
+    let identifier: String
+    let presets: [OutputTemplatePreset]
+    let copyFormat: (OutputFormat, String?) -> Bool
+    @State private var copyRevision = 0
+    @State private var copied = false
+
+    var body: some View {
+        Menu {
+            UploadCopyFormatMenuItems(presets: presets) { format, customTemplate in
+                copyRevision += 1
+                copied = copyFormat(format, customTemplate)
+            }
+        } label: {
+            #if os(iOS)
+            Image(systemName: copied ? "checkmark" : "chevron.down.circle")
+                .font(.body)
+                .foregroundStyle(copied ? .green : .secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            #else
+            Image(systemName: copied ? "checkmark" : "chevron.down")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(copied ? .green : .secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 22, height: 28)
+                .macRowHover(radius: 6)
+                .contentShape(Rectangle())
+            #endif
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(copied ? L10n.tr("已复制") : L10n.tr("复制为"))
+        .accessibilityLabel(copied ? L10n.tr("已复制") : L10n.tr("复制为"))
+        .accessibilityHint(filename)
+        .accessibilityIdentifier(identifier)
+        .task(id: copyRevision) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copied = false
+        }
+    }
+}
+
 private struct UploadBatch: Identifiable {
     let id: UUID
     let jobs: [UploadJob]
@@ -1418,6 +1511,20 @@ private struct UploadBatchView: View {
         if batch.successfulJobs.count > 1 {
             Menu {
                 Button(L10n.tr("复制全部链接"), systemImage: "doc.on.doc") { model.copy(output) }
+                Menu {
+                    UploadCopyFormatMenuItems(presets: model.snapshot.preferences.customOutputTemplates) { format, customTemplate in
+                        model.copy(
+                            UploadOutputFormatting.renderBatch(
+                                batch.successfulJobs,
+                                format: format,
+                                customTemplate: customTemplate,
+                                model: model
+                            )
+                        )
+                    }
+                } label: {
+                    Label(L10n.tr("复制全部为"), systemImage: "doc.on.clipboard")
+                }
                 ShareLink(item: output) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -1445,9 +1552,37 @@ private struct JobRow: View {
     @State private var confirmOriginalConfiguration = false
     @State private var errorExpanded = false
     private var currentTarget: Destination? { model.destinations.first { $0.id == job.destination.id } }
+    private var currentTargetState: ConfigurationState? {
+        currentTarget.map { model.configurationState(for: $0) }
+    }
+    private var activePluginVersion: String? {
+        let pluginID = currentTarget?.pluginID ?? job.destination.pluginID
+        return model.plugins.first { $0.manifest.id == pluginID }?.manifest.version
+    }
+    private var canUseCurrentTarget: Bool {
+        UploadRetryPolicy.canRetryWithCurrentTarget(
+            for: job,
+            currentTarget: currentTarget,
+            currentTargetState: currentTargetState,
+            activePluginVersion: activePluginVersion
+        )
+    }
+    private var fallbackReselectTarget: Destination? {
+        if let selected = model.selectedDestination, model.configurationState(for: selected) == .ready {
+            return selected
+        }
+        if let ready = model.destinations.first(where: { model.configurationState(for: $0) == .ready }) {
+            return ready
+        }
+        return currentTarget ?? model.selectedDestination
+    }
     private var retryNotice: String? {
-        UploadRetryPolicy.notice(for: job, currentTarget: currentTarget,
-            activePluginVersion: model.plugins.first { $0.manifest.id == job.destination.pluginID }?.manifest.version)
+        UploadRetryPolicy.notice(
+            for: job,
+            currentTarget: currentTarget,
+            activePluginVersion: activePluginVersion,
+            currentTargetReady: currentTargetState == .ready
+        )
     }
 
     var body: some View {
@@ -1520,13 +1655,34 @@ private struct JobRow: View {
                 }
             }
         }.buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("upload.job.\(job.id.uuidString)")
         .contextMenu {
             if let url = job.resultURL {
+                Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
+                    model.copy(model.output(url: url, for: job))
+                }
+                Menu {
+                    UploadCopyFormatMenuItems(presets: model.snapshot.preferences.customOutputTemplates) { format, customTemplate in
+                        model.copy(
+                            UploadOutputFormatting.render(
+                                url: url,
+                                for: job,
+                                format: format,
+                                customTemplate: customTemplate,
+                                model: model
+                            )
+                        )
+                    }
+                } label: {
+                    Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+                }
                 ShareLink(item: model.output(url: url, for: job)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
             }
             if job.state.isTerminal {
+                if job.resultURL != nil { Divider() }
                 Button(L10n.tr("移除本机任务"), role: .destructive) {
                     guard let generation = model.snapshotGeneration else { return }
                     Task { do { try await model.uploader.discard(job.id, expectedGeneration: generation); await model.refresh() } catch { model.error = error.localizedDescription } }
@@ -1534,14 +1690,33 @@ private struct JobRow: View {
             }
         }
         .confirmationDialog(L10n.tr("远端可能已经有这个文件。确认重新上传？"), isPresented: $confirmRetry) {
-            Button(L10n.tr("仍然重新上传")) { retry(true) }
+            if canUseCurrentTarget {
+                Button(L10n.tr("使用新配置重试")) { retry(true, useCurrentDestination: true) }
+                Button(L10n.tr("使用原配置")) { retry(true, useCurrentDestination: false) }
+            } else if retryNotice != nil {
+                Button(L10n.tr("使用原配置")) { retry(true, useCurrentDestination: false) }
+                if let reselectTarget = fallbackReselectTarget {
+                    Button(L10n.tr("重新选择文件…")) {
+                        model.selectedDestinationID = reselectTarget.id
+                        model.requestFileSelection()
+                    }
+                }
+            } else {
+                Button(L10n.tr("仍然重新上传")) { retry(true, useCurrentDestination: false) }
+            }
+            Button(L10n.tr("取消"), role: .cancel) { }
         } message: { Text(L10n.tr("请先检查存储服务中的文件。重试可能产生重复文件。") + (retryNotice.map { "\n\n" + $0 } ?? "")) }
         .alert(L10n.tr("重试上传"), isPresented: $confirmOriginalConfiguration) {
-            Button(L10n.tr("使用原配置")) { retry(false) }
-            if let currentTarget {
-                Button(L10n.tr("重新选择文件…")) {
-                    model.selectedDestinationID = currentTarget.id
-                    model.requestFileSelection()
+            if canUseCurrentTarget {
+                Button(L10n.tr("使用新配置重试")) { retry(false, useCurrentDestination: true) }
+                Button(L10n.tr("使用原配置")) { retry(false, useCurrentDestination: false) }
+            } else {
+                Button(L10n.tr("使用原配置")) { retry(false, useCurrentDestination: false) }
+                if let reselectTarget = fallbackReselectTarget {
+                    Button(L10n.tr("重新选择文件…")) {
+                        model.selectedDestinationID = reselectTarget.id
+                        model.requestFileSelection()
+                    }
                 }
             }
             Button(L10n.tr("取消"), role: .cancel) { }
@@ -1668,7 +1843,45 @@ private struct JobRow: View {
 
     @ViewBuilder private var action: some View {
         if let url = job.resultURL {
-            CopyLinkButton(filename: job.filename) { model.copy(model.output(url: url, for: job)) }
+            #if os(iOS)
+            HStack(spacing: 0) {
+                CopyLinkButton(filename: job.filename) { model.copy(model.output(url: url, for: job)) }
+                UploadCopyAsMenuButton(
+                    filename: job.filename,
+                    identifier: "upload.job.copyAs.\(job.id.uuidString)",
+                    presets: model.snapshot.preferences.customOutputTemplates
+                ) { format, customTemplate in
+                    model.copy(
+                        UploadOutputFormatting.render(
+                            url: url,
+                            for: job,
+                            format: format,
+                            customTemplate: customTemplate,
+                            model: model
+                        )
+                    )
+                }
+            }
+            #else
+            HStack(spacing: 2) {
+                CopyLinkButton(filename: job.filename) { model.copy(model.output(url: url, for: job)) }
+                UploadCopyAsMenuButton(
+                    filename: job.filename,
+                    identifier: "upload.job.copyAs.\(job.id.uuidString)",
+                    presets: model.snapshot.preferences.customOutputTemplates
+                ) { format, customTemplate in
+                    model.copy(
+                        UploadOutputFormatting.render(
+                            url: url,
+                            for: job,
+                            format: format,
+                            customTemplate: customTemplate,
+                            model: model
+                        )
+                    )
+                }
+            }
+            #endif
         } else if !job.state.isTerminal {
             Button {
                 guard let generation = model.snapshotGeneration else { return }
@@ -1716,9 +1929,16 @@ private struct JobRow: View {
         #endif
     }
 
-    private func retry(_ confirmed: Bool) {
+    private func retry(_ confirmed: Bool, useCurrentDestination: Bool = false) {
         guard let generation = model.snapshotGeneration else { return }
-        Task { await model.retryUpload(job.id, acknowledgePossibleDuplicate: confirmed, expectedGeneration: generation) }
+        Task {
+            await model.retryUpload(
+                job.id,
+                acknowledgePossibleDuplicate: confirmed,
+                useCurrentDestination: useCurrentDestination,
+                expectedGeneration: generation
+            )
+        }
     }
 
     /// Several jobs share one List cell. Give each disclosure its own button

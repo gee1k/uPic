@@ -670,13 +670,43 @@ public struct ExternalOpenResult {
         catch is CancellationError { return [] }
         catch { self.error = error.localizedDescription; return [] }
     }
-    public func retryUpload(_ id: UUID, acknowledgePossibleDuplicate: Bool, expectedGeneration generation: UUID) async {
+    public func retryUpload(_ id: UUID, acknowledgePossibleDuplicate: Bool,
+                            useCurrentDestination: Bool = false, expectedGeneration generation: UUID) async {
+        if useCurrentDestination {
+            guard await validateCurrentDestinationForRetry(jobID: id, expectedGeneration: generation) else { return }
+        }
         await entitlements.refresh()
+        guard !Task.isCancelled else { return }
         guard entitlements.canUpload else { showPro = true; return }
+        if useCurrentDestination {
+            guard await validateCurrentDestinationForRetry(jobID: id, expectedGeneration: generation) else { return }
+        }
         do {
-            try await uploader.retry(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate, expectedGeneration: generation)
+            try await uploader.retry(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate,
+                                     useCurrentDestination: useCurrentDestination, expectedGeneration: generation)
             prepareContinuedUpload?([id], generation); await refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch is CancellationError { return }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func validateCurrentDestinationForRetry(jobID: UUID, expectedGeneration generation: UUID) async -> Bool {
+        await refresh()
+        guard !Task.isCancelled else { return false }
+        guard snapshotGeneration == generation else {
+            error = LibraryError.accountChanged.localizedDescription
+            return false
+        }
+        guard let job = jobs.first(where: { $0.id == jobID }) else { return false }
+        guard let currentTarget = destinations.first(where: { $0.id == job.destination.id }) else {
+            error = L10n.tr("原上传目标已删除，无法使用当前配置重试。")
+            return false
+        }
+        let state = configurationState(for: currentTarget)
+        guard state == .ready else {
+            error = state.uploadIssue
+            return false
+        }
+        return true
     }
 
     public func cancelActiveUploads() async {

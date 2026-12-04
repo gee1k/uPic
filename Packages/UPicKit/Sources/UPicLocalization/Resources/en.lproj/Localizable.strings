@@ -155,6 +155,7 @@
 "使用与支持" = "Help & Support";
 "使用临时凭据（可选）" = "Use Temporary Credentials (Optional)";
 "使用原配置" = "Use Original Settings";
+"使用新配置重试" = "Retry with Current Settings";
 "使用版本" = "Use Version";
 "使用版本 %@" = "Use Version %@";
 "使用系统原生选择器截取窗口或屏幕。" = "Capture a window or display with the system picker.";
@@ -241,6 +242,7 @@
 "压缩质量" = "Compression Quality";
 "原上传任务尚未停止，请稍后再移除。" = "The original upload has not stopped. Wait before removing it.";
 "原上传任务正在停止或处理结果，请稍后重试。" = "The original upload is stopping or processing its result. Try again shortly.";
+"原上传目标已删除，无法使用当前配置重试。" = "The original destination was deleted and cannot be retried with current settings.";
 "原上传目标已删除，重试仍使用原配置。" = "The original destination was deleted. Retrying uses the original configuration.";
 "原传输尚未停止，请稍后重试。" = "The original transfer has not stopped. Try again shortly.";
 "原传输已不在运行，且没有可恢复的结果。" = "The original transfer is no longer running and has no recoverable result.";
@@ -304,7 +306,9 @@
 "复制 %@" = "Copy %@";
 "复制 %@ 个链接" = "Copy %@ Links";
 "复制 1 个链接" = "Copy 1 Link";
+"复制为" = "Copy As";
 "复制全部 Markdown" = "Copy All as Markdown";
+"复制全部为" = "Copy All As";
 "复制全部链接" = "Copy All Links";
 "复制当前列表链接" = "Copy Links in This List";
 "复制效果示例" = "Copy Preview";
@@ -506,6 +510,7 @@
 "插件包（.upicplugin）格式不受支持或已损坏。" = "The plugin package (.upicplugin) format is unsupported or damaged.";
 "插件已停用" = "Plugin Disabled";
 "插件已更新，重试仍使用入队时的版本。" = "The plugin was updated. Retrying uses the version from when this task was queued.";
+"插件已更新，重试时可选择使用新版本或原版本。" = "The plugin was updated. You can retry with the current or original version.";
 "插件执行失败，或返回结果无效。" = "The plugin failed or returned an invalid result.";
 "插件执行已取消或超过时限。" = "Plugin execution was cancelled or timed out.";
 "插件无法读取" = "Plugin Could Not Be Read";
@@ -1027,6 +1032,7 @@
 "配置中的“%@”" = "%@ from configuration";
 "配置已保留。请先启用或恢复插件，再继续编辑。" = "Your settings are saved. Enable or restore the plugin to continue editing.";
 "配置已修改，重试仍使用入队时的配置。" = "The configuration changed. Retrying uses the configuration from when this task was queued.";
+"配置已修改，重试时可选择使用新配置或原配置。" = "The configuration changed. You can retry with the current or original settings.";
 "配置已就绪" = "Ready to Upload";
 "配置或访问凭据尚未就绪。请打开 uPic，在“上传目标”中检查此目标，并等待 iCloud 同步完成。" = "The configuration or credentials are not ready. Check this destination in uPic and wait for iCloud to sync.";
 "配置版本" = "Configured Version";
