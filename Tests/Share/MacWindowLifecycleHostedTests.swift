@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import CoreServices
 import XCTest
 import UPicUI
 @testable import uPic
@@ -84,6 +85,96 @@ final class MacWindowLifecycleHostedTests: XCTestCase {
         XCTAssertEqual(NSApp.activationPolicy(), .regular)
         main.close()
         XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+    }
+
+    func testReopenPolicySuppressesBackgroundShortcutAndReceiptWakes() {
+        let backgroundReopen = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEReopenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        XCTAssertFalse(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: false,
+                hasPendingShareNotification: false,
+                isApplicationActive: false,
+                reopenAppleEvent: backgroundReopen
+            )
+        )
+
+        let explicitNoActivation = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEReopenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        explicitNoActivation.setParam(
+            NSAppleEventDescriptor(boolean: false),
+            forKeyword: AEKeyword(kAEApplicationActivationExpected)
+        )
+        XCTAssertFalse(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: false,
+                hasPendingShareNotification: false,
+                isApplicationActive: true,
+                reopenAppleEvent: explicitNoActivation
+            )
+        )
+
+        let foregroundReopen = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEReopenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        foregroundReopen.setParam(
+            NSAppleEventDescriptor(boolean: true),
+            forKeyword: AEKeyword(kAEApplicationActivationExpected)
+        )
+        XCTAssertTrue(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: false,
+                hasPendingShareNotification: false,
+                isApplicationActive: false,
+                reopenAppleEvent: foregroundReopen
+            )
+        )
+        XCTAssertFalse(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: true,
+                hasPendingShareNotification: false,
+                isApplicationActive: true,
+                reopenAppleEvent: foregroundReopen
+            )
+        )
+        XCTAssertFalse(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: false,
+                hasPendingShareNotification: true,
+                isApplicationActive: true,
+                reopenAppleEvent: foregroundReopen
+            )
+        )
+        XCTAssertTrue(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: false,
+                hasPendingShareNotification: false,
+                isApplicationActive: true,
+                reopenAppleEvent: backgroundReopen
+            )
+        )
+        XCTAssertTrue(
+            MacReopenPolicy.shouldShowMainWindow(
+                hasPendingFinderReceipt: false,
+                hasPendingShareNotification: false,
+                isApplicationActive: false,
+                reopenAppleEvent: nil
+            )
+        )
     }
 
     @MainActor private func requireIsolatedHost() throws {

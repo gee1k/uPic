@@ -1,5 +1,6 @@
 import UPicLocalization
 import AppKit
+import CoreServices
 @preconcurrency import ScreenCaptureKit
 import ImageIO
 import UniformTypeIdentifiers
@@ -20,10 +21,18 @@ import UPicUI
     private var pendingFinderRequests: [FinderUploadRequest] = []
     let launchedForBackgroundUpload = ProcessInfo.processInfo.arguments.contains("--background-upload")
         || ((try? FinderUploadInbox.shared().hasPendingReceipt()) == true)
-        || FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic").map {
+        || MacAppDelegate.hasPendingShareNotification()
+    private(set) var receivedBackgroundUpload = false
+
+    func markBackgroundUploadReceived() {
+        receivedBackgroundUpload = true
+    }
+
+    private static func hasPendingShareNotification() -> Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic").map {
             ((try? ShareNotificationInbox(directory: $0.appendingPathComponent("UploadNotifications")).pending().isEmpty) == false)
         } == true
-    private(set) var receivedBackgroundUpload = false
+    }
     private(set) weak var mainWindow: NSWindow?
     private var reopenMainWindow: (() -> Void)?
     private var pendingMainWindowRequest = false
@@ -116,7 +125,19 @@ import UPicUI
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if (try? FinderUploadInbox.shared().hasPendingReceipt()) == true { return false }
+        let hasFinderReceipt = (try? FinderUploadInbox.shared().hasPendingReceipt()) == true
+        let hasShareReceipt = Self.hasPendingShareNotification()
+        let currentEvent = NSAppleEventManager.shared().currentAppleEvent
+        guard MacReopenPolicy.shouldShowMainWindow(
+            hasPendingFinderReceipt: hasFinderReceipt,
+            hasPendingShareNotification: hasShareReceipt,
+            isApplicationActive: sender.isActive,
+            reopenAppleEvent: currentEvent
+        ) else {
+            Logger(subsystem: "com.svend.uPic.macos", category: "WindowLifecycle")
+                .info("Suppressed background reopen (finder=\(hasFinderReceipt, privacy: .public), share=\(hasShareReceipt, privacy: .public), active=\(sender.isActive, privacy: .public))")
+            return false
+        }
         showMainWindow(); return false
     }
     func applicationWillTerminate(_ notification: Notification) {
@@ -667,6 +688,37 @@ import UPicUI
             } catch { AppEnvironment.model?.error = error.localizedDescription }
             self.revealPendingInteraction()
         }
+    }
+}
+
+/// Decides whether an AppKit `applicationShouldHandleReopen` callback came from
+/// an explicit user action (Finder, Spotlight, Dock, `open -a`) or a silent
+/// background wake (Shortcuts `BackgroundShortcutRunner`, Finder/Share receipts,
+/// or `open -g`).
+enum MacReopenPolicy {
+    static func shouldShowMainWindow(
+        hasPendingFinderReceipt: Bool,
+        hasPendingShareNotification: Bool,
+        isApplicationActive: Bool,
+        reopenAppleEvent: NSAppleEventDescriptor?
+    ) -> Bool {
+        if hasPendingFinderReceipt || hasPendingShareNotification {
+            return false
+        }
+        if let event = reopenAppleEvent,
+           event.eventClass == AEEventClass(kCoreEventClass),
+           event.eventID == AEEventID(kAEReopenApplication) {
+            let activationExpected = event
+                .paramDescriptor(forKeyword: AEKeyword(kAEApplicationActivationExpected))?
+                .booleanValue
+            if activationExpected == false {
+                return false
+            }
+            if activationExpected == nil && !isApplicationActive {
+                return false
+            }
+        }
+        return true
     }
 }
 

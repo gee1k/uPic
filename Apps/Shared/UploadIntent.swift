@@ -63,7 +63,7 @@ struct UploadToUPic: AppIntent {
     // An explicit BundleDescription argument is not accepted by its extractor.
     static let title: LocalizedStringResource = "通过 uPic 上传"
     static let description = IntentDescription("将文件上传到你的存储服务，按输入顺序返回链接。")
-    static let openAppWhenRun = false
+    static let supportedModes: IntentModes = .background
 
     @Parameter(title: "文件", supportedContentTypes: [.data]) var files: [IntentFile]
     @Parameter(title: "上传目标") var target: DestinationEntity?
@@ -111,7 +111,7 @@ struct UploadToUPic: AppIntent {
 struct UploadClipboardIntent: AppIntent {
     static let title: LocalizedStringResource = "上传剪贴板内容"
     static let description = IntentDescription("上传剪贴板中的图片、文件、网络链接或文本，复制并返回格式化链接。")
-    static let openAppWhenRun = false
+    static let supportedModes: IntentModes = .background
 
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
@@ -141,7 +141,7 @@ struct UploadClipboardIntent: AppIntent {
 struct UploadLatestScreenshotIntent: AppIntent {
     static let title: LocalizedStringResource = "上传最新截图"
     static let description = IntentDescription("获取相册中最近的一张截图并上传，复制并返回格式化链接。")
-    static let openAppWhenRun = false
+    static let supportedModes: IntentModes = .background
 
     @Parameter(title: "上传目标") var target: DestinationEntity?
     @Parameter(title: "目标名称") var destinationName: String?
@@ -171,7 +171,7 @@ struct UploadLatestScreenshotIntent: AppIntent {
 struct UploadRemoteURLIntent: AppIntent {
     static let title: LocalizedStringResource = "转存网络链接"
     static let description = IntentDescription("下载公开的网络图片或文件链接并转存到你的存储服务，复制并返回格式化链接。")
-    static let openAppWhenRun = false
+    static let supportedModes: IntentModes = .background
 
     @Parameter(title: "链接地址") var url: URL
     @Parameter(title: "上传目标") var target: DestinationEntity?
@@ -239,6 +239,9 @@ struct UPicShortcuts: AppShortcutsProvider {
     }
 
     static func prepare(target: DestinationEntity?, destinationName: String?) async throws -> Context {
+        #if os(macOS)
+        (NSApp.delegate as? MacAppDelegate)?.markBackgroundUploadReceived()
+        #endif
         guard let model = AppEnvironment.model else {
             throw UPicError.message(L10n.tr("无法打开 uPic 资料库。"))
         }
