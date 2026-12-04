@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import UPicDomain
@@ -5,20 +6,34 @@ import UPicEngine
 import UPicLocalization
 import UPicPlugins
 
-struct DestinationTestOutcome: Equatable, Sendable {
-    enum CleanupStatus: Equatable, Sendable {
+public struct DestinationTestOutcome: Equatable, Sendable {
+    public enum CleanupStatus: Equatable, Sendable {
         case cleanedUp
         case notSupported
         case failed(String)
     }
 
-    let uploadedURL: String
-    let displayURL: String
-    let remoteID: String?
-    let objectKey: String
-    let cleanup: CleanupStatus
+    public let uploadedURL: String
+    public let displayURL: String
+    public let remoteID: String?
+    public let objectKey: String
+    public let cleanup: CleanupStatus
 
-    var statusMessage: String {
+    public init(
+        uploadedURL: String,
+        displayURL: String,
+        remoteID: String?,
+        objectKey: String,
+        cleanup: CleanupStatus
+    ) {
+        self.uploadedURL = uploadedURL
+        self.displayURL = displayURL
+        self.remoteID = remoteID
+        self.objectKey = objectKey
+        self.cleanup = cleanup
+    }
+
+    public var statusMessage: String {
         switch cleanup {
         case .cleanedUp:
             L10n.tr("测试上传成功，已自动清理测试文件。")
@@ -48,6 +63,10 @@ struct DestinationTestUploader: Sendable {
         0xF2, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
         0x44, 0xAE, 0x42, 0x60, 0x82
     ])
+
+    static let samplePNGSHA256: String = SHA256.hash(data: samplePNGData)
+        .map { String(format: "%02x", $0) }
+        .joined()
 
     private let authorize: AuthorizationCheck
     private let runtime: any PluginExecuting

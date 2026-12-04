@@ -6,9 +6,137 @@ import UPicDomain
 import UPicLocalization
 import UniformTypeIdentifiers
 
+/// Coordinates in-process verification when macOS Settings → Integrations runs
+/// the installed Apple Shortcut via `/usr/bin/shortcuts run`.
+///
+/// Inside an App Sandboxed process, `/usr/bin/shortcuts` inherits the app's
+/// sandbox and cannot write its intermediate text coercion file to
+/// `group.com.apple.shortcuts.storage.ShortcutsCommandLine`, so CLI `-o` output
+/// is silently dropped even though the Shortcut ran `UploadToUPic`. Matching the
+/// active test probe inside `UploadToUPic` verifies the real Shortcut handoff
+/// end-to-end while routing the upload through `DestinationTestUploader` (no
+/// history/notification noise and automatic remote cleanup when supported).
+public final class MacShortcutTestProbe: @unchecked Sendable {
+    public enum Outcome: Equatable, Sendable {
+        case succeeded(DestinationTestOutcome)
+        case failed(String)
+    }
+
+    public static let shared = MacShortcutTestProbe()
+
+    private struct ActiveSession {
+        let token: UUID
+        let filename: String
+        let expectedStem: String
+        let expectedSHA256: String
+        let expiresAt: Date
+        var claimed = false
+        var cancelled = false
+        var outcome: Outcome?
+    }
+
+    private let lock = NSLock()
+    private var active: ActiveSession?
+    private let now: @Sendable () -> Date
+
+    public init(now: @escaping @Sendable () -> Date = { .now }) {
+        self.now = now
+    }
+
+    func begin(
+        filename: String,
+        expectedSHA256: String = DestinationTestUploader.samplePNGSHA256,
+        ttl: TimeInterval = 90
+    ) -> UUID {
+        let token = UUID()
+        let stem = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
+        lock.withLock {
+            active = ActiveSession(
+                token: token,
+                filename: filename,
+                expectedStem: stem,
+                expectedSHA256: expectedSHA256.lowercased(),
+                expiresAt: now().addingTimeInterval(ttl)
+            )
+        }
+        return token
+    }
+
+    public func mightMatch(filename: String) -> Bool {
+        let stem = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
+        let current = now()
+        return lock.withLock {
+            guard let session = active, !session.claimed, !session.cancelled, current <= session.expiresAt else {
+                return false
+            }
+            return filename == session.filename || (!stem.isEmpty && stem == session.expectedStem)
+        }
+    }
+
+    public func claimIfMatching(filename: String, sha256: String) -> UUID? {
+        let stem = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
+        let normalizedSHA = sha256.lowercased()
+        let current = now()
+        return lock.withLock {
+            guard var session = active, !session.claimed, !session.cancelled, current <= session.expiresAt else {
+                return nil
+            }
+            let nameMatches = filename == session.filename || (!stem.isEmpty && stem == session.expectedStem)
+            guard nameMatches, normalizedSHA == session.expectedSHA256 else {
+                return nil
+            }
+            session.claimed = true
+            active = session
+            return session.token
+        }
+    }
+
+    public func isCancelled(_ token: UUID) -> Bool {
+        lock.withLock {
+            guard let session = active, session.token == token else { return true }
+            return session.cancelled
+        }
+    }
+
+    public func recordSuccess(_ token: UUID, outcome: DestinationTestOutcome) {
+        lock.withLock {
+            guard var session = active, session.token == token, !session.cancelled else { return }
+            session.outcome = .succeeded(outcome)
+            active = session
+        }
+    }
+
+    public func recordFailure(_ token: UUID, message: String) {
+        lock.withLock {
+            guard var session = active, session.token == token, !session.cancelled else { return }
+            session.outcome = .failed(message)
+            active = session
+        }
+    }
+
+    func finish(_ token: UUID) -> Outcome? {
+        lock.withLock {
+            guard let session = active, session.token == token else { return nil }
+            active = nil
+            return session.outcome
+        }
+    }
+
+    func cancel(_ token: UUID) {
+        lock.withLock {
+            guard var session = active, session.token == token else { return }
+            session.cancelled = true
+            active = nil
+        }
+    }
+}
+
 enum MacIntegrationTools {
     static let defaultInstalledScriptPath = "/Applications/uPic.app/Contents/Resources/upic-upload.sh"
     static let defaultExportFilename = "upic-upload.sh"
+    static let defaultShortcutsCLIPath = "/usr/bin/shortcuts"
+    /// Matches `upic-upload.sh` auto-detection order verbatim.
+    static let supportedShortcutNames = ["Upload with uPic", "\u{901A}\u{8FC7} uPic \u{4E0A}\u{4F20}"]
 
     static func bundledScriptURL(bundle: Bundle = .main) -> URL? {
         bundle.url(forResource: "upic-upload", withExtension: "sh")
@@ -62,84 +190,110 @@ enum MacIntegrationTools {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
     }
 
-    static func executableScriptPath(
-        bundle: Bundle = .main,
-        fileManager: FileManager = .default
-    ) -> String? {
-        let primary = scriptPath(bundle: bundle)
-        if fileManager.isReadableFile(atPath: primary) {
-            return primary
-        }
-        if let bundled = bundledScriptURL(bundle: bundle)?.path,
-           fileManager.isReadableFile(atPath: bundled) {
-            return bundled
-        }
-        return nil
+    static func resolveInstalledShortcutName(from listOutput: String) -> String? {
+        let installed = Set(
+            listOutput
+                .split(whereSeparator: \.isNewline)
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
+        return supportedShortcutNames.first(where: { installed.contains($0) })
     }
 
     @concurrent
-    static func runTestUpload(
-        scriptPath: String,
-        bashPath: String = "/bin/bash",
-        environment: [String: String]? = nil
-    ) async throws -> String {
+    static func runShortcutTestUpload(
+        locale: Locale = .current,
+        shortcutsPath: String = defaultShortcutsCLIPath,
+        probe: MacShortcutTestProbe = .shared,
+        environment: [String: String]? = nil,
+        fileManager: FileManager = .default
+    ) async throws -> DestinationTestOutcome {
         try Task.checkCancellation()
+        guard fileManager.isExecutableFile(atPath: shortcutsPath) else {
+            throw UPicError.message(L10n.tr("未找到系统“快捷指令”命令行工具。"))
+        }
+
+        let listOutput = try await runProcess(
+            executablePath: shortcutsPath,
+            arguments: ["list"],
+            environment: environment,
+            captureStdout: true
+        )
+        try Task.checkCancellation()
+
+        if listOutput.exitCode != 0 {
+            let trimmedStderr = listOutput.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedStderr.isEmpty {
+                throw UPicError.message(trimmedStderr)
+            }
+            throw UPicError.message(L10n.tr("测试上传失败（退出码 \(listOutput.exitCode)）。"))
+        }
+
+        guard let shortcutName = resolveInstalledShortcutName(from: listOutput.stdout) else {
+            let expectedName = shortcutResourceName(for: locale)
+            throw UPicError.message(L10n.tr("未检测到快捷指令“\(expectedName)”，请先点击“一键添加快捷指令”。"))
+        }
+
         let testID = UUID()
         let shortID = String(testID.uuidString.lowercased().prefix(8))
         let workspace = try DestinationTestUploader.makePrivateWorkspace(prefix: "uPicIntegrationTest-")
         defer { try? FileManager.default.removeItem(at: workspace) }
 
-        let pngURL = try DestinationTestUploader.writeTestPNG(named: "upic-test-\(shortID).png", in: workspace)
+        let filename = "upic-test-\(shortID).png"
+        let pngURL = try DestinationTestUploader.writeTestPNG(named: filename, in: workspace)
         try Task.checkCancellation()
 
-        let output = try await runProcess(
-            executablePath: bashPath,
-            arguments: [scriptPath, pngURL.path],
-            environment: environment
+        let token = probe.begin(filename: filename)
+        var finished = false
+        defer {
+            if !finished {
+                probe.cancel(token)
+            }
+        }
+
+        let runOutput = try await runProcess(
+            executablePath: shortcutsPath,
+            arguments: ["run", shortcutName, "-i", pngURL.path],
+            environment: environment,
+            captureStdout: false
         )
         try Task.checkCancellation()
-        return try parseTestUploadOutput(
-            exitCode: output.exitCode,
-            stdout: output.stdout,
-            stderr: output.stderr
+
+        finished = true
+        let probeOutcome = probe.finish(token)
+        return try interpretShortcutTestResult(
+            shortcutName: shortcutName,
+            exitCode: runOutput.exitCode,
+            stderr: runOutput.stderr,
+            probeOutcome: probeOutcome
         )
     }
 
-    static func parseTestUploadOutput(exitCode: Int32, stdout: String, stderr: String) throws -> String {
+    static func interpretShortcutTestResult(
+        shortcutName: String,
+        exitCode: Int32,
+        stderr: String,
+        probeOutcome: MacShortcutTestProbe.Outcome?
+    ) throws -> DestinationTestOutcome {
         let trimmedStderr = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedStdout = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if exitCode == 0 {
-            let lines = stdout
-                .split(whereSeparator: \.isNewline)
-                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-            if let url = lines.first(where: { isValidHTTPURL($0) }) {
-                return url
+        switch probeOutcome {
+        case .succeeded(let outcome):
+            if exitCode == 0 || trimmedStderr.isEmpty {
+                return outcome
             }
-            if !trimmedStderr.isEmpty {
-                throw UPicError.message(trimmedStderr)
-            }
-            throw UPicError.message(L10n.tr("测试上传未返回有效链接，请确认已添加快捷指令并配置默认上传目标。"))
-        }
-
-        if !trimmedStderr.isEmpty {
             throw UPicError.message(trimmedStderr)
+        case .failed(let message):
+            throw UPicError.message(message)
+        case nil:
+            if exitCode != 0 {
+                if !trimmedStderr.isEmpty {
+                    throw UPicError.message(trimmedStderr)
+                }
+                throw UPicError.message(L10n.tr("测试上传失败（退出码 \(exitCode)）。"))
+            }
+            throw UPicError.message(L10n.tr("快捷指令“\(shortcutName)”已运行，但未触发 uPic 上传，请点击“一键添加快捷指令”重新添加。"))
         }
-        if !trimmedStdout.isEmpty {
-            throw UPicError.message(trimmedStdout)
-        }
-        throw UPicError.message(L10n.tr("测试上传失败（退出码 \(exitCode)）。"))
-    }
-
-    private static func isValidHTTPURL(_ value: String) -> Bool {
-        guard let url = URL(string: value),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty else {
-            return false
-        }
-        return true
     }
 
     private struct ProcessOutput: Sendable {
@@ -208,7 +362,8 @@ enum MacIntegrationTools {
     private static func runProcess(
         executablePath: String,
         arguments: [String],
-        environment: [String: String]?
+        environment: [String: String]?,
+        captureStdout: Bool
     ) async throws -> ProcessOutput {
         try Task.checkCancellation()
         let controller = ProcessController()
@@ -220,17 +375,17 @@ enum MacIntegrationTools {
                 if let environment { process.environment = environment }
                 process.standardInput = FileHandle.nullDevice
 
-                let stdoutPipe = Pipe()
+                let stdoutPipe = captureStdout ? Pipe() : nil
                 let stderrPipe = Pipe()
-                process.standardOutput = stdoutPipe
+                process.standardOutput = stdoutPipe ?? FileHandle.nullDevice
                 process.standardError = stderrPipe
 
                 let stdoutBox = LockedData()
                 let stderrBox = LockedData()
                 let readGroup = DispatchGroup()
-                // Enter for both pipe readers before launching so a fast-exiting child
+                // Enter for active pipe readers before launching so a fast-exiting child
                 // cannot trigger `readGroup.notify` before the readers are scheduled.
-                readGroup.enter()
+                if stdoutPipe != nil { readGroup.enter() }
                 readGroup.enter()
 
                 process.terminationHandler = { terminated in
@@ -253,24 +408,26 @@ enum MacIntegrationTools {
                 do {
                     let started = try controller.start(process)
                     guard started else {
+                        if stdoutPipe != nil { readGroup.leave() }
                         readGroup.leave()
-                        readGroup.leave()
-                        try? stdoutPipe.fileHandleForReading.close()
-                        try? stdoutPipe.fileHandleForWriting.close()
+                        try? stdoutPipe?.fileHandleForReading.close()
+                        try? stdoutPipe?.fileHandleForWriting.close()
                         try? stderrPipe.fileHandleForReading.close()
                         try? stderrPipe.fileHandleForWriting.close()
                         continuation.resume(throwing: CancellationError())
                         return
                     }
-                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stdoutPipe?.fileHandleForWriting.close()
                     try? stderrPipe.fileHandleForWriting.close()
 
-                    DispatchQueue.global(qos: .utility).async {
-                        defer { readGroup.leave() }
-                        if let data = try? stdoutPipe.fileHandleForReading.readToEnd() {
-                            stdoutBox.set(data)
+                    if let stdoutPipe {
+                        DispatchQueue.global(qos: .utility).async {
+                            defer { readGroup.leave() }
+                            if let data = try? stdoutPipe.fileHandleForReading.readToEnd() {
+                                stdoutBox.set(data)
+                            }
+                            try? stdoutPipe.fileHandleForReading.close()
                         }
-                        try? stdoutPipe.fileHandleForReading.close()
                     }
                     DispatchQueue.global(qos: .utility).async {
                         defer { readGroup.leave() }
@@ -280,11 +437,11 @@ enum MacIntegrationTools {
                         try? stderrPipe.fileHandleForReading.close()
                     }
                 } catch {
-                    readGroup.leave()
+                    if stdoutPipe != nil { readGroup.leave() }
                     readGroup.leave()
                     controller.finish()
-                    try? stdoutPipe.fileHandleForReading.close()
-                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stdoutPipe?.fileHandleForReading.close()
+                    try? stdoutPipe?.fileHandleForWriting.close()
                     try? stderrPipe.fileHandleForReading.close()
                     try? stderrPipe.fileHandleForWriting.close()
                     continuation.resume(throwing: error)
@@ -751,23 +908,20 @@ struct MacIntegrationsView: View {
 
     private func runShortcutTestUpload() {
         guard !testingShortcut else { return }
-        guard let scriptPath = MacIntegrationTools.executableScriptPath() else {
-            shortcutStatus = (L10n.tr("未找到内置上传脚本。"), true)
-            return
-        }
         cancelShortcutTest(clearStatus: false)
         let runID = UUID()
         shortcutTestRunID = runID
         testingShortcut = true
         shortcutStatus = nil
+        let currentLocale = locale
 
         shortcutTestTask = Task {
             do {
-                let url = try await MacIntegrationTools.runTestUpload(scriptPath: scriptPath)
+                let outcome = try await MacIntegrationTools.runShortcutTestUpload(locale: currentLocale)
                 guard shortcutTestRunID == runID, !Task.isCancelled else { return }
                 testingShortcut = false
                 shortcutTestTask = nil
-                shortcutStatus = (L10n.tr("测试上传成功：\(url)"), false)
+                shortcutStatus = (outcome.statusMessage, false)
             } catch is CancellationError {
                 guard shortcutTestRunID == runID else { return }
                 testingShortcut = false

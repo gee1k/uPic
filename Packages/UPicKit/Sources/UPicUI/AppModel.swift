@@ -824,6 +824,16 @@ public struct ExternalOpenResult {
         return await uploader.canDeleteRemoteObject(for: record, expectedGeneration: expectedGeneration)
     }
 
+    #if os(macOS)
+    /// Performs a one-shot test upload for the Shortcuts integration probe
+    /// without mutating upload history, queue items, or desktop notifications.
+    public func runShortcutTestUpload(for destination: Destination) async throws -> DestinationTestOutcome {
+        let plugin = try await catalog.package(id: destination.pluginID)
+        let uploader = DestinationTestUploader(catalog: catalog)
+        return try await uploader.testUpload(destination: destination, plugin: plugin)
+    }
+    #endif
+
     public func deleteRecord(_ record: UploadRecord, alsoDeleteRemote: Bool, expectedGeneration: UUID) async {
         guard expectedGeneration == snapshotGeneration else {
             error = LibraryError.accountChanged.localizedDescription

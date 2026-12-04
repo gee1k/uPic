@@ -74,111 +74,268 @@ struct MacIntegrationToolsTests {
         #expect(generatorText.contains("is.workflow.actions.output"))
     }
 
-    @Test func parseTestUploadOutputHandlesURLsAndErrors() throws {
+    @Test func resolveInstalledShortcutNameMatchesSupportedOrder() {
         #expect(
-            try MacIntegrationTools.parseTestUploadOutput(
-                exitCode: 0,
-                stdout: "\n  https://cdn.example.invalid/upic-test.png \n",
-                stderr: ""
-            ) == "https://cdn.example.invalid/upic-test.png"
+            MacIntegrationTools.resolveInstalledShortcutName(from: "Other\n通过 uPic 上传\n")
+                == "通过 uPic 上传"
+        )
+        #expect(
+            MacIntegrationTools.resolveInstalledShortcutName(from: "通过 uPic 上传\nUpload with uPic\n")
+                == "Upload with uPic"
+        )
+        #expect(MacIntegrationTools.resolveInstalledShortcutName(from: "Daily Note\n") == nil)
+    }
+
+    @Test func shortcutTestProbeMatchesFilenameAndSHAOnceAndHonorsExpiryAndCancellation() {
+        final class ClockBox: @unchecked Sendable {
+            var current = Date(timeIntervalSince1970: 1_700_000_000)
+        }
+        let clock = ClockBox()
+        let probe = MacShortcutTestProbe(now: { clock.current })
+
+        let token = probe.begin(filename: "upic-test-a1b2c3d4.png", ttl: 30)
+        #expect(probe.mightMatch(filename: "upic-test-a1b2c3d4.png"))
+        #expect(probe.mightMatch(filename: "upic-test-a1b2c3d4"))
+        #expect(!probe.mightMatch(filename: "other.png"))
+
+        // Wrong digest must not claim the active session.
+        #expect(probe.claimIfMatching(filename: "upic-test-a1b2c3d4.png", sha256: "0000") == nil)
+        #expect(probe.mightMatch(filename: "upic-test-a1b2c3d4.png"))
+
+        // Matching filename + digest claims atomically once.
+        let claimed = probe.claimIfMatching(
+            filename: "upic-test-a1b2c3d4.png",
+            sha256: DestinationTestUploader.samplePNGSHA256.uppercased()
+        )
+        #expect(claimed == token)
+        #expect(!probe.mightMatch(filename: "upic-test-a1b2c3d4.png"))
+        #expect(probe.claimIfMatching(filename: "upic-test-a1b2c3d4.png", sha256: DestinationTestUploader.samplePNGSHA256) == nil)
+
+        let expected = DestinationTestOutcome(
+            uploadedURL: "https://cdn.example.invalid/upic-test-a1b2c3d4.png",
+            displayURL: "https://cdn.example.invalid/upic-test-a1b2c3d4.png",
+            remoteID: "obj-1",
+            objectKey: "upic-test-a1b2c3d4.png",
+            cleanup: .cleanedUp
+        )
+        probe.recordSuccess(token, outcome: expected)
+        #expect(probe.finish(token) == .succeeded(expected))
+        #expect(probe.finish(token) == nil)
+
+        // Expired session cannot be claimed.
+        let expiredToken = probe.begin(filename: "upic-test-expired.png", ttl: 10)
+        clock.current = clock.current.addingTimeInterval(15)
+        #expect(!probe.mightMatch(filename: "upic-test-expired.png"))
+        #expect(probe.claimIfMatching(filename: "upic-test-expired.png", sha256: DestinationTestUploader.samplePNGSHA256) == nil)
+        #expect(probe.finish(expiredToken) == nil)
+
+        // Cancelled session marks token cancelled and drops late results.
+        let cancelledToken = probe.begin(filename: "upic-test-cancel.png", ttl: 30)
+        probe.cancel(cancelledToken)
+        #expect(probe.isCancelled(cancelledToken))
+        probe.recordSuccess(cancelledToken, outcome: expected)
+        #expect(probe.finish(cancelledToken) == nil)
+    }
+
+    @Test func interpretShortcutTestResultPrefersProbeOutcomeAndClearDiagnostics() throws {
+        let outcome = DestinationTestOutcome(
+            uploadedURL: "https://cdn.example.invalid/ok.png",
+            displayURL: "https://cdn.example.invalid/ok.png",
+            remoteID: "id-1",
+            objectKey: "ok.png",
+            cleanup: .cleanedUp
         )
 
-        #expect(throws: UPicError.self) {
-            try MacIntegrationTools.parseTestUploadOutput(exitCode: 0, stdout: "not a url", stderr: "")
-        }
+        #expect(
+            try MacIntegrationTools.interpretShortcutTestResult(
+                shortcutName: "通过 uPic 上传",
+                exitCode: 0,
+                stderr: "",
+                probeOutcome: .succeeded(outcome)
+            ) == outcome
+        )
 
         do {
-            _ = try MacIntegrationTools.parseTestUploadOutput(
+            _ = try MacIntegrationTools.interpretShortcutTestResult(
+                shortcutName: "通过 uPic 上传",
                 exitCode: 1,
-                stdout: "",
-                stderr: "upic-upload: ensure the \"Upload with uPic\" Shortcut is added\n"
+                stderr: "Error: generic shortcuts failure",
+                probeOutcome: .failed("尚未配置默认上传目标。")
             )
-            Issue.record("Expected failure for exit code 1")
+            Issue.record("Expected probe failure to take precedence")
         } catch {
-            #expect(error.localizedDescription.contains("Upload with uPic"))
+            #expect(error.localizedDescription == "尚未配置默认上传目标。")
         }
 
         do {
-            _ = try MacIntegrationTools.parseTestUploadOutput(exitCode: 127, stdout: "", stderr: "")
-            Issue.record("Expected failure for exit code 127")
+            _ = try MacIntegrationTools.interpretShortcutTestResult(
+                shortcutName: "通过 uPic 上传",
+                exitCode: 0,
+                stderr: "",
+                probeOutcome: nil
+            )
+            Issue.record("Expected error when shortcut did not trigger uPic")
+        } catch {
+            #expect(error.localizedDescription.contains("通过 uPic 上传"))
+        }
+
+        do {
+            _ = try MacIntegrationTools.interpretShortcutTestResult(
+                shortcutName: "Upload with uPic",
+                exitCode: 1,
+                stderr: "Error: access denied\n",
+                probeOutcome: nil
+            )
+            Issue.record("Expected stderr error")
+        } catch {
+            #expect(error.localizedDescription.contains("access denied"))
+        }
+
+        do {
+            _ = try MacIntegrationTools.interpretShortcutTestResult(
+                shortcutName: "Upload with uPic",
+                exitCode: 127,
+                stderr: "",
+                probeOutcome: nil
+            )
+            Issue.record("Expected exit code error")
         } catch {
             #expect(error.localizedDescription.contains("127"))
         }
     }
 
-    @Test func runTestUploadPassesValidPNGAndCleansUpTempFile() async throws {
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("MacIntTest-\(UUID())", isDirectory: true)
+    @Test func runShortcutTestUploadVerifiesShortcutPassesPNGWithoutOutputFlagAndCleansUp() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("MacIntShortcutOK-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let marker = tempDir.appendingPathComponent("received_path.txt")
-        let mockScript = tempDir.appendingPathComponent("mock-upload.sh")
+        let receivedPath = tempDir.appendingPathComponent("received_path.txt")
+        let receivedArgs = tempDir.appendingPathComponent("received_args.txt")
+        let mockShortcuts = tempDir.appendingPathComponent("shortcuts")
         let scriptContent = """
         #!/usr/bin/env bash
         set -euo pipefail
-        printf '%s' "$1" > '\(marker.path)'
-        [[ -f "$1" && -s "$1" ]] || { echo "missing file" >&2; exit 2; }
-        header="$(od -An -tx1 -N8 "$1" | tr -d ' \\n')"
-        [[ "$header" == "89504e470d0a1a0a" ]] || { echo "not png: $header" >&2; exit 3; }
-        printf 'https://cdn.example.invalid/integration-ok.png\\n'
+        if [[ "${1:-}" == "list" ]]; then
+          printf 'Other Shortcut\\n通过 uPic 上传\\n'
+          exit 0
+        fi
+        printf '%s\\n' "$@" > '\(receivedArgs.path)'
+        [[ "${1:-}" == "run" && "${2:-}" == "通过 uPic 上传" && "${3:-}" == "-i" ]] || { echo "unexpected args: $*" >&2; exit 2; }
+        [[ $# -eq 4 ]] || { echo "unexpected extra args: $*" >&2; exit 3; }
+        printf '%s' "$4" > '\(receivedPath.path)'
+        [[ -f "$4" && -s "$4" ]] || { echo "missing file" >&2; exit 4; }
+        header="$(od -An -tx1 -N8 "$4" | tr -d ' \\n')"
+        [[ "$header" == "89504e470d0a1a0a" ]] || { echo "not png: $header" >&2; exit 5; }
+        sleep 0.25
         """
-        try scriptContent.write(to: mockScript, atomically: true, encoding: .utf8)
+        try scriptContent.write(to: mockShortcuts, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: mockShortcuts.path)
 
-        let uploadedURL = try await MacIntegrationTools.runTestUpload(scriptPath: mockScript.path)
-        #expect(uploadedURL == "https://cdn.example.invalid/integration-ok.png")
+        let probe = MacShortcutTestProbe()
+        let expectedOutcome = DestinationTestOutcome(
+            uploadedURL: "https://cdn.example.invalid/integration-ok.png",
+            displayURL: "https://cdn.example.invalid/integration-ok.png",
+            remoteID: "remote-1",
+            objectKey: "integration-ok.png",
+            cleanup: .cleanedUp
+        )
 
-        let tempFilePath = try String(contentsOf: marker, encoding: .utf8)
+        let simulateIntentTask = Task {
+            for _ in 0..<40 {
+                if let path = try? String(contentsOf: receivedPath, encoding: .utf8), !path.isEmpty {
+                    let filename = URL(fileURLWithPath: path).lastPathComponent
+                    if let token = probe.claimIfMatching(
+                        filename: filename,
+                        sha256: DestinationTestUploader.samplePNGSHA256
+                    ) {
+                        probe.recordSuccess(token, outcome: expectedOutcome)
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        }
+
+        let outcome = try await MacIntegrationTools.runShortcutTestUpload(
+            locale: Locale(identifier: "zh-Hans"),
+            shortcutsPath: mockShortcuts.path,
+            probe: probe
+        )
+        await simulateIntentTask.value
+
+        #expect(outcome == expectedOutcome)
+        let args = try String(contentsOf: receivedArgs, encoding: .utf8)
+        #expect(!args.contains("-o"))
+        #expect(!args.contains("--output-type"))
+
+        let tempFilePath = try String(contentsOf: receivedPath, encoding: .utf8)
         #expect(tempFilePath.hasSuffix(".png"))
         #expect(!FileManager.default.fileExists(atPath: tempFilePath))
         let parentDir = URL(fileURLWithPath: tempFilePath).deletingLastPathComponent().path
         #expect(!FileManager.default.fileExists(atPath: parentDir))
     }
 
-    @Test func runTestUploadReportsStderrDiagnosticAndCleansUpTempFile() async throws {
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("MacIntErr-\(UUID())", isDirectory: true)
+    @Test func runShortcutTestUploadFailsFastWhenShortcutNotInstalled() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("MacIntMissing-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let marker = tempDir.appendingPathComponent("received_path.txt")
-        let mockScript = tempDir.appendingPathComponent("mock-fail.sh")
+        let runMarker = tempDir.appendingPathComponent("ran.txt")
+        let mockShortcuts = tempDir.appendingPathComponent("shortcuts")
         let scriptContent = """
         #!/usr/bin/env bash
-        printf '%s' "$1" > '\(marker.path)'
-        echo 'upic-upload: shortcuts failed: shortcut not found' >&2
-        exit 1
+        if [[ "${1:-}" == "list" ]]; then
+          printf 'Unrelated Shortcut\\n'
+          exit 0
+        fi
+        echo "should-not-run" > '\(runMarker.path)'
+        exit 99
         """
-        try scriptContent.write(to: mockScript, atomically: true, encoding: .utf8)
+        try scriptContent.write(to: mockShortcuts, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: mockShortcuts.path)
 
         do {
-            _ = try await MacIntegrationTools.runTestUpload(scriptPath: mockScript.path)
-            Issue.record("Expected failure")
+            _ = try await MacIntegrationTools.runShortcutTestUpload(
+                locale: Locale(identifier: "zh-Hans"),
+                shortcutsPath: mockShortcuts.path,
+                probe: MacShortcutTestProbe()
+            )
+            Issue.record("Expected missing shortcut failure")
         } catch {
-            #expect(error.localizedDescription.contains("shortcut not found"))
+            #expect(error.localizedDescription.contains("通过 uPic 上传"))
         }
-
-        let tempFilePath = try String(contentsOf: marker, encoding: .utf8)
-        #expect(!FileManager.default.fileExists(atPath: tempFilePath))
+        #expect(!FileManager.default.fileExists(atPath: runMarker.path))
     }
 
-    @Test func runTestUploadCancellationTerminatesProcessAndCleansUp() async throws {
+    @Test func runShortcutTestUploadCancellationTerminatesProcessAndCleansUp() async throws {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("MacIntCancel-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let marker = tempDir.appendingPathComponent("received_path.txt")
-        let mockScript = tempDir.appendingPathComponent("mock-slow.sh")
+        let mockShortcuts = tempDir.appendingPathComponent("shortcuts")
         let scriptContent = """
         #!/usr/bin/env bash
-        printf '%s' "$1" > '\(marker.path)'
+        if [[ "${1:-}" == "list" ]]; then
+          printf 'Upload with uPic\\n'
+          exit 0
+        fi
+        printf '%s' "$4" > '\(marker.path)'
         exec sleep 30
         """
-        try scriptContent.write(to: mockScript, atomically: true, encoding: .utf8)
+        try scriptContent.write(to: mockShortcuts, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: mockShortcuts.path)
 
+        let probe = MacShortcutTestProbe()
         let started = ContinuousClock.now
         let task = Task {
-            try await MacIntegrationTools.runTestUpload(scriptPath: mockScript.path)
+            try await MacIntegrationTools.runShortcutTestUpload(
+                locale: Locale(identifier: "en-US"),
+                shortcutsPath: mockShortcuts.path,
+                probe: probe
+            )
         }
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(200))
         task.cancel()
 
         await #expect(throws: CancellationError.self) {
@@ -187,6 +344,7 @@ struct MacIntegrationToolsTests {
         #expect(ContinuousClock.now - started < .seconds(3))
         if let tempFilePath = try? String(contentsOf: marker, encoding: .utf8), !tempFilePath.isEmpty {
             #expect(!FileManager.default.fileExists(atPath: tempFilePath))
+            #expect(!probe.mightMatch(filename: URL(fileURLWithPath: tempFilePath).lastPathComponent))
         }
     }
 }

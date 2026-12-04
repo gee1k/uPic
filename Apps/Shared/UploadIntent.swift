@@ -81,6 +81,40 @@ struct UploadToUPic: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<[String]> {
         guard !files.isEmpty else { throw UPicError.message(L10n.tr("请提供至少一个文件。")) }
+        #if os(macOS)
+        if files.count == 1, MacShortcutTestProbe.shared.mightMatch(filename: files[0].filename) {
+            let stagedURL = try await Self.prepare(files[0])
+            defer { TemporaryUploadFiles.cleanUp([stagedURL]) }
+            let info = try UploadFiles.describe(stagedURL, name: files[0].filename)
+            if let token = MacShortcutTestProbe.shared.claimIfMatching(
+                filename: files[0].filename,
+                sha256: info.sha256
+            ) {
+                do {
+                    try Task.checkCancellation()
+                    guard !MacShortcutTestProbe.shared.isCancelled(token) else {
+                        throw CancellationError()
+                    }
+                    let context = try await UPicIntentExecution.prepare(
+                        target: target,
+                        destinationName: destinationName
+                    )
+                    try Task.checkCancellation()
+                    guard !MacShortcutTestProbe.shared.isCancelled(token) else {
+                        throw CancellationError()
+                    }
+                    let outcome = try await context.model.runShortcutTestUpload(for: context.destination)
+                    MacShortcutTestProbe.shared.recordSuccess(token, outcome: outcome)
+                    return .result(value: [outcome.displayURL])
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    MacShortcutTestProbe.shared.recordFailure(token, message: error.localizedDescription)
+                    throw error
+                }
+            }
+        }
+        #endif
         let context = try await UPicIntentExecution.prepare(target: target, destinationName: destinationName)
         var urls: [URL] = []
         defer { TemporaryUploadFiles.cleanUp(urls) }
