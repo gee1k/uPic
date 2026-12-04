@@ -873,15 +873,15 @@ final class ActivityPagePolishUITests: XCTestCase {
         return frame
     }
     @MainActor private func show(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<30 {
+        for attempt in 0..<30 {
             let visible = viewport(app)
             if element.exists, element.isHittable, visible.contains(element.frame) { return }
             let needed: CGFloat
             if !element.exists { needed = visible.height * 0.35 }
             else if element.frame.maxY > visible.maxY { needed = element.frame.maxY - visible.maxY + 16 }
             else { needed = element.frame.minY - visible.minY - 16 }
-            let distance = min(max(abs(needed), 8), visible.height * 0.4)
-            let start = CGPoint(x: visible.maxX - 6, y: needed > 0 ? visible.maxY - 20 : visible.minY + 20)
+            let distance = min(max(abs(needed), attempt == 0 ? 8 : 120), visible.height * 0.4)
+            let start = CGPoint(x: visible.minX + 8, y: needed > 0 ? visible.maxY - 20 : visible.minY + 20)
             let end = CGPoint(x: start.x, y: start.y + (needed > 0 ? -distance : distance))
             let origin = app.coordinate(withNormalizedOffset: .zero)
             origin.withOffset(CGVector(dx: start.x, dy: start.y)).press(forDuration: 0.1,
@@ -1261,7 +1261,7 @@ final class IsolatedPagePolishUITests: XCTestCase {
     }
 
     @MainActor private func show(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<24 {
+        for attempt in 0..<24 {
             var visible = app.frame.insetBy(dx: 1, dy: 4)
             let bar = app.navigationBars.firstMatch
             if bar.exists {
@@ -1274,10 +1274,10 @@ final class IsolatedPagePolishUITests: XCTestCase {
             if !element.exists { needed = visible.height * 0.35 }
             else if element.frame.maxY > visible.maxY { needed = element.frame.maxY - visible.maxY + 16 }
             else { needed = element.frame.minY - visible.minY - 16 }
-            let distance = min(max(abs(needed), 8), visible.height * 0.4)
+            let distance = min(max(abs(needed), attempt == 0 ? 8 : 120), visible.height * 0.4)
             // Begin in the Form's outside gutter. A slow press/drag over an
             // editable field selects text instead of scrolling the form.
-            let start = CGPoint(x: visible.maxX - 6, y: needed > 0 ? visible.maxY - 20 : visible.minY + 20)
+            let start = CGPoint(x: visible.minX + 8, y: needed > 0 ? visible.maxY - 20 : visible.minY + 20)
             let end = CGPoint(x: start.x, y: start.y + (needed > 0 ? -distance : distance))
             let origin = app.coordinate(withNormalizedOffset: .zero)
             origin.withOffset(CGVector(dx: start.x, dy: start.y)).press(forDuration: 0.1,

@@ -2231,7 +2231,7 @@ struct RemoteURLUploadSheet: View {
                             .accessibilityIdentifier("upload.remoteURL.paste")
                         }
                         TextField(L10n.tr("输入公开的 HTTP 或 HTTPS 链接"), text: $urlText,
-                                  prompt: Text("https://example.com/image.png"))
+                                  prompt: Text(verbatim: "https://example.com/image.png"))
                             .textFieldStyle(.roundedBorder)
                             .autocorrectionDisabled()
                             .disabled(submitting)
@@ -2308,7 +2308,7 @@ struct RemoteURLUploadSheet: View {
                         TextField(
                             L10n.tr("输入公开的 HTTP 或 HTTPS 链接"),
                             text: $urlText,
-                            prompt: Text("https://example.com/image.png")
+                            prompt: Text(verbatim: "https://example.com/image.png")
                                 .foregroundStyle(Color(uiColor: .placeholderText))
                         )
                             .foregroundStyle(Color.primary)
