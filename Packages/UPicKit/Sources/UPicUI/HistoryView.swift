@@ -85,7 +85,18 @@ struct HistoryView: View {
                     HStack(spacing: 10) {
                         Text(query.isFiltering ? L10n.tr("\(visibleRecords.count) / \(model.records.count) 个文件") : L10n.tr("\(visibleRecords.count) 个文件"))
                             .font(.caption).foregroundStyle(.secondary)
-                        MacMetadataPill(text: model.snapshot.preferences.outputFormat.label, symbol: "link")
+                        Menu {
+                            outputFormatMenuContent
+                        } label: {
+                            MacMetadataPill(text: model.snapshot.preferences.outputFormat.label, symbol: "link")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .disabled(model.snapshotGeneration == nil)
+                        .help(L10n.tr("链接格式"))
+                        .accessibilityLabel(L10n.tr("链接格式"))
+                        .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+                        .accessibilityIdentifier("history.outputFormat")
                         if model.isDownloadingRemoteURL {
                             HStack(spacing: 5) {
                                 ProgressView().controlSize(.mini)
@@ -103,6 +114,18 @@ struct HistoryView: View {
                                 model.copy(model.output(for: selected))
                             }
                             .controlSize(.small)
+                            Menu {
+                                CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                                    copyRecord(selected, format: format, customTemplate: template, label: label)
+                                }
+                            } label: {
+                                Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+                            }
+                            .menuStyle(.borderedButton)
+                            .controlSize(.small)
+                            .fixedSize()
+                            .accessibilityLabel(L10n.tr("复制为"))
+                            .accessibilityIdentifier("history.selected.copyAs")
                             if HistoryPreviewRequest.supports(selected) {
                                 Button(L10n.tr("预览"), systemImage: "photo") {
                                     presentation = .preview(selected)
@@ -176,14 +199,22 @@ struct HistoryView: View {
             }
         }
         #endif
-        .sheet(item: $presentation) { item in
+        .sheet(item: $presentation, onDismiss: {
+            #if os(macOS)
+            scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: true)
+            #endif
+        }) { item in
             switch item {
             case .details(let record): HistoryDetailView(model: model, record: record)
             case .preview(let record):
                 HistoryPreviewView(
                     record: record,
                     thumbnailData: historyThumbnailData(model: model, record: record),
-                    copy: { model.copy(model.output(for: record)) }
+                    copy: { model.copy(model.output(for: record)) },
+                    copyFormatted: { format, template in
+                        model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+                    },
+                    customTemplates: model.snapshot.preferences.customOutputTemplates
                 )
             }
         }
@@ -274,6 +305,72 @@ struct HistoryView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 copyToast = nil
+            }
+        }
+    }
+
+    @discardableResult
+    private func copyRecord(_ record: UploadRecord, format: OutputFormat, customTemplate: String?, label: String) -> Bool {
+        let text = HistoryCopyFormatting.render(record: record, format: format, customTemplate: customTemplate, model: model)
+        let ok = model.copy(text)
+        if ok {
+            showCopyToast(L10n.tr("已复制 \(label)"))
+        }
+        return ok
+    }
+
+    @discardableResult
+    private func copyRecords(_ records: [UploadRecord], format: OutputFormat, customTemplate: String?, label: String) -> Bool {
+        guard !records.isEmpty else { return false }
+        let text = HistoryCopyFormatting.render(records: records, format: format, customTemplate: customTemplate, model: model)
+        guard !text.isEmpty else { return false }
+        let ok = model.copy(text)
+        if ok {
+            showCopyToast(records.count == 1
+                          ? L10n.tr("已复制 1 个链接（\(label)）")
+                          : L10n.tr("已复制 \(records.count) 个链接（\(label)）"))
+        }
+        return ok
+    }
+
+    @ViewBuilder
+    private var outputFormatMenuContent: some View {
+        let generation = model.snapshotGeneration
+        let presets = model.snapshot.preferences.customOutputTemplates
+        let formatBinding = Binding<OutputFormat>(
+            get: { model.snapshot.preferences.outputFormat },
+            set: { format in
+                guard let generation, generation == model.snapshotGeneration else { return }
+                Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
+            }
+        )
+        Picker(L10n.tr("链接格式"), selection: formatBinding) {
+            ForEach(OutputFormat.allCases, id: \.self) { format in
+                Text(format.label).tag(format)
+            }
+        }
+        .pickerStyle(.inline)
+        if !presets.isEmpty {
+            Divider()
+            Menu(L10n.tr("模板预设")) {
+                ForEach(presets) { preset in
+                    Button {
+                        guard let generation, generation == model.snapshotGeneration else { return }
+                        Task {
+                            await model.updatePreferences(
+                                changes: [.outputFormat(.custom), .outputTemplate(preset.template)],
+                                expectedGeneration: generation
+                            )
+                        }
+                    } label: {
+                        if model.snapshot.preferences.outputFormat == .custom
+                            && model.snapshot.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
+                            Label(preset.name, systemImage: "checkmark")
+                        } else {
+                            Text(preset.name)
+                        }
+                    }
+                }
             }
         }
     }
@@ -394,9 +491,23 @@ struct HistoryView: View {
                                     .foregroundStyle(.secondary)
                             }
                         } else {
-                            Text(model.snapshot.preferences.outputFormat.label)
-                                .font(.caption.weight(.medium))
+                            Menu {
+                                outputFormatMenuContent
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "link")
+                                        .font(.caption2.weight(.semibold))
+                                    Text(model.snapshot.preferences.outputFormat.label)
+                                        .font(.caption.weight(.medium))
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                }
                                 .foregroundStyle(.secondary)
+                            }
+                            .disabled(model.snapshotGeneration == nil)
+                            .accessibilityLabel(L10n.tr("链接格式"))
+                            .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+                            .accessibilityIdentifier("history.outputFormat")
                         }
                     }
 
@@ -413,6 +524,7 @@ struct HistoryView: View {
                                 historyRow(record)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .iosFlagshipCard(radius: UPicTheme.tileRadius)
                                     .overlay {
                                         if isSelected {
@@ -421,6 +533,8 @@ struct HistoryView: View {
                                                 .allowsHitTesting(false)
                                         }
                                     }
+                                    .contentShape(Rectangle())
+                                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("history.record.\(record.id.uuidString)")
                                     .contextMenu { iosRecordContextMenu(record, generation: generation) }
@@ -526,35 +640,77 @@ struct HistoryView: View {
                     .accessibilityIdentifier("history.batch.clear")
                 }
 
-                HStack(spacing: 10) {
-                    ShareCopyButton(
-                        title: selectedCount == 0
-                            ? L10n.tr("复制链接")
-                            : selectedCount == 1
-                                ? L10n.tr("复制 1 个链接")
-                                : L10n.tr("复制 \(selectedCount) 个链接"),
-                        hint: model.snapshot.preferences.outputFormat.label,
-                        identifier: "history.batch.copy",
-                        prominent: true
-                    ) {
-                        guard !batchOutput.isEmpty else { return false }
-                        let ok = model.copy(batchOutput)
-                        if ok {
-                            showCopyToast(selectedCount == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selectedCount) 个链接"))
-                        }
-                        return ok
+                let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
+                let copyButton = ShareCopyButton(
+                    title: selectedCount == 0
+                        ? L10n.tr("复制链接")
+                        : selectedCount == 1
+                            ? L10n.tr("复制 1 个链接")
+                            : L10n.tr("复制 \(selectedCount) 个链接"),
+                    hint: model.snapshot.preferences.outputFormat.label,
+                    identifier: "history.batch.copy",
+                    prominent: true
+                ) {
+                    guard !batchOutput.isEmpty else { return false }
+                    let ok = model.copy(batchOutput)
+                    if ok {
+                        showCopyToast(selectedCount == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selectedCount) 个链接"))
                     }
-                    .disabled(selectedCount == 0)
+                    return ok
+                }
+                .disabled(selectedCount == 0)
 
-                    if !batchOutput.isEmpty {
-                        ShareLink(item: batchOutput) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.body.weight(.semibold))
-                                .frame(width: 40, height: 34)
+                let copyAsMenu = Menu {
+                    CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                        copyRecords(selectedRecords, format: format, customTemplate: template, label: label)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(L10n.tr("复制为"))
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .frame(maxWidth: accessibleLayout ? .infinity : nil, minHeight: 34)
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: !accessibleLayout, vertical: false)
+                .disabled(selectedCount == 0)
+                .accessibilityLabel(L10n.tr("复制为"))
+                .accessibilityIdentifier("history.batch.copyAs")
+
+                if accessibleLayout {
+                    VStack(spacing: 8) {
+                        copyButton
+                        HStack(spacing: 10) {
+                            copyAsMenu
+                            if !batchOutput.isEmpty {
+                                ShareLink(item: batchOutput) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.body.weight(.semibold))
+                                        .frame(width: 40, height: 34)
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel(L10n.tr("分享链接"))
+                                .accessibilityIdentifier("history.batch.share")
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel(L10n.tr("分享链接"))
-                        .accessibilityIdentifier("history.batch.share")
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        copyButton
+                        copyAsMenu
+                        if !batchOutput.isEmpty {
+                            ShareLink(item: batchOutput) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.body.weight(.semibold))
+                                    .frame(width: 40, height: 34)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel(L10n.tr("分享链接"))
+                            .accessibilityIdentifier("history.batch.share")
+                        }
                     }
                 }
             }
@@ -641,6 +797,8 @@ struct HistoryView: View {
                     .allowsHitTesting(false)
             }
         }
+        .contentShape(Rectangle())
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.record.\(record.id.uuidString)")
         .contextMenu { iosRecordContextMenu(record, generation: generation) }
@@ -651,7 +809,18 @@ struct HistoryView: View {
             Button(L10n.tr("预览图片"), systemImage: "photo") { presentation = .preview(record) }
         }
         Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
-        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") { model.copy(model.output(for: record)) }
+        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
+            if model.copy(model.output(for: record)) {
+                showCopyToast(L10n.tr("已复制 \(model.snapshot.preferences.outputFormat.label)"))
+            }
+        }
+        Menu {
+            CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                copyRecord(record, format: format, customTemplate: template, label: label)
+            }
+        } label: {
+            Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+        }
         ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
             Link(L10n.tr("在浏览器中打开"), destination: url)
@@ -805,7 +974,8 @@ struct HistoryView: View {
         allowsHorizontal: Bool,
         columns: Int
     ) -> KeyPress.Result {
-        guard press.modifiers.isEmpty else { return .ignored }
+        guard presentation == nil,
+              press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
         if press.key == .return || press.key == .space {
             guard press.phase == .down, let record = selectedHistoryRecord else { return .ignored }
             presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
@@ -924,7 +1094,8 @@ struct HistoryView: View {
     }
 
     private func macBatchSelectionBar(visibleRecords: [UploadRecord]) -> some View {
-        let selectedCount = batchSelection.orderedRecords(from: visibleRecords).count
+        let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
+        let selectedCount = selectedRecords.count
         let batchOutput = batchSelection.formattedOutput(from: visibleRecords) { model.output(for: $0) }
         let allSelected = !visibleRecords.isEmpty && selectedCount == visibleRecords.count
         return HStack(spacing: 10) {
@@ -977,6 +1148,19 @@ struct HistoryView: View {
             }
             .controlSize(.small)
             .disabled(selectedCount == 0)
+            Menu {
+                CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                    copyRecords(selectedRecords, format: format, customTemplate: template, label: label)
+                }
+            } label: {
+                Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+            }
+            .menuStyle(.borderedButton)
+            .controlSize(.small)
+            .fixedSize()
+            .disabled(selectedCount == 0)
+            .accessibilityLabel(L10n.tr("复制为"))
+            .accessibilityIdentifier("history.batch.copyAs")
             Button(L10n.tr("完成")) {
                 batchSelection.exit()
             }
@@ -1190,6 +1374,7 @@ struct HistoryView: View {
             }
         }
         .macHoverHighlight(radius: MacTheme.cardRadius)
+        .contentShape(Rectangle())
         .contextMenu {
             macRecordContextMenu(record, generation: generation)
         }
@@ -1198,10 +1383,27 @@ struct HistoryView: View {
     @ViewBuilder
     private func macRecordContextMenu(_ record: UploadRecord, generation: UUID?) -> some View {
         if HistoryPreviewRequest.supports(record) {
-            Button(L10n.tr("预览图片"), systemImage: "photo") { presentation = .preview(record) }
+            Button(L10n.tr("预览图片"), systemImage: "photo") {
+                if !batchSelection.isActive { selectedRecordID = record.id }
+                presentation = .preview(record)
+            }
         }
-        Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
-        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") { model.copy(model.output(for: record)) }
+        Button(L10n.tr("查看详情"), systemImage: "info.circle") {
+            if !batchSelection.isActive { selectedRecordID = record.id }
+            presentation = .details(record)
+        }
+        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
+            if model.copy(model.output(for: record)) {
+                showCopyToast(L10n.tr("已复制 \(model.snapshot.preferences.outputFormat.label)"))
+            }
+        }
+        Menu {
+            CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                copyRecord(record, format: format, customTemplate: template, label: label)
+            }
+        } label: {
+            Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+        }
         ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
             Link(L10n.tr("在浏览器中打开"), destination: url)
@@ -1272,13 +1474,24 @@ struct HistoryView: View {
                 if ids.count > 1 {
                     let selected = records.filter { ids.contains($0.id) }
                     Button(L10n.tr("复制 \(selected.count) 个链接"), systemImage: "doc.on.doc") {
-                        model.copy(selected.map { model.output(for: $0) }.joined(separator: "\n"))
+                        let text = selected.map { model.output(for: $0) }.joined(separator: "\n")
+                        if model.copy(text) {
+                            showCopyToast(selected.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selected.count) 个链接"))
+                        }
+                    }
+                    Menu {
+                        CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                            copyRecords(selected, format: format, customTemplate: template, label: label)
+                        }
+                    } label: {
+                        Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
                     }
                 } else if let id = ids.first, let record = records.first(where: { $0.id == id }) {
                     macRecordContextMenu(record, generation: generation)
                 }
             } primaryAction: { ids in
                 if !batchSelection.isActive, let id = ids.first, let record = records.first(where: { $0.id == id }) {
+                    selectedRecordID = record.id
                     presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
                 }
             }
@@ -1294,16 +1507,22 @@ struct HistoryView: View {
                     .help(record.filename)
                     .accessibilityIdentifier("history.record.\(record.id.uuidString)")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 46)
+            .contentShape(Rectangle())
             .id(record.id)
         }.width(min: 220, ideal: 340)
         TableColumn(L10n.tr("上传到")) { record in
             MacMetadataPill(text: record.destinationName)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }.width(min: 90, ideal: 120, max: 160)
         TableColumn(L10n.tr("上传时间")) { record in
             Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }.width(min: 136, ideal: 148)
         TableColumn("") { record in
             CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
@@ -1333,7 +1552,10 @@ struct HistoryView: View {
                 else { batchSelection.enter() }
             }.disabled(records.isEmpty && !batchSelection.isActive)
             Button(query.isFiltering ? L10n.tr("复制当前列表链接") : L10n.tr("复制全部链接"), systemImage: "doc.on.doc") {
-                model.copy(records.map { model.output(for: $0) }.joined(separator: "\n"))
+                let text = records.map { model.output(for: $0) }.joined(separator: "\n")
+                if model.copy(text) {
+                    showCopyToast(records.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(records.count) 个链接"))
+                }
             }.disabled(records.isEmpty)
             Button(L10n.tr("导出全部历史…"), systemImage: "square.and.arrow.up") {
                 let generation = model.snapshotGeneration
@@ -1360,6 +1582,10 @@ struct HistoryDetailView: View {
     @Environment(\.locale) private var locale
     @State private var showingPreview = false
     @State private var reuploading = false
+    #if os(iOS)
+    @State private var copiedAs = false
+    @State private var copyAsRevision = 0
+    #endif
 
     private var reuploadTargets: [Destination] {
         model.readyReuploadDestinations(excluding: record.destinationID)
@@ -1385,6 +1611,10 @@ struct HistoryDetailView: View {
                              isReuploading: reuploading,
                              reupload: { triggerReupload(to: $0) },
                              copy: { model.copy(model.output(for: record)) },
+                             copyFormatted: { format, template in
+                                 model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+                             },
+                             customTemplates: model.snapshot.preferences.customOutputTemplates,
                              close: { dismiss() },
                              thumbnailData: historyThumbnailData(model: model, record: record)) {
             ThumbnailView(model: model, record: record)
@@ -1416,8 +1646,17 @@ struct HistoryDetailView: View {
             HistoryPreviewView(
                 record: record,
                 thumbnailData: historyThumbnailData(model: model, record: record),
-                copy: { model.copy(model.output(for: record)) }
+                copy: { model.copy(model.output(for: record)) },
+                copyFormatted: { format, template in
+                    model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+                },
+                customTemplates: model.snapshot.preferences.customOutputTemplates
             )
+        }
+        .task(id: copyAsRevision) {
+            guard copiedAs else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedAs = false
         }
         #endif
     }
@@ -1549,11 +1788,51 @@ struct HistoryDetailView: View {
         let output = model.output(for: record)
         let publicURL = URL(string: record.url).flatMap { HistoryPreviewRequest.isPublicLink($0) ? $0 : nil }
         let targets = reuploadTargets
-        return VStack(spacing: 12) {
-            CopyLinkButton(filename: record.filename, showsTitle: true, prominent: true) {
-                model.copy(output)
+        let copyButton = CopyLinkButton(filename: record.filename, showsTitle: true, prominent: true) {
+            model.copy(output)
+        }
+        .accessibilityIdentifier("history.detail.copy")
+        let copyAsMenu = Menu {
+            CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, _ in
+                let text = HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model)
+                copyAsRevision += 1
+                copiedAs = model.copy(text)
             }
-            .accessibilityIdentifier("history.detail.copy")
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: copiedAs ? "checkmark.circle.fill" : "doc.on.clipboard")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(copiedAs ? .green : UPicTheme.brandAzure)
+                    .contentTransition(.symbolEffect(.replace))
+                Text(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(copiedAs ? .green : .primary)
+                    .lineLimit(1)
+                if !copiedAs {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 52)
+            .iosFlagshipCard(radius: UPicTheme.tileRadius)
+        }
+        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+        .accessibilityLabel(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
+        .accessibilityIdentifier("history.detail.copyAs")
+        return VStack(spacing: 12) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 10) {
+                    copyButton
+                    copyAsMenu
+                }
+            } else {
+                HStack(spacing: 10) {
+                    copyButton
+                    copyAsMenu
+                }
+            }
 
             Group {
                 if let publicURL {

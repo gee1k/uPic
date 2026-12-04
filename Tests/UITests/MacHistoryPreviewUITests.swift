@@ -176,16 +176,168 @@ final class MacHistoryPreviewUITests: XCTestCase {
         attach("mac-history-preview-terminal-state", text: "Preview entry: history thumbnail and metadata thumbnail\nRetry: saved thumbnail preserved\nNested close: returned to metadata\nFinal close: returned to history\nInitial window visible before command: \(initiallyVisible)\nNative Window command: one existing primary window\nStatus menu: reopened after two closes\nDock: regular while open, accessory after close and background cold launch\nHide/minimize: regular, status-menu action restored the same history\nBackground cold launch: loaded record while main window suppressed\nBackground explicit open: opened from status menu\nRecord IDs: \(result.records.map(\.id))\nRecords: \(result.records.count)\nJobs: \(result.jobs.count)\nDestinations: \(result.destinations.count)\nOriginal URL uses an unsupported scheme; no remote request is possible.\nDefault Dock/Finder cold launch is not proven by XCTest.launch.")
     }
 
+    @MainActor func testSpaceKeyOpensAndDismissesPreviewAndRestoresFocus() async throws {
+        continueAfterFailure = true
+        let applicationURL = try exactBuiltApplicationURL()
+        for running in NSRunningApplication.runningApplications(withBundleIdentifier: "com.svend.uPic.macos") {
+            guard running.bundleURL?.resolvingSymlinksInPath() == applicationURL else {
+                throw MacHistoryPreviewFixtureError("Another installation is running; never launch this test into its real library.")
+            }
+        }
+        let user = try XCTUnwrap(getpwuid(getuid()))
+        let home = URL(fileURLWithPath: String(cString: user.pointee.pw_dir), isDirectory: true)
+        let directory = home.appendingPathComponent("Library/Application Support/uPic-UI-Fixtures/MacHistoryPreviewFixtures", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = try LibraryStore(directory: directory, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let bytes = try thumbnailPNG()
+        let id = UUID()
+        let thumbnailName = try await store.writeThumbnail(bytes, for: id)
+        let record = UploadRecord(id: id, destinationID: UUID(), destinationName: "空格预览验收",
+            pluginID: "test.upic.history-preview", filename: "空格快捷键预览.png", mimeType: "image/png",
+            byteCount: Int64(bytes.count), url: "upic-preview-fixture://space.png", thumbnailName: thumbnailName,
+            createdAt: Date(timeIntervalSince1970: 1_791_374_400))
+        try await store.saveRecord(record, expectedGeneration: generation)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["UPIC_TEST_DATA_DIR"] = directory.path
+        app.launchEnvironment.removeValue(forKey: "UPIC_TEST_STORAGE_NAME")
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        defer { app.terminate() }
+        app.launch()
+
+        let upload = app.descendants(matching: .any)["upload.page"].firstMatch
+        if !upload.waitForExistence(timeout: 4) {
+            guard reopenFromStatusMenu(app) else { return }
+        }
+        guard require(upload.waitForExistence(timeout: 15),
+                      "Main window must open for Space preview regression test", app: app) else { return }
+
+        let history = app.toolbars.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "历史")).firstMatch
+        guard require(history.waitForExistence(timeout: 5) && history.isHittable,
+                      "History toolbar item must be available", app: app) else { return }
+        history.click()
+
+        // Ensure deterministic starting state in Grid layout.
+        let gridButton = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "切换为画廊视图")).firstMatch
+        if gridButton.waitForExistence(timeout: 3) && gridButton.isHittable {
+            gridButton.click()
+        }
+
+        let recordLabel = app.staticTexts["history.record.\(record.id.uuidString)"].firstMatch
+        guard require(recordLabel.waitForExistence(timeout: 10) && recordLabel.isHittable,
+                      "Synthetic history record must be visible", app: app) else { return }
+
+        let previewDone = app.buttons["history.preview.done"].firstMatch
+        let previewImage = app.images["history.preview.image"].firstMatch
+        let previewZoom = app.staticTexts["history.preview.zoom"].firstMatch
+        let previewCopyAs = app.descendants(matching: .any)["history.preview.copyAs"].firstMatch
+
+        // 1. Grid mode: select record -> Space opens preview -> zoom shortcuts still work ->
+        // Space closes preview -> without clicking anything, Space reopens preview -> Esc closes preview.
+        recordLabel.click()
+        app.typeKey(.space, modifierFlags: [])
+        guard require(previewDone.waitForExistence(timeout: 5) && previewImage.waitForExistence(timeout: 5),
+                      "Pressing Space on a selected grid record must open HistoryPreviewView", app: app),
+              require(previewCopyAs.waitForExistence(timeout: 5) && previewCopyAs.isHittable,
+                      "Preview footer must expose Copy As menu", app: app) else { return }
+
+        // Verify zoom shortcuts (⌘+, ⌘-, ⌘0) keep working while Space monitor is active.
+        if previewZoom.waitForExistence(timeout: 3) {
+            XCTAssertEqual(textValue(previewZoom), "100%")
+            app.typeKey("+", modifierFlags: .command)
+            guard await waitUntil("⌘+ must zoom in inside HistoryPreviewView", app: app,
+                                  condition: { self.textValue(previewZoom) == "150%" }) else { return }
+            app.typeKey("-", modifierFlags: .command)
+            guard await waitUntil("⌘- must zoom out inside HistoryPreviewView", app: app,
+                                  condition: { self.textValue(previewZoom) == "100%" }) else { return }
+            app.typeKey("+", modifierFlags: .command)
+            guard await waitUntil("⌘+ must zoom in before ⌘0 reset", app: app,
+                                  condition: { self.textValue(previewZoom) == "150%" }) else { return }
+            app.typeKey("0", modifierFlags: .command)
+            guard await waitUntil("⌘0 must reset zoom to 100%", app: app,
+                                  condition: { self.textValue(previewZoom) == "100%" }) else { return }
+        }
+
+        // Pressing Space inside HistoryPreviewView must dismiss it.
+        app.typeKey(.space, modifierFlags: [])
+        guard await waitUntil("Pressing Space inside HistoryPreviewView must dismiss it", app: app,
+                              condition: { !previewDone.exists && app.sheets.count == 0 }) else { return }
+        capture("mac-history-preview-space-closed-grid", app: app)
+
+        // Focus must return cleanly to History grid so Space immediately reopens preview.
+        app.typeKey(.space, modifierFlags: [])
+        guard require(previewDone.waitForExistence(timeout: 5) && previewImage.waitForExistence(timeout: 5),
+                      "Pressing Space again after closing must reopen HistoryPreviewView without clicking", app: app) else { return }
+
+        // Esc must still dismiss preview cleanly.
+        app.typeKey(.escape, modifierFlags: [])
+        guard await waitUntil("Pressing Esc must still dismiss HistoryPreviewView", app: app,
+                              condition: { !previewDone.exists && app.sheets.count == 0 }) else { return }
+
+        // 2. List / Table mode: switch layout -> select row -> Space opens -> Space closes -> Space reopens -> Space closes.
+        let listButton = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "切换为列表视图")).firstMatch
+        if listButton.waitForExistence(timeout: 3) && listButton.isHittable {
+            listButton.click()
+            let tableRowLabel = app.staticTexts["history.record.\(record.id.uuidString)"].firstMatch
+            guard require(tableRowLabel.waitForExistence(timeout: 5) && tableRowLabel.isHittable,
+                          "Switching to list view must show the synthetic row", app: app) else { return }
+            tableRowLabel.click()
+            app.typeKey(.space, modifierFlags: [])
+            guard require(previewDone.waitForExistence(timeout: 5) && previewImage.waitForExistence(timeout: 5),
+                          "Pressing Space on a selected table row must open HistoryPreviewView", app: app) else { return }
+            app.typeKey(.space, modifierFlags: [])
+            guard await waitUntil("Pressing Space inside preview opened from table must dismiss it", app: app,
+                                  condition: { !previewDone.exists && app.sheets.count == 0 }) else { return }
+            app.typeKey(.space, modifierFlags: [])
+            guard require(previewDone.waitForExistence(timeout: 5),
+                          "Focus must return cleanly to History table so Space reopens preview", app: app) else { return }
+            app.typeKey(.space, modifierFlags: [])
+            guard await waitUntil("Pressing Space must dismiss reopened table preview", app: app,
+                                  condition: { !previewDone.exists && app.sheets.count == 0 }) else { return }
+            if gridButton.exists && gridButton.isHittable { gridButton.click() }
+        }
+
+        // 3. Nested preview from Details sheet: Space must dismiss ONLY preview and leave Details open.
+        let openSelected = app.buttons["history.openSelected"].firstMatch
+        guard require(openSelected.waitForExistence(timeout: 5) && openSelected.isEnabled && openSelected.isHittable,
+                      "Detail action must remain enabled for the selected record", app: app) else { return }
+        openSelected.click()
+        let detailDone = app.buttons["history.detail.done"].firstMatch
+        let detailPreview = app.buttons["history.detail.preview"].firstMatch
+        guard require(detailDone.waitForExistence(timeout: 5) && detailPreview.isHittable,
+                      "Details sheet must open with preview action", app: app) else { return }
+        detailPreview.click()
+        guard require(previewDone.waitForExistence(timeout: 5),
+                      "Nested preview must open from Details sheet", app: app) else { return }
+        app.typeKey(.space, modifierFlags: [])
+        guard await waitUntil("Pressing Space in nested preview must dismiss preview only", app: app,
+                              condition: { !previewDone.exists && app.sheets.count == 1 && detailDone.exists && detailDone.isHittable }) else { return }
+        app.typeKey(.escape, modifierFlags: [])
+        guard await waitUntil("Pressing Esc must dismiss Details sheet", app: app,
+                              condition: { !detailDone.exists && app.sheets.count == 0 }) else { return }
+
+        let result = try await store.snapshot(expectedGeneration: generation)
+        XCTAssertEqual(result.records.map(\.id), [record.id])
+        XCTAssertTrue(result.jobs.isEmpty && result.destinations.isEmpty)
+    }
+
     @MainActor private func verifyPreviewAndRetry(_ app: XCUIApplication, evidencePrefix: String) async -> Bool {
         let image = app.images["history.preview.image"].firstMatch
         let retry = app.buttons["history.preview.retry"].firstMatch
         let done = app.buttons["history.preview.done"].firstMatch
+        let copyAs = app.descendants(matching: .any)["history.preview.copyAs"].firstMatch
         guard require(image.waitForExistence(timeout: 5),
                       "The actual local image must be exposed in preview", app: app),
               require(retry.waitForExistence(timeout: 5) && retry.isHittable,
                       "An unavailable original must offer a visible retry", app: app),
               require(done.exists && done.isHittable,
-                      "Preview must have a visible closing action", app: app) else { return false }
+                      "Preview must have a visible closing action", app: app),
+              require(copyAs.exists && copyAs.isHittable,
+                      "Preview must expose Copy As format menu", app: app) else { return false }
         if let sheet = app.sheets.allElementsBoundByIndex.last {
             XCTAssertTrue(sheet.frame.contains(done.frame), "The complete preview footer must remain inside its sheet")
         }

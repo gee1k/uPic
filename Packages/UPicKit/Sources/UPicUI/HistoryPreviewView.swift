@@ -1,7 +1,9 @@
 import SwiftUI
 import UPicDomain
 import UPicLocalization
-#if os(iOS)
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
 import UIKit
 #endif
 
@@ -11,6 +13,8 @@ struct HistoryPreviewView: View {
     let record: UploadRecord
     var thumbnailData: @MainActor () async -> Data? = { nil }
     var copy: (() -> Bool)? = nil
+    var copyFormatted: ((OutputFormat, String?) -> Bool)? = nil
+    var customTemplates: [OutputTemplatePreset] = []
     @Environment(\.dismiss) private var dismiss
     @State private var thumbnail: HistoryPreviewImage?
     @State private var original: HistoryPreviewImage?
@@ -48,6 +52,23 @@ struct HistoryPreviewView: View {
                     .tint(copied ? .green : UPicTheme.brandAzure)
                     .accessibilityIdentifier("history.preview.copy")
                 }
+                if let copyFormatted {
+                    Menu {
+                        CopyAsMenuItems(customTemplates: customTemplates) { format, template, _ in
+                            copyRevision += 1
+                            copied = copyFormatted(format, template)
+                        }
+                    } label: {
+                        let showLocalCopied = copy == nil && copied
+                        Label(showLocalCopied ? L10n.tr("已复制") : L10n.tr("复制为"),
+                              systemImage: showLocalCopied ? "checkmark" : "doc.on.clipboard")
+                            .foregroundStyle(showLocalCopied ? .green : .primary)
+                    }
+                    .menuStyle(.borderedButton)
+                    .fixedSize()
+                    .accessibilityLabel(L10n.tr("复制为"))
+                    .accessibilityIdentifier("history.preview.copyAs")
+                }
                 if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
                     Link(destination: url) { Image(systemName: "arrow.up.right.square") }
                         .buttonStyle(.bordered)
@@ -60,6 +81,10 @@ struct HistoryPreviewView: View {
         }
         .frame(width: 780, height: 580)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background {
+            PreviewSpaceDismissMonitor { dismiss() }
+                .accessibilityHidden(true)
+        }
         .task(id: retry) { await load() }
         .task(id: copyRevision) {
             guard copied else { return }
@@ -90,6 +115,21 @@ struct HistoryPreviewView: View {
                             }
                             .accessibilityLabel(copied ? L10n.tr("已复制") : L10n.tr("复制链接"))
                             .accessibilityIdentifier("history.preview.copy")
+                        }
+                        if let copyFormatted {
+                            Menu {
+                                CopyAsMenuItems(customTemplates: customTemplates) { format, template, _ in
+                                    copyRevision += 1
+                                    copied = copyFormatted(format, template)
+                                }
+                            } label: {
+                                let showLocalCopied = copy == nil && copied
+                                Image(systemName: showLocalCopied ? "checkmark" : "doc.on.clipboard")
+                                    .foregroundStyle(showLocalCopied ? .green : .primary)
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
+                            .accessibilityLabel(L10n.tr("复制为"))
+                            .accessibilityIdentifier("history.preview.copyAs")
                         }
                         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
                             Link(destination: url) { Image(systemName: "safari") }
@@ -195,6 +235,7 @@ struct HistoryPreviewView: View {
                 .accessibilityLabel(L10n.tr("缩小图片"))
             Text(zoom, format: .percent.precision(.fractionLength(0))).font(.caption.monospacedDigit())
                 .frame(minWidth: 38)
+                .accessibilityIdentifier("history.preview.zoom")
             Button { resetZoom(to: min(4, zoom + 0.5)) } label: { Image(systemName: "plus.magnifyingglass") }
                 #if os(macOS)
                 .keyboardShortcut("+", modifiers: .command)
@@ -267,3 +308,180 @@ struct HistoryPreviewView: View {
         }
     }
 }
+
+/// Shared menu items for “复制为” (`Copy As`) format and custom preset actions.
+/// Selecting a format copies once without mutating global output preferences.
+struct CopyAsMenuItems: View {
+    let customTemplates: [OutputTemplatePreset]
+    let onSelect: (OutputFormat, String?, String) -> Void
+
+    var body: some View {
+        Button(OutputFormat.url.label) {
+            onSelect(.url, nil, OutputFormat.url.label)
+        }
+        Button(OutputFormat.markdown.label) {
+            onSelect(.markdown, nil, OutputFormat.markdown.label)
+        }
+        Button(OutputFormat.html.label) {
+            onSelect(.html, nil, OutputFormat.html.label)
+        }
+        Button(L10n.tr("自定义模板")) {
+            onSelect(.custom, nil, L10n.tr("自定义模板"))
+        }
+        if !customTemplates.isEmpty {
+            Section(L10n.tr("模板预设")) {
+                ForEach(customTemplates) { preset in
+                    Button(preset.name) {
+                        onSelect(.custom, preset.template, preset.name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Renders single or batched history records in a chosen format or custom template preset
+/// without mutating `AppPreferences.outputFormat` or `AppPreferences.outputTemplate`.
+enum HistoryCopyFormatting {
+    @MainActor
+    static func render(
+        record: UploadRecord,
+        format: OutputFormat,
+        customTemplate: String? = nil,
+        model: AppModel
+    ) -> String {
+        if let customTemplate {
+            let suffix = model.destinations.first(where: { $0.id == record.destinationID })?.urlSuffix ?? ""
+            return OutputFormat.custom.render(
+                url: record.url,
+                filename: record.filename,
+                template: customTemplate,
+                encodeURLPath: model.snapshot.preferences.encodeURLPath,
+                urlSuffix: suffix
+            )
+        }
+        return model.output(for: record, format: format)
+    }
+
+    @MainActor
+    static func render(
+        records: [UploadRecord],
+        format: OutputFormat,
+        customTemplate: String? = nil,
+        model: AppModel
+    ) -> String {
+        records.map { render(record: $0, format: format, customTemplate: customTemplate, model: model) }
+            .joined(separator: "\n")
+    }
+}
+
+#if os(macOS)
+/// Pure decision rules for QuickLook-style Space dismissal inside `HistoryPreviewView`.
+enum HistoryPreviewKeyHandler {
+    static let spaceKeyCode: UInt16 = 49
+
+    static func shouldDismissOnSpace(
+        keyCode: UInt16,
+        characters: String?,
+        modifiers: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        isEditingText: Bool
+    ) -> Bool {
+        guard !isRepeat, !isEditingText else { return false }
+        let blockingModifiers: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+        guard modifiers.intersection(blockingModifiers).isEmpty else { return false }
+        return keyCode == spaceKeyCode || characters == " "
+    }
+}
+
+/// Window-scoped local key monitor so plain Space dismisses the active preview sheet
+/// regardless of which button last held focus, without interfering with Esc or ⌘ shortcuts.
+private struct PreviewSpaceDismissMonitor: NSViewRepresentable {
+    let onDismiss: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> SpaceDismissHostView {
+        let view = SpaceDismissHostView()
+        view.onDismiss = onDismiss
+        return view
+    }
+
+    func updateNSView(_ nsView: SpaceDismissHostView, context: Context) {
+        nsView.onDismiss = onDismiss
+    }
+
+    static func dismantleNSView(_ nsView: SpaceDismissHostView, coordinator: ()) {
+        nsView.tearDownMonitor()
+    }
+}
+
+final class SpaceDismissHostView: NSView {
+    var onDismiss: (@MainActor () -> Void)?
+    private var monitor: Any?
+    private var didDismiss = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            tearDownMonitor()
+        } else {
+            didDismiss = false
+            installMonitorIfNeeded()
+        }
+    }
+
+    private func installMonitorIfNeeded() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let keyCode = event.keyCode
+            let characters = event.charactersIgnoringModifiers
+            let modifiers = event.modifierFlags
+            let isRepeat = event.isARepeat
+            let eventWindowNumber = event.windowNumber
+            let consumed = MainActor.assumeIsolated {
+                self?.handleKeyDown(
+                    keyCode: keyCode,
+                    characters: characters,
+                    modifiers: modifiers,
+                    isRepeat: isRepeat,
+                    eventWindowNumber: eventWindowNumber
+                ) ?? false
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func handleKeyDown(
+        keyCode: UInt16,
+        characters: String?,
+        modifiers: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        eventWindowNumber: Int
+    ) -> Bool {
+        guard !didDismiss,
+              RunLoop.current.currentMode != .eventTracking,
+              let window,
+              window.isKeyWindow,
+              window.attachedSheet == nil,
+              eventWindowNumber == 0 || window.windowNumber == eventWindowNumber,
+              HistoryPreviewKeyHandler.shouldDismissOnSpace(
+                  keyCode: keyCode,
+                  characters: characters,
+                  modifiers: modifiers,
+                  isRepeat: isRepeat,
+                  isEditingText: window.firstResponder is NSTextView
+              ) else {
+            return false
+        }
+        didDismiss = true
+        onDismiss?()
+        return true
+    }
+
+    func tearDownMonitor() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+}
+#endif

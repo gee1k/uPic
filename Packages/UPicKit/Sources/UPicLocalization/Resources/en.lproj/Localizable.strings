@@ -393,8 +393,11 @@
 "已启用，可用于新上传。" = "Enabled for new uploads.";
 "已在本机授权此更新来源。新增权限仍需再次确认。" = "This update source is approved on this device. New permissions still require review.";
 "已复制" = "Copied";
+"已复制 %@" = "Copied %@";
 "已复制 %@ 个链接" = "Links copied: %@";
+"已复制 %@ 个链接（%@）" = "Copied %@ links (%@)";
 "已复制 1 个链接" = "Copied 1 link";
+"已复制 1 个链接（%@）" = "Copied 1 link (%@)";
 "已安装" = "Installed";
 "已安装插件" = "Installed Plugins";
 "已安装版本" = "Installed Versions";

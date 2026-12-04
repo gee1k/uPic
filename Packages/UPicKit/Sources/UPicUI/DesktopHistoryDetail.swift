@@ -13,12 +13,16 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
     var isReuploading: Bool = false
     var reupload: ((Destination) -> Void)? = nil
     let copy: () -> Bool
+    var copyFormatted: ((OutputFormat, String?) -> Bool)? = nil
+    var customTemplates: [OutputTemplatePreset] = []
     let close: () -> Void
     var thumbnailData: @MainActor () async -> Data? = { nil }
     @ViewBuilder let thumbnail: Thumbnail
     @Environment(\.locale) private var locale
     @State private var contentHeight: CGFloat = 340
     @State private var showingPreview = false
+    @State private var copiedAs = false
+    @State private var copyAsRevision = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +41,22 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
             DesktopPanelFooter {
                 ShareCopyButton(title: L10n.tr("复制链接"), hint: record.filename,
                                 identifier: "history.detail.copy", prominent: true, isDefault: true, action: copy)
+                if let copyFormatted {
+                    Menu {
+                        CopyAsMenuItems(customTemplates: customTemplates) { format, template, _ in
+                            copyAsRevision += 1
+                            copiedAs = copyFormatted(format, template)
+                        }
+                    } label: {
+                        Label(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"),
+                              systemImage: copiedAs ? "checkmark" : "doc.on.clipboard")
+                            .foregroundStyle(copiedAs ? .green : .primary)
+                    }
+                    .menuStyle(.borderedButton)
+                    .fixedSize()
+                    .accessibilityLabel(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
+                    .accessibilityIdentifier("history.detail.copyAs")
+                }
                 ShareLink(item: output) { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(.bordered)
                     .help(L10n.tr("分享链接")).accessibilityLabel(L10n.tr("分享链接"))
@@ -75,7 +95,18 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
         .frame(width: 500)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(isPresented: $showingPreview) {
-            HistoryPreviewView(record: record, thumbnailData: thumbnailData, copy: copy)
+            HistoryPreviewView(
+                record: record,
+                thumbnailData: thumbnailData,
+                copy: copy,
+                copyFormatted: copyFormatted,
+                customTemplates: customTemplates
+            )
+        }
+        .task(id: copyAsRevision) {
+            guard copiedAs else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedAs = false
         }
     }
 

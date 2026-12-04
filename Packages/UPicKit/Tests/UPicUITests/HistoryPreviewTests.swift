@@ -4,7 +4,11 @@ import ImageIO
 import Testing
 import UniformTypeIdentifiers
 import UPicDomain
+import UPicEngine
 @testable import UPicUI
+#if os(macOS)
+import AppKit
+#endif
 
 @Suite(.serialized)
 struct HistoryPreviewTests {
@@ -207,6 +211,176 @@ struct HistoryPreviewTests {
         _ = try await loader.load(HistoryPreviewRequest(record: record(url: first.url)))
         #expect(first.requests == 2)
         #expect(await loader.cachedImageCount == 1)
+    }
+
+    #if os(macOS)
+    @Test func spaceKeyDismissRulesMatchQuickLookAndIgnoreModifiersRepeatsAndTextEditing() {
+        #expect(HistoryPreviewKeyHandler.shouldDismissOnSpace(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [],
+            isRepeat: false,
+            isEditingText: false
+        ))
+        // Caps Lock or numericPad/function flags should not block plain Space dismissal.
+        #expect(HistoryPreviewKeyHandler.shouldDismissOnSpace(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [.capsLock],
+            isRepeat: false,
+            isEditingText: false
+        ))
+        // Command/Option/Control/Shift combos must not dismiss.
+        for modifier in [NSEvent.ModifierFlags.command, .option, .control, .shift] {
+            #expect(!HistoryPreviewKeyHandler.shouldDismissOnSpace(
+                keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+                characters: " ",
+                modifiers: modifier,
+                isRepeat: false,
+                isEditingText: false
+            ))
+        }
+        // Key repeats (e.g. holding Space while opening preview) and text editing must not dismiss.
+        #expect(!HistoryPreviewKeyHandler.shouldDismissOnSpace(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [],
+            isRepeat: true,
+            isEditingText: false
+        ))
+        #expect(!HistoryPreviewKeyHandler.shouldDismissOnSpace(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [],
+            isRepeat: false,
+            isEditingText: true
+        ))
+        // Non-Space keys (Esc, Return, zoom keys) must pass through untouched.
+        for (keyCode, chars): (UInt16, String?) in [(53, "\u{1B}"), (36, "\r"), (24, "+"), (27, "-"), (29, "0"), (0, "a")] {
+            #expect(!HistoryPreviewKeyHandler.shouldDismissOnSpace(
+                keyCode: keyCode,
+                characters: chars,
+                modifiers: [],
+                isRepeat: false,
+                isEditingText: false
+            ))
+        }
+    }
+
+    @MainActor
+    @Test func spaceDismissHostViewGuardsUnattachedAndNonKeyWindowsAndCleansUpMonitor() {
+        _ = NSApplication.shared
+        let host = SpaceDismissHostView()
+        var dismissals = 0
+        host.onDismiss = { dismissals += 1 }
+
+        // Without an attached key window, Space must never dismiss.
+        #expect(!host.handleKeyDown(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [],
+            isRepeat: false,
+            eventWindowNumber: 0
+        ))
+        #expect(dismissals == 0)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: -3000, y: -3000, width: 300, height: 200),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView?.addSubview(host)
+        defer {
+            host.removeFromSuperview()
+            window.orderOut(nil)
+        }
+
+        // Even when attached to a window, a non-key window must not consume Space.
+        #expect(!host.handleKeyDown(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [],
+            isRepeat: false,
+            eventWindowNumber: window.windowNumber
+        ))
+        // Wrong window number must never match.
+        #expect(!host.handleKeyDown(
+            keyCode: HistoryPreviewKeyHandler.spaceKeyCode,
+            characters: " ",
+            modifiers: [],
+            isRepeat: false,
+            eventWindowNumber: window.windowNumber + 999
+        ))
+        #expect(dismissals == 0)
+        host.tearDownMonitor()
+    }
+    #endif
+
+    @MainActor
+    @Test func historyCopyFormattingRendersAllFormatsAndPresetsWithoutMutatingGlobalPreferences() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("UPicHistoryCopyFormatting-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try AppModel(directory: directory, checkpoints: MemoryUploadCheckpointStore())
+        let generation = try await model.store.accountGeneration()
+        let dest = try await model.store.saveDestination(
+            Destination(name: "OSS", pluginID: "app.upic.oss", urlSuffix: "?x-oss-process=style/thumb"),
+            intent: .create,
+            expectedGeneration: generation
+        )
+        let preset = OutputTemplatePreset(name: "BBCode", template: "[img alt=\"{filename}\"]{url}[/img]")
+        try await model.store.updatePreferences(
+            changes: [
+                .outputFormat(.url),
+                .outputTemplate("custom://{filename}@{url}"),
+                .encodeURLPath(true),
+                .customOutputTemplates([preset])
+            ],
+            expectedGeneration: generation
+        )
+        await model.refresh()
+
+        let first = UploadRecord(
+            destinationID: dest.id,
+            destinationName: dest.name,
+            pluginID: dest.pluginID,
+            filename: "my photo.png",
+            mimeType: "image/png",
+            byteCount: 128,
+            url: "https://cdn.example.com/dir/my photo.png"
+        )
+        let second = UploadRecord(
+            destinationID: dest.id,
+            destinationName: dest.name,
+            pluginID: dest.pluginID,
+            filename: "second.jpg",
+            mimeType: "image/jpeg",
+            byteCount: 256,
+            url: "https://cdn.example.com/dir/second.jpg"
+        )
+
+        let expectedFirstURL = "https://cdn.example.com/dir/my%20photo.png?x-oss-process=style/thumb"
+        let expectedSecondURL = "https://cdn.example.com/dir/second.jpg?x-oss-process=style/thumb"
+
+        #expect(HistoryCopyFormatting.render(record: first, format: .url, model: model) == expectedFirstURL)
+        #expect(HistoryCopyFormatting.render(record: first, format: .markdown, model: model) == "![my photo.png](<\(expectedFirstURL)>)")
+        #expect(HistoryCopyFormatting.render(record: first, format: .html, model: model) == "<img src=\"\(expectedFirstURL)\" alt=\"my photo.png\" />")
+        #expect(HistoryCopyFormatting.render(record: first, format: .custom, model: model) == "custom://my photo.png@\(expectedFirstURL)")
+        #expect(HistoryCopyFormatting.render(record: first, format: .custom, customTemplate: preset.template, model: model)
+                == "[img alt=\"my photo.png\"]\(expectedFirstURL)[/img]")
+        // Whitespace-only custom preset falls back safely to the formatted URL.
+        #expect(HistoryCopyFormatting.render(record: first, format: .custom, customTemplate: "  \n ", model: model) == expectedFirstURL)
+
+        // Batch rendering preserves order and joins with newlines.
+        let batchMarkdown = HistoryCopyFormatting.render(records: [first, second], format: .markdown, model: model)
+        #expect(batchMarkdown == "![my photo.png](<\(expectedFirstURL)>)\n![second.jpg](<\(expectedSecondURL)>)")
+        let batchPreset = HistoryCopyFormatting.render(records: [first, second], format: .custom, customTemplate: preset.template, model: model)
+        #expect(batchPreset == "[img alt=\"my photo.png\"]\(expectedFirstURL)[/img]\n[img alt=\"second.jpg\"]\(expectedSecondURL)[/img]")
+
+        // Global preferences must remain completely unchanged.
+        #expect(model.snapshot.preferences.outputFormat == .url)
+        #expect(model.snapshot.preferences.outputTemplate == "custom://{filename}@{url}")
+        #expect(model.snapshot.preferences.customOutputTemplates == [preset])
     }
 
     private func makeLoader(limits: HistoryPreviewLimits = .init(), cacheBudget: Int = 32 * 1024 * 1024) -> HistoryPreviewLoader {
