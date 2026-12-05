@@ -658,6 +658,34 @@ private extension UPicIOSHoverEffectKind {
     }
 }
 
+/// Invokes `View.hoverEffect(_: HoverEffect)` via a 1-argument bound method
+/// reference so Swift cannot resolve to Xcode 27's `some CustomHoverEffect`
+/// overload (whose `HoverEffect : CustomHoverEffect` witness table
+/// `_$s7SwiftUI11HoverEffectVAA06CustomcD0AAWP` is absent on iOS 26.x).
+private func upicApplyLegacyHoverEffect<R: View>(
+    _ effect: HoverEffect,
+    using modifier: (HoverEffect) -> R
+) -> R {
+    modifier(effect)
+}
+
+private struct UPicHoverEffectModifier: ViewModifier {
+    let effect: HoverEffect
+    let isEnabled: Bool
+    @Environment(\.isHoverEffectEnabled) private var isHoverEffectEnabled
+
+    func body(content: Content) -> some View {
+        upicApplyLegacyHoverEffect(effect, using: content.hoverEffect)
+            .hoverEffectDisabled(!(isEnabled && isHoverEffectEnabled))
+    }
+}
+
+private extension View {
+    func upicHoverEffect(_ effect: HoverEffect, isEnabled: Bool) -> some View {
+        modifier(UPicHoverEffectModifier(effect: effect, isEnabled: isEnabled))
+    }
+}
+
 private struct UPicIOSPressVisualModifier: ViewModifier {
     let kind: UPicInteractionSurfaceKind
     let shape: UPicInteractionShape
@@ -810,7 +838,7 @@ private struct UPicTactileButtonBody: View {
         }
         .buttonStyle(PressStateRelayStyle(highlightState: $highlightState, isEnabled: isEnabled))
         .contentShape(.hoverEffect, shape.anyShape)
-        .hoverEffect(hoverEffect, isEnabled: isEnabled)
+        .upicHoverEffect(hoverEffect, isEnabled: isEnabled)
         .upicSensoryFeedback(haptic, trigger: highlightState.hapticRevision)
         .onChange(of: isEnabled) { _, enabled in
             highlightState.handleEnabledChange(enabled)
@@ -899,7 +927,7 @@ private struct UPicPassivePressButtonBody: View {
                 )
             )
             .contentShape(.hoverEffect, shape.anyShape)
-            .hoverEffect(hoverEffect, isEnabled: isEnabled)
+            .upicHoverEffect(hoverEffect, isEnabled: isEnabled)
     }
 }
 
@@ -992,7 +1020,7 @@ private struct UPicFloatingGlassIconButtonBody: View {
         }
         .buttonStyle(PressStateRelayStyle(highlightState: $highlightState, isEnabled: isEnabled))
         .contentShape(.hoverEffect, Circle())
-        .hoverEffect(.highlight, isEnabled: isEnabled)
+        .upicHoverEffect(.highlight, isEnabled: isEnabled)
         .upicSensoryFeedback(haptic, trigger: highlightState.hapticRevision)
         .onChange(of: isEnabled) { _, enabled in
             highlightState.handleEnabledChange(enabled)
@@ -1040,7 +1068,7 @@ private struct UPicFloatingGlassCircleModifier: ViewModifier {
             .frame(minWidth: hitTargetSize, minHeight: hitTargetSize)
             .contentShape(Circle())
             .contentShape(.hoverEffect, Circle())
-            .hoverEffect(.highlight, isEnabled: isEnabled)
+            .upicHoverEffect(.highlight, isEnabled: isEnabled)
     }
 }
 

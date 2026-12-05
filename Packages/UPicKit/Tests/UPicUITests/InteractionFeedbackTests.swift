@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import Testing
 @testable import UPicUI
@@ -490,4 +491,46 @@ struct InteractionFeedbackTests {
         #expect(iconHost.fittingSize.height >= 28)
     }
     #endif
+
+    // MARK: - iOS 26 DYLD Binary Compatibility Guard
+
+    @Test func upicUIAvoidsDirectHoverEffectOverloadThatHardLinksIOS27WitnessTable() throws {
+        // Xcode 27 SDK marks both `View.hoverEffect(_: HoverEffect)` and
+        // `View.hoverEffect(_: HoverEffect, isEnabled: Bool)` as `@_disfavoredOverload`
+        // so direct `.hoverEffect(...)` calls resolve to `some CustomHoverEffect` and
+        // hard-link the iOS 27-only witness table `_$s7SwiftUI11HoverEffectVAA06CustomcD0AAWP`,
+        // causing an instant DYLD launch crash on iOS 26.x.
+        let upicUIDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // UPicUITests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // UPicKit
+            .appendingPathComponent("Sources/UPicUI", isDirectory: true)
+
+        let enumerator = try #require(
+            FileManager.default.enumerator(
+                at: upicUIDir,
+                includingPropertiesForKeys: nil
+            )
+        )
+
+        var offendingLines: [String] = []
+        var sawSafeDisambiguator = false
+
+        for case let fileURL as URL in enumerator where fileURL.pathExtension == "swift" {
+            let contents = try String(contentsOf: fileURL, encoding: .utf8)
+            for (index, rawLine) in contents.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let codeOnly = rawLine.components(separatedBy: "//").first ?? ""
+                if codeOnly.contains(".hoverEffect(") {
+                    offendingLines.append("\(fileURL.lastPathComponent):\(index + 1): \(rawLine.trimmingCharacters(in: .whitespaces))")
+                }
+                if fileURL.lastPathComponent == "InteractionFeedback.swift",
+                   codeOnly.contains("upicApplyLegacyHoverEffect(effect, using: content.hoverEffect)") {
+                    sawSafeDisambiguator = true
+                }
+            }
+        }
+
+        #expect(offendingLines.isEmpty, "Direct `.hoverEffect(` calls crash iOS 26.x on launch under Xcode 27 SDK: \(offendingLines)")
+        #expect(sawSafeDisambiguator, "Expected InteractionFeedback.swift to disambiguate View.hoverEffect(_: HoverEffect) via upicApplyLegacyHoverEffect")
+    }
 }
