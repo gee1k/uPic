@@ -35,7 +35,7 @@ struct MacDestinationsView: View {
     }
 
     private var selectedDestinationIsDefault: Bool {
-        selectedID != nil && selectedID == model.snapshot.preferences.defaultDestinationID
+        selectedID != nil && selectedID == model.preferences.defaultDestinationID
     }
 
     var body: some View {
@@ -52,7 +52,7 @@ struct MacDestinationsView: View {
                             let service = StorageService.identify(destination, plugin: model.plugins.first { $0.manifest.id == destination.pluginID })
                             let state = model.configurationState(for: destination)
                             let subtitle = summary(for: destination, service: service, state: state)
-                            let isDefault = destination.id == model.snapshot.preferences.defaultDestinationID
+                            let isDefault = destination.id == model.preferences.defaultDestinationID
                             let isSelected = selectedID == destination.id
                             HStack(spacing: 10) {
                                 MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
@@ -274,7 +274,7 @@ struct MacDestinationsView: View {
     }
     private func showAvailableTarget(preferred: UUID?) {
         let id = model.destinations.first(where: { $0.id == preferred })?.id
-            ?? model.destinations.first(where: { $0.id == model.snapshot.preferences.defaultDestinationID })?.id
+            ?? model.destinations.first(where: { $0.id == model.preferences.defaultDestinationID })?.id
             ?? model.destinations.first?.id
         // Keep the current query after saving a matching target. A rename,
         // cancelled draft or deletion may require revealing its replacement.
@@ -371,7 +371,7 @@ struct MacPreferencesView: View {
             loginItem.refresh()
         }
         .task(id: model.snapshotGeneration) { await state.load(from: model) }
-        .onChange(of: model.snapshot.preferences) { _, value in
+        .onChange(of: model.preferences) { _, value in
             state.applyExternalUpdate(value, model: model)
         }
         .onChange(of: state.preferences) { oldValue, value in

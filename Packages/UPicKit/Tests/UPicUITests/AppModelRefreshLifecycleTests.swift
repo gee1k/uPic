@@ -428,6 +428,168 @@ struct AppModelRefreshLifecycleTests {
         #expect(model.existingRecord(for: jobs[4]) == nil)
     }
 
+    @Test func rapidForegroundBackgroundCancellationPreservesReplacementTokenAndDrainsSafely() async throws {
+        let dir = try makeFixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var libraryContinuation: AsyncStream<LibraryChangeKind>.Continuation?
+        var catalogContinuation: AsyncStream<Void>.Continuation?
+        let libraryStream = AsyncStream<LibraryChangeKind> { libraryContinuation = $0 }
+        let catalogStream = AsyncStream<Void> { catalogContinuation = $0 }
+
+        let model = try AppModel(directory: dir, allowsCloudSync: false, entitlementSource: .sharedSnapshot)
+        model.monitorCoalesceDelay = .milliseconds(10)
+        model.monitorEventStreamsForTesting = { (libraryStream, catalogStream) }
+
+        var hookContinuations: [CheckedContinuation<Void, Never>] = []
+        defer {
+            while !hookContinuations.isEmpty {
+                hookContinuations.removeFirst().resume()
+            }
+            libraryContinuation?.finish()
+            catalogContinuation?.finish()
+            model.stopMonitoring()
+        }
+
+        await model.prepareAutomaticSync()
+        await model.start()
+        try await Task.sleep(for: .milliseconds(50))
+
+        model.shouldRefreshPluginsHookForTesting = {
+            await withCheckedContinuation { continuation in
+                hookContinuations.append(continuation)
+            }
+        }
+
+        let baselineRefresh = model.refreshCountForTesting
+        let baselinePlugins = model.pluginInventoryRefreshCountForTesting
+
+        // Trigger flush task1 and wait until it suspends mid-flight before refresh().
+        catalogContinuation?.yield(())
+        let waitTask1 = ContinuousClock.now.advanced(by: .seconds(5))
+        while hookContinuations.count < 1 && ContinuousClock.now < waitTask1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(hookContinuations.count == 1)
+        #expect(model.hasTrackedMonitorCoalesceTaskForTesting)
+        #expect(model.activeMonitorFlushCountForTesting == 1)
+
+        // Rapid .inactive -> .active cancels task1 and immediately installs replacement task2.
+        model.setForegroundActive(false)
+        model.setForegroundActive(true)
+        let waitTask2 = ContinuousClock.now.advanced(by: .seconds(5))
+        while hookContinuations.count < 2 && ContinuousClock.now < waitTask2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(hookContinuations.count == 2)
+        #expect(model.activeMonitorFlushCountForTesting == 2)
+        #expect(model.hasTrackedMonitorCoalesceTaskForTesting)
+
+        // Release task1 first so its defer unwinds while task2 is still running.
+        // Token-guarded cleanup must NOT clobber task2's tracked reference, and
+        // task1 must exit without touching store/catalog locks.
+        hookContinuations.removeFirst().resume()
+        let waitTask1Exit = ContinuousClock.now.advanced(by: .seconds(5))
+        while model.activeMonitorFlushCountForTesting > 1 && ContinuousClock.now < waitTask1Exit {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.activeMonitorFlushCountForTesting == 1)
+        #expect(model.hasTrackedMonitorCoalesceTaskForTesting)
+        #expect(model.refreshCountForTesting == baselineRefresh)
+        #expect(model.pluginInventoryRefreshCountForTesting == baselinePlugins)
+
+        // Transitioning to background cancels task2, and drainActiveRefresh() must wait
+        // until task2 finishes unwinding (preventing any post-drain 0xdead10cc DB lock).
+        model.setForegroundActive(false)
+        var drainCompleted = false
+        let drainTask = Task { @MainActor in
+            await model.drainActiveRefresh()
+            drainCompleted = true
+        }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(!drainCompleted)
+
+        // Release task2; drain finishes cleanly with zero post-cancellation DB/catalog locks.
+        hookContinuations.removeFirst().resume()
+        await drainTask.value
+        #expect(drainCompleted)
+        #expect(model.activeMonitorFlushCountForTesting == 0)
+        #expect(!model.hasTrackedMonitorCoalesceTaskForTesting)
+        #expect(model.refreshCountForTesting == baselineRefresh)
+        #expect(model.pluginInventoryRefreshCountForTesting == baselinePlugins)
+    }
+
+    @Test func cancelledRefreshAndCancelActiveRefreshSkipStoreAndCatalogAccess() async throws {
+        let dir = try makeFixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var libraryContinuation: AsyncStream<LibraryChangeKind>.Continuation?
+        var catalogContinuation: AsyncStream<Void>.Continuation?
+        let libraryStream = AsyncStream<LibraryChangeKind> { libraryContinuation = $0 }
+        let catalogStream = AsyncStream<Void> { catalogContinuation = $0 }
+
+        let model = try AppModel(directory: dir, allowsCloudSync: false, entitlementSource: .sharedSnapshot)
+        model.monitorCoalesceDelay = .milliseconds(10)
+        model.monitorEventStreamsForTesting = { (libraryStream, catalogStream) }
+
+        var hookContinuation: CheckedContinuation<Void, Never>?
+        defer {
+            hookContinuation?.resume()
+            hookContinuation = nil
+            libraryContinuation?.finish()
+            catalogContinuation?.finish()
+            model.stopMonitoring()
+        }
+
+        await model.prepareAutomaticSync()
+        await model.start()
+        try await Task.sleep(for: .milliseconds(50))
+
+        let baselineRefresh = model.refreshCountForTesting
+        let baselinePlugins = model.pluginInventoryRefreshCountForTesting
+
+        // Calling refresh() from an already-cancelled task must exit before acquiring DB/catalog locks.
+        let preCancelled = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            await model.refresh(includePlugins: true)
+        }
+        await preCancelled.value
+        #expect(model.refreshCountForTesting == baselineRefresh)
+        #expect(model.pluginInventoryRefreshCountForTesting == baselinePlugins)
+
+        // Expiration cancellation via cancelActiveRefresh() cancels an in-flight monitor flush
+        // and drainActiveRefresh() waits until it exits with zero post-cancel refreshes.
+        model.shouldRefreshPluginsHookForTesting = {
+            await withCheckedContinuation { continuation in
+                hookContinuation = continuation
+            }
+        }
+        libraryContinuation?.yield(.library)
+        catalogContinuation?.yield(())
+        let waitHook = ContinuousClock.now.advanced(by: .seconds(5))
+        while hookContinuation == nil && ContinuousClock.now < waitHook {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(hookContinuation != nil)
+
+        model.cancelActiveRefresh()
+        var drainDone = false
+        let drainTask = Task { @MainActor in
+            await model.drainActiveRefresh()
+            drainDone = true
+        }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(!drainDone)
+
+        hookContinuation?.resume()
+        hookContinuation = nil
+        await drainTask.value
+        #expect(drainDone)
+        #expect(model.activeMonitorFlushCountForTesting == 0)
+        #expect(model.refreshCountForTesting == baselineRefresh)
+        #expect(model.pluginInventoryRefreshCountForTesting == baselinePlugins)
+    }
+
     #if os(macOS)
     @Test func copiedBatchesArePrunedWhenJobsAreRemoved() async throws {
         let dir = try makeFixtureDirectory()

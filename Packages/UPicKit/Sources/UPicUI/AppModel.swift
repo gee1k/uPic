@@ -192,6 +192,8 @@ public struct ExternalOpenResult {
 
     @ObservationIgnored private var monitoringTask: Task<Void, Never>?
     @ObservationIgnored private var monitorCoalesceTask: Task<Void, Never>?
+    @ObservationIgnored private var monitorCoalesceToken: UUID?
+    @ObservationIgnored private var activeMonitorFlushTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingMonitorEvents = PendingMonitorEvents()
     @ObservationIgnored private var accountObservation: (any NSObjectProtocol)?
     @ObservationIgnored private var preparationTask: Task<Void, Never>?
@@ -210,11 +212,14 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var clipboardGeneration: UUID?
     @ObservationIgnored internal var monitorCoalesceDelay: Duration = .milliseconds(60)
     @ObservationIgnored internal var monitorEventStreamsForTesting: (@MainActor () async -> (AsyncStream<LibraryChangeKind>, AsyncStream<Void>))?
+    @ObservationIgnored internal var shouldRefreshPluginsHookForTesting: (@MainActor () async -> Void)?
     @ObservationIgnored internal private(set) var refreshCountForTesting = 0
     @ObservationIgnored internal private(set) var syncStatusRefreshCountForTesting = 0
     @ObservationIgnored internal private(set) var pluginInventoryRefreshCountForTesting = 0
     @ObservationIgnored internal private(set) var prepareAutomaticSyncExecutionCountForTesting = 0
     internal var copiedBatchIDsForTesting: Set<UUID> { copiedBatches }
+    internal var hasTrackedMonitorCoalesceTaskForTesting: Bool { monitorCoalesceTask != nil }
+    internal var activeMonitorFlushCountForTesting: Int { activeMonitorFlushTasks.count }
     public static let groupID = "group.svend.uPic"
 
     public init(bundle: Bundle = .main, directory: URL? = nil, backgroundIdentifier: String? = nil, allowsCloudSync: Bool = true,
@@ -331,12 +336,21 @@ public struct ExternalOpenResult {
     }
     public func stopMonitoring() {
         monitoringTask?.cancel(); monitoringTask = nil
-        monitorCoalesceTask?.cancel(); monitorCoalesceTask = nil
+        cancelPendingMonitorFlushes()
         pendingMonitorEvents = PendingMonitorEvents()
         resumeForegroundWaiters()
         entitlements.cancelTransactionObservation()
         if let accountObservation { NotificationCenter.default.removeObserver(accountObservation) }
         accountObservation = nil
+    }
+
+    private func cancelPendingMonitorFlushes() {
+        monitorCoalesceTask?.cancel()
+        monitorCoalesceTask = nil
+        monitorCoalesceToken = nil
+        for task in activeMonitorFlushTasks.values {
+            task.cancel()
+        }
     }
 
     /// iOS pauses event refreshes while inactive/backgrounded so App Group file
@@ -351,32 +365,35 @@ public struct ExternalOpenResult {
                 enqueueMonitorEvent(foregroundCatchUp: true)
             }
         } else if !hasActiveJobs {
-            monitorCoalesceTask?.cancel()
-            monitorCoalesceTask = nil
+            cancelPendingMonitorFlushes()
         }
     }
 
-    /// Waits for any in-flight `prepareAutomaticSync()` or `refresh()` calls to
-    /// finish and release their file locks before iOS completes a background
-    /// transition assertion.
+    /// Waits for any in-flight `prepareAutomaticSync()`, monitor flushes, or
+    /// `refresh()` calls to finish and release their file locks before iOS
+    /// completes a background transition assertion.
     public func drainActiveRefresh() async {
         while !Task.isCancelled {
             let prep = preparationTask
+            let flushes = Array(activeMonitorFlushTasks.values)
             let pending = Array(activeRefreshTasks.values)
-            if prep == nil && pending.isEmpty { break }
+            if prep == nil && flushes.isEmpty && pending.isEmpty { break }
             if let prep { await prep.value }
+            for task in flushes {
+                await task.value
+            }
             for task in pending {
                 await task.value
             }
         }
     }
 
-    /// Cancels in-flight sync preparation and refresh work when iOS signals
-    /// background task expiration so locks unwind before process suspension.
+    /// Cancels in-flight sync preparation, monitor flushes, and refresh work
+    /// when iOS signals background task expiration so locks unwind before
+    /// process suspension.
     public func cancelActiveRefresh() {
         preparationTask?.cancel()
-        monitorCoalesceTask?.cancel()
-        monitorCoalesceTask = nil
+        cancelPendingMonitorFlushes()
         for task in activeRefreshTasks.values {
             task.cancel()
         }
@@ -550,10 +567,24 @@ public struct ExternalOpenResult {
         if immediate, let existing = monitorCoalesceTask {
             existing.cancel()
             monitorCoalesceTask = nil
+            monitorCoalesceToken = nil
         }
         guard monitorCoalesceTask == nil else { return }
+        let token = UUID()
         let delay = immediate ? Duration.zero : monitorCoalesceDelay
         let task = Task { @MainActor [weak self] in
+            defer {
+                if let self {
+                    self.activeMonitorFlushTasks.removeValue(forKey: token)
+                    if self.monitorCoalesceToken == token {
+                        self.monitorCoalesceTask = nil
+                        self.monitorCoalesceToken = nil
+                    }
+                    if !Task.isCancelled, self.canFlushPendingMonitorEvents() {
+                        self.scheduleMonitorFlushIfEligible()
+                    }
+                }
+            }
             if delay > .zero {
                 do { try await Task.sleep(for: delay) } catch { return }
             }
@@ -561,16 +592,12 @@ public struct ExternalOpenResult {
             await self.flushMonitorEvents()
         }
         monitorCoalesceTask = task
+        monitorCoalesceToken = token
+        activeMonitorFlushTasks[token] = task
     }
 
     private func flushMonitorEvents() async {
-        defer {
-            monitorCoalesceTask = nil
-            if canFlushPendingMonitorEvents() {
-                scheduleMonitorFlushIfEligible()
-            }
-        }
-        guard canFlushPendingMonitorEvents() else { return }
+        guard !Task.isCancelled, canFlushPendingMonitorEvents() else { return }
 
         let events: PendingMonitorEvents
         if isForegroundActive {
@@ -588,17 +615,20 @@ public struct ExternalOpenResult {
         }
 
         if !events.needsSnapshot && !events.catalog && events.syncStatus {
+            guard !Task.isCancelled, (isForegroundActive || hasActiveJobs) else { return }
             await refreshSyncStatus()
             return
         }
 
         if !events.needsSnapshot && events.catalog {
             if snapshotGeneration == nil {
+                guard !Task.isCancelled, (isForegroundActive || hasActiveJobs) else { return }
                 await refresh(includePlugins: true)
             } else if await shouldRefreshPluginsFromCatalogStamp() {
+                guard !Task.isCancelled, (isForegroundActive || hasActiveJobs) else { return }
                 await refreshPluginsOnly()
             }
-            if events.syncStatus && !Task.isCancelled {
+            if events.syncStatus && !Task.isCancelled && (isForegroundActive || hasActiveJobs) {
                 await refreshSyncStatus()
             }
             return
@@ -613,6 +643,8 @@ public struct ExternalOpenResult {
             includePlugins = false
         }
 
+        guard !Task.isCancelled, (isForegroundActive || hasActiveJobs) else { return }
+
         let previousActiveIDs = Set(jobs.lazy.filter { !$0.state.isTerminal }.map(\.id))
         await refresh(includePlugins: includePlugins)
         guard !Task.isCancelled else { return }
@@ -626,9 +658,10 @@ public struct ExternalOpenResult {
     }
 
     public func refresh(includePlugins: Bool = false) async {
+        guard !Task.isCancelled else { return }
         let token = UUID()
         let task = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             await self.performRefresh(includePlugins: includePlugins)
         }
         activeRefreshTasks[token] = task
@@ -641,9 +674,10 @@ public struct ExternalOpenResult {
     }
 
     private func refreshPluginsOnly() async {
+        guard !Task.isCancelled else { return }
         let token = UUID()
         let task = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             do {
                 try await self.refreshPluginInventory()
             } catch is CancellationError {
@@ -661,6 +695,10 @@ public struct ExternalOpenResult {
     }
 
     private func shouldRefreshPluginsFromCatalogStamp() async -> Bool {
+        if let hook = shouldRefreshPluginsHookForTesting {
+            await hook()
+        }
+        guard !Task.isCancelled else { return false }
         if !hasLoadedPluginInventory { return true }
         return await catalog.catalogFingerprint() != lastCatalogFingerprint
     }
@@ -671,6 +709,7 @@ public struct ExternalOpenResult {
     }
 
     private func performRefresh(includePlugins: Bool) async {
+        guard !Task.isCancelled else { return }
         refreshCountForTesting += 1
         do {
             let (generation, latestSnapshot) = try await store.snapshotWithGeneration()
@@ -758,7 +797,7 @@ public struct ExternalOpenResult {
                 }
             }
             #endif
-            if includePlugins || (isInitialSelection && isForegroundActive) {
+            if !Task.isCancelled, (includePlugins || (isInitialSelection && isForegroundActive)) {
                 try await refreshPluginInventory()
             }
         } catch is CancellationError {
@@ -767,9 +806,12 @@ public struct ExternalOpenResult {
         } catch {
             self.error = error.localizedDescription
         }
-        await refreshSyncStatus()
+        if !Task.isCancelled {
+            await refreshSyncStatus()
+        }
     }
     private func refreshPluginInventory() async throws {
+        try Task.checkCancellation()
         pluginInventoryRefreshCountForTesting += 1
         do {
             let overview = try await catalog.overview()
@@ -817,6 +859,7 @@ public struct ExternalOpenResult {
                 if oldGeneration != (try? await store.accountGeneration()) { await uploader.stopForAccountChange() }
                 guard !Task.isCancelled else { break }
                 let shouldRefreshPlugins = await shouldRefreshPluginsFromCatalogStamp()
+                guard !Task.isCancelled else { break }
                 await refresh(includePlugins: shouldRefreshPlugins)
             }
         }
@@ -824,6 +867,7 @@ public struct ExternalOpenResult {
         await task.value
     }
     private func refreshSyncStatus() async {
+        guard !Task.isCancelled else { return }
         syncStatusRefreshCountForTesting += 1
         let status = await store.syncStatus()
         if syncPhase != status.phase { syncPhase = status.phase }

@@ -502,7 +502,7 @@ struct OutputTemplateEditor: View {
                 model.error = L10n.tr("资料库已切换，此模板未保存到新账户。")
                 return
             }
-            guard model.snapshot.preferences.outputTemplate.utf8.elementsEqual(value.utf8) else { return }
+            guard model.preferences.outputTemplate.utf8.elementsEqual(value.utf8) else { return }
             draft = OutputTemplateDraft(saved: value)
             savedMessage = true
         }

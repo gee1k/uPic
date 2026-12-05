@@ -432,7 +432,7 @@ enum HistoryCopyFormatting {
                 url: record.url,
                 filename: record.filename,
                 template: customTemplate,
-                encodeURLPath: model.snapshot.preferences.encodeURLPath,
+                encodeURLPath: model.preferences.encodeURLPath,
                 urlSuffix: suffix
             )
         }
