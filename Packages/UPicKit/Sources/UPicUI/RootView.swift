@@ -318,10 +318,9 @@ struct MacWorkspaceTabBar: View {
                                 .matchedGeometryEffect(id: "activeTab", in: activeTabPill)
                         }
                     }
-                    .macRowHover(radius: 14)
                     .contentShape(Capsule(style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MacPillButtonStyle(cornerRadius: 14, hoverTint: nil))
                 .accessibilityLabel(page.title)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }

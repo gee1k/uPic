@@ -358,8 +358,6 @@ struct UploadView: View {
                 targetPicker
                     .allowsHitTesting(!isPreparingInput)
                     .disabled(visuallyDisableTargetPicker)
-                    .padding(16)
-                    .iosFlagshipCard()
 
                 iosHeroDeck
 
@@ -384,7 +382,7 @@ struct UploadView: View {
                                 .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .circle, haptic: .none))
                         .accessibilityLabel(L10n.tr("关闭"))
                         .accessibilityIdentifier("upload.notice.dismiss")
                     }
@@ -530,7 +528,7 @@ struct UploadView: View {
                 }
                 .shadow(color: UPicTheme.brandAzure.opacity(visuallyDimmed ? 0 : 0.24), radius: 14, y: 6)
             }
-            .buttonStyle(IOSCardPressStyle())
+            .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: UPicTheme.cardRadius, haptic: .mediumImpact))
             .accessibilityLabel(L10n.tr("选择照片"))
             .accessibilityHint(L10n.tr("相册直传，即刻生成链接"))
             .accessibilityIdentifier("upload.choosePhotos")
@@ -581,7 +579,7 @@ struct UploadView: View {
                 isLoading: model.isPreparingFileSelection && showSlowAuthSpinner
             )
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.surfaceTile, cornerRadius: UPicTheme.tileRadius, haptic: .lightImpact))
         .accessibilityLabel(L10n.tr("选择文件"))
         .accessibilityHint(L10n.tr("文档与任意格式"))
         .accessibilityIdentifier("upload.chooseFiles")
@@ -596,7 +594,7 @@ struct UploadView: View {
                 tint: .teal
             )
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.surfaceTile, cornerRadius: UPicTheme.tileRadius, haptic: .lightImpact))
         .accessibilityLabel(L10n.tr("粘贴并上传"))
         .accessibilityHint(L10n.tr("剪贴板中的图片"))
         .accessibilityIdentifier("upload.pasteAndUpload")
@@ -614,7 +612,7 @@ struct UploadView: View {
                 tint: .orange
             )
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.surfaceTile, cornerRadius: UPicTheme.tileRadius, haptic: .lightImpact))
         .disabled(model.isDownloadingRemoteURL)
         .accessibilityIdentifier("upload.fromURL")
     }
@@ -645,7 +643,7 @@ struct UploadView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: UPicTheme.tileRadius, haptic: .lightImpact))
         .disabled(model.isDownloadingRemoteURL)
         .accessibilityIdentifier("upload.fromURL")
     }
@@ -760,7 +758,7 @@ struct UploadView: View {
                         }
                         .clipped()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(UPicTactileButtonStyle(.media, cornerRadius: 0))
                 .accessibilityLabel(supportsPreview ? L10n.tr("预览图片") : L10n.tr("查看详情"))
                 .accessibilityHint(record.filename)
 
@@ -811,7 +809,7 @@ struct UploadView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 0))
         }
         .frame(width: fullWidth ? nil : 178)
         .frame(maxHeight: fullWidth ? .infinity : nil, alignment: .top)
@@ -856,7 +854,7 @@ struct UploadView: View {
                     .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .shadow(color: UPicTheme.brandAzure.opacity(0.24), radius: 12, y: 5)
                 }
-                .buttonStyle(IOSCardPressStyle())
+                .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 16, haptic: .mediumImpact))
 
                 if let summary = legacyOnDeviceSummary, summary.hasImportableData {
                     Button { importingLegacy = true } label: {
@@ -880,7 +878,7 @@ struct UploadView: View {
                         .frame(maxWidth: 280)
                         .iosFlagshipCard(radius: 16)
                     }
-                    .buttonStyle(IOSCardPressStyle())
+                    .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 16, haptic: .lightImpact))
                     .accessibilityIdentifier("welcome.importLegacy")
                 }
                 Spacer(minLength: 40)
@@ -930,9 +928,8 @@ struct UploadView: View {
                             .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
                     }
                     .shadow(color: UPicTheme.brandAzure.opacity(0.24), radius: 8, y: 3)
-                    .macHoverHighlight(radius: 10, tint: .white)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MacCardButtonStyle(.primaryHero, cornerRadius: 10, hoverTint: .white))
 
                 if let summary = legacyOnDeviceSummary, summary.hasImportableData {
                     Button { importingLegacy = true } label: {
@@ -955,9 +952,8 @@ struct UploadView: View {
                         .padding(.vertical, 9)
                         .frame(minWidth: 248, maxWidth: 320)
                         .macFlagshipCard(radius: 10)
-                        .macHoverHighlight(radius: 10, tint: .orange)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MacCardButtonStyle(.surfaceBar, cornerRadius: 10, hoverTint: .orange))
                     .accessibilityIdentifier("welcome.importLegacy")
                 }
             }
@@ -1092,17 +1088,24 @@ struct UploadView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .macFlagshipCard(radius: MacTheme.controlRadius)
-                .macHoverHighlight(radius: MacTheme.controlRadius)
+                #else
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .iosFlagshipCard()
                 #endif
                 .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                #if os(macOS)
-                .accessibilityLabel(L10n.tr("上传目标"))
-                .accessibilityValue(destination?.name ?? L10n.tr("未选择"))
-                #else
-                .accessibilityLabel(L10n.tr("上传到：\(destination?.name ?? L10n.tr("未选择"))"))
-                #endif
-                .accessibilityIdentifier("upload.destination")
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            #if os(macOS)
+            .buttonStyle(MacMenuPressStyle(cornerRadius: MacTheme.controlRadius))
+            .accessibilityLabel(L10n.tr("上传目标"))
+            .accessibilityValue(destination?.name ?? L10n.tr("未选择"))
+            #else
+            .buttonStyle(UPicPassivePressButtonStyle(.surfaceBar, cornerRadius: UPicTheme.cardRadius))
+            .accessibilityLabel(L10n.tr("上传到：\(destination?.name ?? L10n.tr("未选择"))"))
+            #endif
+            .accessibilityIdentifier("upload.destination")
             if let destination {
                 let state = model.configurationState(for: destination)
                 if state == .missing || state == .invalidFileSaveRule {
@@ -1112,7 +1115,12 @@ struct UploadView: View {
                         #else
                         macTargetIssuePill(state == .missing ? L10n.tr("补全连接信息") : L10n.tr("调整文件保存规则"))
                         #endif
-                    }.buttonStyle(.plain)
+                    }
+                    #if os(iOS)
+                    .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 12, haptic: .none))
+                    #else
+                    .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: .orange))
+                    #endif
                 } else if state != .ready {
                     Button {
                         managePlugins()
@@ -1122,11 +1130,17 @@ struct UploadView: View {
                         #else
                         macTargetIssuePill(state.label)
                         #endif
-                    }.buttonStyle(.plain)
-                        .accessibilityHint(L10n.tr("打开插件管理以恢复上传"))
+                    }
+                    #if os(iOS)
+                    .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 12, haptic: .none))
+                    #else
+                    .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: .orange))
+                    #endif
+                    .accessibilityHint(L10n.tr("打开插件管理以恢复上传"))
                 }
             }
         }
+        .upicSensoryFeedback(.selection, trigger: model.selectedDestinationID)
     }
 
     #if os(iOS)
@@ -1148,6 +1162,11 @@ struct UploadView: View {
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.18), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
     }
     #endif
 
@@ -1293,7 +1312,7 @@ struct UploadView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.tertiary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 22))
                         .help(L10n.tr("关闭"))
                         .accessibilityLabel(L10n.tr("关闭"))
                         .accessibilityIdentifier("upload.notice.dismiss")
@@ -1577,7 +1596,7 @@ struct UploadPreparationRow: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .warning))
         .fixedSize()
         .accessibilityIdentifier(identifier + ".cancel")
     }
@@ -1636,13 +1655,16 @@ private struct UploadCopyAsMenuButton: View {
     let presets: [OutputTemplatePreset]
     let copyFormat: (OutputFormat, String?) -> Bool
     @State private var copyRevision = 0
+    @State private var copySuccessRevision = 0
     @State private var copied = false
 
     var body: some View {
         Menu {
             UploadCopyFormatMenuItems(presets: presets) { format, customTemplate in
                 copyRevision += 1
-                copied = copyFormat(format, customTemplate)
+                let succeeded = copyFormat(format, customTemplate)
+                copied = succeeded
+                if succeeded { copySuccessRevision += 1 }
             }
         } label: {
             #if os(iOS)
@@ -1658,15 +1680,19 @@ private struct UploadCopyAsMenuButton: View {
                 .foregroundStyle(copied ? .green : .secondary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 22, height: 28)
-                .macRowHover(radius: 6)
                 .contentShape(Rectangle())
             #endif
         }
         #if os(iOS)
         .tint(copied ? Color.green : Color.secondary)
-        #endif
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .upicSensoryFeedback(.success, trigger: copySuccessRevision)
+        #else
+        .menuStyle(.button)
+        .buttonStyle(MacMenuPressStyle(cornerRadius: 6, hoverTint: nil))
+        .menuIndicator(.hidden)
+        #endif
         .fixedSize()
         .help(copied ? L10n.tr("已复制") : L10n.tr("复制为"))
         .accessibilityLabel(copied ? L10n.tr("已复制") : L10n.tr("复制为"))
@@ -1714,6 +1740,7 @@ private struct UploadBatchView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var copiedBatch = false
     @State private var copyBatchRevision = 0
+    @State private var copyBatchSuccessRevision = 0
     private var accessibleLayout: Bool {
         #if os(iOS)
         dynamicTypeSize.isAccessibilitySize
@@ -1799,12 +1826,14 @@ private struct UploadBatchView: View {
             Menu {
                 Button(L10n.tr("复制全部链接"), systemImage: "doc.on.doc") {
                     copyBatchRevision += 1
-                    copiedBatch = model.copy(output)
+                    let succeeded = model.copy(output)
+                    copiedBatch = succeeded
+                    if succeeded { copyBatchSuccessRevision += 1 }
                 }
                 Menu {
                     UploadCopyFormatMenuItems(presets: model.preferences.customOutputTemplates) { format, customTemplate in
                         copyBatchRevision += 1
-                        copiedBatch = model.copy(
+                        let succeeded = model.copy(
                             UploadOutputFormatting.renderBatch(
                                 batch.successfulJobs,
                                 format: format,
@@ -1812,6 +1841,8 @@ private struct UploadBatchView: View {
                                 model: model
                             )
                         )
+                        copiedBatch = succeeded
+                        if succeeded { copyBatchSuccessRevision += 1 }
                     }
                 } label: {
                     Label(L10n.tr("复制全部为"), systemImage: "doc.on.clipboard")
@@ -1829,13 +1860,19 @@ private struct UploadBatchView: View {
                 Image(systemName: copiedBatch ? "checkmark" : "ellipsis.circle")
                     .foregroundStyle(copiedBatch ? Color.green : Color.secondary)
                     .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 24, height: 22)
                     .contentShape(Rectangle())
                 #endif
             }
             #if os(iOS)
             .tint(copiedBatch ? Color.green : Color.secondary)
-            #endif
             .menuStyle(.borderlessButton)
+            .upicSensoryFeedback(.success, trigger: copyBatchSuccessRevision)
+            #else
+            .menuStyle(.button)
+            .buttonStyle(MacMenuPressStyle(cornerRadius: 6, hoverTint: nil))
+            .menuIndicator(.hidden)
+            #endif
             .fixedSize()
             .help(copiedBatch ? L10n.tr("已复制") : L10n.tr("批量操作"))
             .accessibilityLabel(copiedBatch ? L10n.tr("已复制") : L10n.tr("批量链接操作"))
@@ -1859,6 +1896,7 @@ private struct JobRow: View {
     @State private var confirmRetry = false
     @State private var confirmOriginalConfiguration = false
     @State private var errorExpanded = false
+    @State private var contextCopySuccessRevision = 0
     private var isFailedExpandableOnIOS: Bool {
         #if os(iOS)
         job.state == .failed && job.errorMessage != nil
@@ -2027,6 +2065,9 @@ private struct JobRow: View {
                             }
                             #endif
                         }
+                        #if os(macOS)
+                        .padding(.trailing, supportsPrimaryRowTap ? 4 : 0)
+                        #endif
                         .contentShape(Rectangle())
                         .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap) {
                             handlePrimaryTap(resolvedRecord: resolvedRecord)
@@ -2052,12 +2093,12 @@ private struct JobRow: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .macRowHover(radius: 8)
             #else
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             #endif
+            .upicSensoryFeedback(.success, trigger: contextCopySuccessRevision)
         .contextMenu {
             if let record = resolvedRecord {
                 if HistoryPreviewRequest.supports(record) {
@@ -2072,11 +2113,13 @@ private struct JobRow: View {
             }
             if let url = job.resultURL {
                 Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
-                    model.copy(model.output(url: url, for: job))
+                    if model.copy(model.output(url: url, for: job)) {
+                        contextCopySuccessRevision += 1
+                    }
                 }
                 Menu {
                     UploadCopyFormatMenuItems(presets: model.preferences.customOutputTemplates) { format, customTemplate in
-                        model.copy(
+                        if model.copy(
                             UploadOutputFormatting.render(
                                 url: url,
                                 for: job,
@@ -2084,7 +2127,9 @@ private struct JobRow: View {
                                 customTemplate: customTemplate,
                                 model: model
                             )
-                        )
+                        ) {
+                            contextCopySuccessRevision += 1
+                        }
                     }
                 } label: {
                     Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
@@ -2220,6 +2265,7 @@ private struct JobRow: View {
 
     private var filename: some View {
         Text(job.filename)
+            .foregroundStyle(.primary)
             #if os(iOS)
             .font(.subheadline.weight(.medium))
             #else
@@ -2314,14 +2360,24 @@ private struct JobRow: View {
                     catch { model.error = error.localizedDescription }
                 }
             } label: { actionLabel(L10n.tr("取消"), emphasized: false) }
-                .accessibilityIdentifier("upload.job.cancel.\(job.id.uuidString)")
+            #if os(iOS)
+            .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .warning))
+            #else
+            .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: .secondary))
+            #endif
+            .accessibilityIdentifier("upload.job.cancel.\(job.id.uuidString)")
         } else {
             Button {
                 if job.state == .failed {
                     if retryNotice != nil { confirmOriginalConfiguration = true } else { retry(false) }
                 } else { confirmRetry = true }
             } label: { actionLabel(L10n.tr("重试"), emphasized: true) }
-                .accessibilityIdentifier("upload.job.retry.\(job.id.uuidString)")
+            #if os(iOS)
+            .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
+            #else
+            .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: UPicTheme.brandAzure))
+            #endif
+            .accessibilityIdentifier("upload.job.retry.\(job.id.uuidString)")
         }
     }
 
@@ -2348,8 +2404,7 @@ private struct JobRow: View {
                 Capsule(style: .continuous)
                     .fill(emphasized ? UPicTheme.brandAzure.opacity(0.12) : Color.primary.opacity(0.065))
             )
-            .macHoverHighlight(radius: 99, tint: emphasized ? UPicTheme.brandAzure : .secondary)
-            .contentShape(Rectangle())
+            .contentShape(Capsule(style: .continuous))
         #endif
     }
 
@@ -2385,10 +2440,17 @@ private struct JobRow: View {
                     }
                     #if os(iOS)
                     .frame(minHeight: 44)
+                    #else
+                    .padding(.vertical, 3)
                     #endif
                     .contentShape(Rectangle())
                 }
+                #if os(iOS)
                 .buttonStyle(.borderless)
+                .upicSensoryFeedback(.selection, trigger: configuration.isExpanded)
+                #else
+                .buttonStyle(MacRowButtonStyle(cornerRadius: 6))
+                #endif
                 .accessibilityLabel(title)
                 .accessibilityValue(configuration.isExpanded ? L10n.tr("已展开") : L10n.tr("已折叠"))
                 .accessibilityIdentifier(identifier)
@@ -2406,20 +2468,34 @@ struct CopyLinkButton: View {
     var prominent = false
     let action: () -> Bool
     @State private var copyRevision = 0
+    @State private var copySuccessRevision = 0
     @State private var copied = false
 
     var body: some View {
         Group {
             #if os(iOS)
-            if prominent { button.buttonStyle(IOSCardPressStyle()) }
-            else if showsTitle { button.buttonStyle(.automatic) }
-            else if elevatedBackdrop { button.buttonStyle(.borderless) }
-            else { button.buttonStyle(.borderless).tint(copied ? Color.green : Color.secondary) }
+            if prominent {
+                button.buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: UPicTheme.tileRadius))
+            } else if showsTitle {
+                button.buttonStyle(.automatic)
+            } else if elevatedBackdrop {
+                button.buttonStyle(UPicFloatingGlassIconButtonStyle(diameter: 34, hitTargetSize: 44, tint: copied ? .green : nil))
+            } else {
+                button.buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .circle))
+            }
             #else
-            if showsTitle { button.buttonStyle(.automatic) }
-            else { button.buttonStyle(.borderless) }
+            if showsTitle && prominent {
+                button.buttonStyle(.borderedProminent)
+            } else if showsTitle {
+                button.buttonStyle(.automatic)
+            } else if elevatedBackdrop {
+                button.buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 30, elevated: true))
+            } else {
+                button.buttonStyle(MacIconButtonStyle(cornerRadius: 6))
+            }
             #endif
         }
+        .upicSensoryFeedback(.success, trigger: copySuccessRevision)
         .help(copied ? L10n.tr("已复制") : L10n.tr("复制链接"))
         .accessibilityLabel(copied ? L10n.tr("已复制") : L10n.tr("复制链接"))
         .accessibilityHint(filename)
@@ -2433,7 +2509,9 @@ struct CopyLinkButton: View {
     private var button: some View {
         Button {
             copyRevision += 1
-            copied = action()
+            let succeeded = action()
+            copied = succeeded
+            if succeeded { copySuccessRevision += 1 }
         } label: {
             Group {
                 #if os(iOS)
@@ -2462,13 +2540,8 @@ struct CopyLinkButton: View {
                 } else if elevatedBackdrop {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(copied ? .green : .primary)
+                        .foregroundStyle(copied ? .white : .primary)
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 34, height: 34)
-                        .background(.thickMaterial, in: Circle())
-                        .overlay { Circle().strokeBorder(.white.opacity(0.4), lineWidth: 0.5) }
-                        .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
-                        .frame(minWidth: 44, minHeight: 44)
                 } else {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .foregroundStyle(copied ? Color.green : Color.secondary)
@@ -2484,7 +2557,7 @@ struct CopyLinkButton: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(copied ? .green : .primary)
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 28, height: 28)
+                        .frame(width: 30, height: 30)
                         .background(.thickMaterial, in: Circle())
                         .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5) }
                         .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
@@ -2493,7 +2566,6 @@ struct CopyLinkButton: View {
                         .foregroundStyle(copied ? .green : .secondary)
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: 28, height: 28)
-                        .macRowHover(radius: 6)
                 }
                 #endif
             }
@@ -2514,6 +2586,9 @@ struct RemoteURLUploadSheet: View {
     @State private var submitTask: Task<Void, Never>?
     @State private var validationError: String?
     @State private var accountGeneration: UUID?
+    #if os(iOS)
+    @State private var pasteRevision = 0
+    #endif
 
     init(model: AppModel, initialDestinationID: UUID?, onRequirePro: (() -> Void)? = nil) {
         self.model = model
@@ -2557,7 +2632,7 @@ struct RemoteURLUploadSheet: View {
                             Button(L10n.tr("粘贴"), systemImage: "doc.on.clipboard") {
                                 pasteURLFromClipboard()
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.bordered)
                             .controlSize(.small)
                             .disabled(submitting)
                             .accessibilityIdentifier("upload.remoteURL.paste")
@@ -2664,8 +2739,11 @@ struct RemoteURLUploadSheet: View {
                         } label: {
                             Image(systemName: "doc.on.clipboard")
                                 .foregroundStyle(UPicTheme.brandAzure)
+                                .frame(minWidth: 36, minHeight: 36)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
+                        .upicSensoryFeedback(.lightImpact, trigger: pasteRevision)
                         .disabled(submitting)
                         .accessibilityLabel(L10n.tr("粘贴"))
                         .accessibilityIdentifier("upload.remoteURL.paste")
@@ -2749,6 +2827,7 @@ struct RemoteURLUploadSheet: View {
         if let value = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
            !value.isEmpty {
             urlText = value
+            pasteRevision += 1
         }
         #endif
     }
@@ -3021,7 +3100,14 @@ private struct JobRowTapModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if enabled {
-            content.onTapGesture(perform: action)
+            Button(action: action) {
+                content
+            }
+            #if os(iOS)
+            .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10))
+            #else
+            .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+            #endif
         } else {
             content
         }
