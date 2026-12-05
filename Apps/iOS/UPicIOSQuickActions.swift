@@ -111,7 +111,7 @@ import UPicUI
             destination = try DestinationSelection.resolve(
                 targetID: nil,
                 name: nil,
-                defaultID: model.snapshot.preferences.defaultDestinationID,
+                defaultID: model.preferences.defaultDestinationID,
                 destinations: model.destinations
             )
         }
@@ -142,7 +142,7 @@ import UPicUI
             let ordered = jobs.filter { $0.state == .succeeded && $0.resultURL != nil }
                 .sorted { $0.position < $1.position }
             guard !ordered.isEmpty else { return false }
-            let preferences = model.snapshot.preferences
+            let preferences = model.preferences
             let formatted = ordered.compactMap { job -> String? in
                 guard let rawURL = job.resultURL else { return nil }
                 return UPicIntentLinkFormatter.format(
@@ -158,6 +158,9 @@ import UPicUI
             model.uploadNotice = L10n.tr("已复制 \(ordered.count) 个链接")
             return true
         }
+
+        // Subscribe before `model.upload` so rapid job completions are never missed.
+        let changeStream = await model.store.changeEvents()
 
         // Arm before `model.upload` so even a sub-millisecond completion during
         // `upload`'s initial `refresh()` binds to this batch and copies before
@@ -180,25 +183,54 @@ import UPicUI
             )
         }
 
-        while !Task.isCancelled {
-            await model.refresh(includePlugins: false)
-            guard model.snapshotGeneration == generation else { return }
-            let jobs = model.snapshot.jobs.filter { tracked.contains($0.id) }
-            guard !jobs.isEmpty else { return }
+        let checkTrackedCompletion: @MainActor () -> Bool = {
+            guard model.snapshotGeneration == generation else { return true }
+            let jobs = model.jobs.filter { tracked.contains($0.id) }
+            guard !jobs.isEmpty else { return true }
             if jobs.allSatisfy(\.state.isTerminal) {
                 if !didCopy {
                     let copied = performCopy(jobs)
                     UPicUploadActivityManager.shared.observe(
-                        jobs: model.snapshot.jobs,
+                        jobs: model.jobs,
                         generation: generation,
                         destinations: model.destinations,
                         copiedLinkAvailable: copied
                     )
                 }
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)
-                return
+                return true
             }
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            return false
+        }
+
+        if checkTrackedCompletion() { return }
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15 * 60))
+        let wakeStream = AsyncStream<Void>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let eventTask = Task {
+                for await kind in changeStream {
+                    if kind == .jobs || kind == .account || kind == .library {
+                        continuation.yield(())
+                    }
+                }
+                continuation.finish()
+            }
+            let safetyTask = Task {
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                    continuation.yield(())
+                }
+            }
+            continuation.onTermination = { _ in
+                eventTask.cancel()
+                safetyTask.cancel()
+            }
+        }
+
+        for await _ in wakeStream {
+            if Task.isCancelled || ContinuousClock.now >= deadline { break }
+            await model.refresh(includePlugins: false)
+            if checkTrackedCompletion() { break }
         }
     }
 }

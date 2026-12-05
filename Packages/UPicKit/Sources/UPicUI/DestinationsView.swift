@@ -68,8 +68,10 @@ struct DestinationsView: View {
                                 }
                             }
                         } else {
-                            ForEach(model.destinations) { destination in
-                                destinationCard(destination)
+                            LazyVStack(spacing: 14) {
+                                ForEach(model.destinations) { destination in
+                                    destinationCard(destination)
+                                }
                             }
                         }
                         addDestinationCard
@@ -102,7 +104,7 @@ struct DestinationsView: View {
         let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
         let service = StorageService.identify(destination, plugin: plugin)
         let state = model.configurationState(for: destination)
-        let isDefault = destination.id == model.snapshot.preferences.defaultDestinationID
+        let isDefault = destination.id == model.preferences.defaultDestinationID
         let tags = capabilityTags(for: destination, plugin: plugin)
 
         return Button { editing = destination } label: {

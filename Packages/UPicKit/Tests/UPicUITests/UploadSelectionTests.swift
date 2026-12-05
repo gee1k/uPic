@@ -184,7 +184,7 @@ final class UploadSelectionTests: XCTestCase {
         await fixture.select(target)
         XCTAssertTrue(model.canUploadToSelectedDestination)
         try await model.catalog.setEnabled(false, for: target.pluginID)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertFalse(model.canUploadToSelectedDestination)
         XCTAssertEqual(model.selectedDestinationID, target.id)
         XCTAssertEqual(model.configurationState(for: target), .pluginDisabled)
@@ -192,12 +192,12 @@ final class UploadSelectionTests: XCTestCase {
         try await model.catalog.setEnabled(true, for: target.pluginID)
         let package = try await model.catalog.package(id: target.pluginID)
         try await model.catalog.setTrusted(package, trusted: false)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertFalse(model.canUploadToSelectedDestination)
         XCTAssertEqual(model.selectedDestinationID, target.id)
         XCTAssertEqual(model.configurationState(for: target), .permissionNeeded)
         try await model.catalog.setTrusted(package, trusted: true)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertTrue(model.canUploadToSelectedDestination)
     }
 

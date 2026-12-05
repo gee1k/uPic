@@ -63,16 +63,58 @@ struct HistoryView: View {
     private var query: HistoryQuery {
         HistoryQuery(search: search, destinationID: historyDestinationID, fileType: historyFileType, order: historyOrder)
     }
-    var filtered: [UploadRecord] { queryCache.apply(query, to: model.records) }
+    var filtered: [UploadRecord] {
+        queryCache.apply(query, to: model.records, revision: model.recordsRevision)
+    }
+
+    private func resolveSelectedHistoryRecord(for activeQuery: HistoryQuery) -> UploadRecord? {
+        guard let selectedRecordID,
+              let record = model.recordsByID[selectedRecordID],
+              activeQuery.matches(record) else {
+            return nil
+        }
+        return record
+    }
+
+    private func formatBatchOutput(from visibleRecords: [UploadRecord]) -> String {
+        let suffixes = Dictionary(model.destinations.map { ($0.id, $0.urlSuffix) }, uniquingKeysWith: { first, _ in first })
+        let prefs = model.preferences
+        return batchSelection.orderedRecords(from: visibleRecords).map { record in
+            prefs.outputFormat.render(
+                url: record.url,
+                filename: record.filename,
+                template: prefs.outputTemplate,
+                encodeURLPath: prefs.encodeURLPath,
+                urlSuffix: suffixes[record.destinationID] ?? ""
+            )
+        }.joined(separator: "\n")
+    }
+
+    private func lazyBatchTransferable(visibleRecords: [UploadRecord]) -> LazyBatchLinksTransferable {
+        let prefs = model.preferences
+        return LazyBatchLinksTransferable(
+            visibleRecords: visibleRecords,
+            selectedIDs: batchSelection.selectedIDs,
+            format: prefs.outputFormat,
+            template: prefs.outputTemplate,
+            encodeURLPath: prefs.encodeURLPath,
+            destinations: model.destinations
+        )
+    }
 
     var body: some View {
-        let visibleRecords = filtered
+        let activeQuery = query
+        let visibleRecords = queryCache.apply(activeQuery, to: model.records, revision: model.recordsRevision)
+        let targets = queryCache.targets(in: model.records, revision: model.recordsRevision)
         let presentedGeneration = model.snapshotGeneration
+        #if os(macOS)
+        let selectedRecord = resolveSelectedHistoryRecord(for: activeQuery)
+        #endif
         return VStack(spacing: 0) {
             #if os(macOS)
-            macHistoryContent(visibleRecords: visibleRecords, generation: presentedGeneration)
+            macHistoryContent(visibleRecords: visibleRecords, targets: targets, generation: presentedGeneration)
             #else
-            iosHistoryContent(visibleRecords: visibleRecords, generation: presentedGeneration)
+            iosHistoryContent(visibleRecords: visibleRecords, targets: targets, generation: presentedGeneration)
             #endif
         }
         .overlay(alignment: .bottom) { copyToastOverlay }
@@ -84,19 +126,19 @@ struct HistoryView: View {
                     macBatchSelectionBar(visibleRecords: visibleRecords)
                 } else {
                     HStack(spacing: 10) {
-                        Text(query.isFiltering ? L10n.tr("\(visibleRecords.count) / \(model.records.count) 个文件") : L10n.tr("\(visibleRecords.count) 个文件"))
+                        Text(activeQuery.isFiltering ? L10n.tr("\(visibleRecords.count) / \(model.records.count) 个文件") : L10n.tr("\(visibleRecords.count) 个文件"))
                             .font(.caption).foregroundStyle(.secondary)
                         Menu {
                             outputFormatMenuContent
                         } label: {
-                            MacMetadataPill(text: model.snapshot.preferences.outputFormat.label, symbol: "link")
+                            MacMetadataPill(text: model.preferences.outputFormat.label, symbol: "link")
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
                         .disabled(model.snapshotGeneration == nil)
                         .help(L10n.tr("链接格式"))
                         .accessibilityLabel(L10n.tr("链接格式"))
-                        .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+                        .accessibilityValue(model.preferences.outputFormat.label)
                         .accessibilityIdentifier("history.outputFormat")
                         if model.isDownloadingRemoteURL {
                             HStack(spacing: 5) {
@@ -110,13 +152,13 @@ struct HistoryView: View {
                             }
                         }
                         Spacer()
-                        if let selected = selectedHistoryRecord {
+                        if let selected = selectedRecord {
                             CopyLinkButton(filename: selected.filename, showsTitle: true) {
                                 model.copy(model.output(for: selected))
                             }
                             .controlSize(.small)
                             Menu {
-                                CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                                CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
                                     copyRecord(selected, format: format, customTemplate: template, label: label)
                                 }
                             } label: {
@@ -135,9 +177,9 @@ struct HistoryView: View {
                             }
                         }
                         Button(L10n.tr("详情"), systemImage: "info.circle") {
-                            if let record = selectedHistoryRecord { presentation = .details(record) }
+                            if let record = selectedRecord { presentation = .details(record) }
                         }
-                            .disabled(selectedHistoryRecord == nil).controlSize(.small)
+                            .disabled(selectedRecord == nil).controlSize(.small)
                             .accessibilityIdentifier("history.openSelected")
                     }
                     .padding(.horizontal, MacTheme.pageHorizontalPadding)
@@ -148,7 +190,7 @@ struct HistoryView: View {
         }
         .background(MacCanvasBackground())
         .onChange(of: search) { _, _ in
-            if selectedHistoryRecord == nil { selectedRecordID = nil }
+            if resolveSelectedHistoryRecord(for: query) == nil { selectedRecordID = nil }
             batchSelection.reconcile(with: filtered)
         }
         .onChange(of: searchRequest) { _, newValue in
@@ -196,7 +238,7 @@ struct HistoryView: View {
                     .accessibilityIdentifier("history.layoutToggle")
                 }
                 if !batchSelection.isActive {
-                    historyMenu(records: visibleRecords)
+                    historyMenu(records: visibleRecords, targets: targets)
                 }
             }
         }
@@ -216,7 +258,7 @@ struct HistoryView: View {
                     copyFormatted: { format, template in
                         model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
                     },
-                    customTemplates: model.snapshot.preferences.customOutputTemplates
+                    customTemplates: model.preferences.customOutputTemplates
                 )
             }
         }
@@ -271,11 +313,11 @@ struct HistoryView: View {
             resetHistoryFilters()
         }
         .onChange(of: historyDestinationID) { _, _ in
-            if !model.records.contains(where: { $0.id == selectedRecordID && query.matches($0) }) { selectedRecordID = nil }
+            if resolveSelectedHistoryRecord(for: query) == nil { selectedRecordID = nil }
             batchSelection.reconcile(with: filtered)
         }
         .onChange(of: historyFileType) { _, _ in
-            if !model.records.contains(where: { $0.id == selectedRecordID && query.matches($0) }) { selectedRecordID = nil }
+            if resolveSelectedHistoryRecord(for: query) == nil { selectedRecordID = nil }
             batchSelection.reconcile(with: filtered)
         }
         .onChange(of: model.records) { oldRecords, newRecords in
@@ -351,9 +393,9 @@ struct HistoryView: View {
     @ViewBuilder
     private var outputFormatMenuContent: some View {
         let generation = model.snapshotGeneration
-        let presets = model.snapshot.preferences.customOutputTemplates
+        let presets = model.preferences.customOutputTemplates
         let formatBinding = Binding<OutputFormat>(
-            get: { model.snapshot.preferences.outputFormat },
+            get: { model.preferences.outputFormat },
             set: { format in
                 guard let generation, generation == model.snapshotGeneration else { return }
                 Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
@@ -378,8 +420,8 @@ struct HistoryView: View {
                             )
                         }
                     } label: {
-                        if model.snapshot.preferences.outputFormat == .custom
-                            && model.snapshot.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
+                        if model.preferences.outputFormat == .custom
+                            && model.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
                             Label(preset.name, systemImage: "checkmark")
                         } else {
                             Text(preset.name)
@@ -436,7 +478,11 @@ struct HistoryView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
     }
 
-    @ViewBuilder private func iosHistoryContent(visibleRecords: [UploadRecord], generation: UUID?) -> some View {
+    @ViewBuilder private func iosHistoryContent(
+        visibleRecords: [UploadRecord],
+        targets: [(id: UUID, name: String)],
+        generation: UUID?
+    ) -> some View {
         if model.records.isEmpty {
             ScrollView {
                 VStack(spacing: 18) {
@@ -467,7 +513,6 @@ struct HistoryView: View {
             }
             .background(UPicTheme.canvasBackground.ignoresSafeArea())
         } else {
-            let targets = HistoryQuery.targets(in: model.records)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     iosFilterBar(targets: targets)
@@ -558,7 +603,7 @@ struct HistoryView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "link")
                         .font(.caption2.weight(.semibold))
-                    Text(model.snapshot.preferences.outputFormat.label)
+                    Text(model.preferences.outputFormat.label)
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down")
@@ -569,7 +614,7 @@ struct HistoryView: View {
             .tint(Color.secondary)
             .disabled(model.snapshotGeneration == nil)
             .accessibilityLabel(L10n.tr("链接格式"))
-            .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+            .accessibilityValue(model.preferences.outputFormat.label)
             .accessibilityIdentifier("history.outputFormat")
         }
     }
@@ -682,9 +727,9 @@ struct HistoryView: View {
     }
 
     private func iosBatchSelectionBar(visibleRecords: [UploadRecord]) -> some View {
-        let selectedCount = batchSelection.orderedRecords(from: visibleRecords).count
-        let batchOutput = batchSelection.formattedOutput(from: visibleRecords) { model.output(for: $0) }
+        let selectedCount = visibleRecords.reduce(0) { $0 + (batchSelection.selectedIDs.contains($1.id) ? 1 : 0) }
         let allSelected = !visibleRecords.isEmpty && selectedCount == visibleRecords.count
+        let shareProxy = selectedCount > 0 ? lazyBatchTransferable(visibleRecords: visibleRecords) : nil
         return VStack(spacing: 0) {
             Divider()
             VStack(spacing: 10) {
@@ -708,17 +753,17 @@ struct HistoryView: View {
                     .accessibilityIdentifier("history.batch.clear")
                 }
 
-                let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
                 let copyButton = ShareCopyButton(
                     title: selectedCount == 0
                         ? L10n.tr("复制链接")
                         : selectedCount == 1
                             ? L10n.tr("复制 1 个链接")
                             : L10n.tr("复制 \(selectedCount) 个链接"),
-                    hint: model.snapshot.preferences.outputFormat.label,
+                    hint: model.preferences.outputFormat.label,
                     identifier: "history.batch.copy",
                     prominent: true
                 ) {
+                    let batchOutput = formatBatchOutput(from: visibleRecords)
                     guard !batchOutput.isEmpty else { return false }
                     let ok = model.copy(batchOutput)
                     if ok {
@@ -729,7 +774,8 @@ struct HistoryView: View {
                 .disabled(selectedCount == 0)
 
                 let copyAsMenu = Menu {
-                    CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                    CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
+                        let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
                         copyRecords(selectedRecords, format: format, customTemplate: template, label: label)
                     }
                 } label: {
@@ -753,8 +799,8 @@ struct HistoryView: View {
                         copyButton
                         HStack(spacing: 10) {
                             copyAsMenu
-                            if !batchOutput.isEmpty {
-                                ShareLink(item: batchOutput) {
+                            if let shareProxy {
+                                ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
                                     Image(systemName: "square.and.arrow.up")
                                         .font(.body.weight(.semibold))
                                         .frame(width: 40, height: 44)
@@ -769,8 +815,8 @@ struct HistoryView: View {
                     HStack(spacing: 10) {
                         copyButton
                         copyAsMenu
-                        if !batchOutput.isEmpty {
-                            ShareLink(item: batchOutput) {
+                        if let shareProxy {
+                            ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
                                 Image(systemName: "square.and.arrow.up")
                                     .font(.body.weight(.semibold))
                                     .frame(width: 40, height: 44)
@@ -806,7 +852,7 @@ struct HistoryView: View {
                         .fill(UPicTheme.elevatedSurface)
                         .frame(height: accessibleLayout ? 184 : 142)
                         .overlay {
-                            ThumbnailView(model: model, record: record)
+                            ThumbnailView(model: model, record: record, maxPixelSize: 360)
                         }
                         .clipped()
                 }
@@ -830,12 +876,12 @@ struct HistoryView: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if !accessibleLayout, let savings = CompressionSavingsFormatter.summary(for: record) {
-                    CompressionPercentBadge(text: savings.compactPercent, style: .overlay)
+                if !accessibleLayout, let percent = CompressionSavingsFormatter.savedPercent(for: record) {
+                    CompressionPercentBadge(text: "-\(percent)%", style: .overlay)
                         .padding(8)
                         .allowsHitTesting(false)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(savings.full)
+                        .accessibilityLabel(CompressionSavingsFormatter.format(for: record) ?? "-\(percent)%")
                         .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
                 }
             }
@@ -910,11 +956,11 @@ struct HistoryView: View {
         Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
         Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
             if model.copy(model.output(for: record)) {
-                showCopyToast(L10n.tr("已复制 \(model.snapshot.preferences.outputFormat.label)"))
+                showCopyToast(L10n.tr("已复制 \(model.preferences.outputFormat.label)"))
             }
         }
         Menu {
-            CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+            CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
                 copyRecord(record, format: format, customTemplate: template, label: label)
             }
         } label: {
@@ -1038,7 +1084,7 @@ struct HistoryView: View {
                 presentation = supportsPreview ? .preview(record) : .details(record)
             }
         } label: {
-            ThumbnailView(model: model, record: record)
+            ThumbnailView(model: model, record: record, maxPixelSize: 120)
                 #if os(macOS)
                 .frame(width: 36, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -1058,7 +1104,7 @@ struct HistoryView: View {
     }
 
     #if os(macOS)
-    private var selectedHistoryRecord: UploadRecord? { model.records.first { $0.id == selectedRecordID && query.matches($0) } }
+    private var selectedHistoryRecord: UploadRecord? { resolveSelectedHistoryRecord(for: query) }
     private var activeHistoryFocus: MacHistoryFocus { macHistoryLayoutMode == "grid" ? .grid : .table }
     private var isEditingTextInWindow: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
 
@@ -1122,8 +1168,11 @@ struct HistoryView: View {
     }
 
     @ViewBuilder
-    private func macHistoryContent(visibleRecords: [UploadRecord], generation: UUID?) -> some View {
-        let targets = HistoryQuery.targets(in: model.records)
+    private func macHistoryContent(
+        visibleRecords: [UploadRecord],
+        targets: [(id: UUID, name: String)],
+        generation: UUID?
+    ) -> some View {
         HStack(spacing: 10) {
             MacTintedBadge(symbol: "clock.fill", color: .teal, size: 24)
             Text(L10n.tr("上传历史")).font(.headline)
@@ -1158,7 +1207,7 @@ struct HistoryView: View {
             }
             MacSearchField(text: $search, placeholder: L10n.tr("搜索文件名或目标"), identifier: "history.search", focusRequest: searchRequest)
                 .frame(width: 224, height: 28)
-            historyMenu(records: visibleRecords).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+            historyMenu(records: visibleRecords, targets: targets).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
         }
         .padding(.horizontal, MacTheme.pageHorizontalPadding)
         .frame(minHeight: 54)
@@ -1212,10 +1261,9 @@ struct HistoryView: View {
     }
 
     private func macBatchSelectionBar(visibleRecords: [UploadRecord]) -> some View {
-        let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
-        let selectedCount = selectedRecords.count
-        let batchOutput = batchSelection.formattedOutput(from: visibleRecords) { model.output(for: $0) }
+        let selectedCount = visibleRecords.reduce(0) { $0 + (batchSelection.selectedIDs.contains($1.id) ? 1 : 0) }
         let allSelected = !visibleRecords.isEmpty && selectedCount == visibleRecords.count
+        let shareProxy = selectedCount > 0 ? lazyBatchTransferable(visibleRecords: visibleRecords) : nil
         return HStack(spacing: 10) {
             MacMetadataPill(
                 text: L10n.tr("已选择 \(selectedCount) 项"),
@@ -1237,8 +1285,8 @@ struct HistoryView: View {
             .disabled(selectedCount == 0)
             .accessibilityIdentifier("history.batch.clear")
             Spacer()
-            if !batchOutput.isEmpty {
-                ShareLink(item: batchOutput) {
+            if let shareProxy {
+                ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .buttonStyle(.bordered)
@@ -1253,10 +1301,11 @@ struct HistoryView: View {
                     : selectedCount == 1
                         ? L10n.tr("复制 1 个链接")
                         : L10n.tr("复制 \(selectedCount) 个链接"),
-                hint: model.snapshot.preferences.outputFormat.label,
+                hint: model.preferences.outputFormat.label,
                 identifier: "history.batch.copy",
                 prominent: true
             ) {
+                let batchOutput = formatBatchOutput(from: visibleRecords)
                 guard !batchOutput.isEmpty else { return false }
                 let ok = model.copy(batchOutput)
                 if ok {
@@ -1267,7 +1316,8 @@ struct HistoryView: View {
             .controlSize(.small)
             .disabled(selectedCount == 0)
             Menu {
-                CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
+                    let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
                     copyRecords(selectedRecords, format: format, customTemplate: template, label: label)
                 }
             } label: {
@@ -1427,7 +1477,7 @@ struct HistoryView: View {
                         .fill(Color.primary.opacity(0.04))
                         .frame(height: 132)
                         .overlay {
-                            ThumbnailView(model: model, record: record)
+                            ThumbnailView(model: model, record: record, maxPixelSize: 360)
                         }
                         .clipped()
                 }
@@ -1451,13 +1501,14 @@ struct HistoryView: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if let savings = CompressionSavingsFormatter.summary(for: record) {
-                    CompressionPercentBadge(text: savings.compactPercent, style: .overlay)
+                if let percent = CompressionSavingsFormatter.savedPercent(for: record) {
+                    let full = CompressionSavingsFormatter.format(for: record) ?? "-\(percent)%"
+                    CompressionPercentBadge(text: "-\(percent)%", style: .overlay)
                         .padding(8)
                         .allowsHitTesting(false)
-                        .help(savings.full)
+                        .help(full)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(savings.full)
+                        .accessibilityLabel(full)
                         .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
                 }
             }
@@ -1532,11 +1583,11 @@ struct HistoryView: View {
         }
         Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
             if model.copy(model.output(for: record)) {
-                showCopyToast(L10n.tr("已复制 \(model.snapshot.preferences.outputFormat.label)"))
+                showCopyToast(L10n.tr("已复制 \(model.preferences.outputFormat.label)"))
             }
         }
         Menu {
-            CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+            CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
                 copyRecord(record, format: format, customTemplate: template, label: label)
             }
         } label: {
@@ -1620,17 +1671,17 @@ struct HistoryView: View {
                         }
                     }
                     Menu {
-                        CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, label in
+                        CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
                             copyRecords(selected, format: format, customTemplate: template, label: label)
                         }
                     } label: {
                         Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
                     }
-                } else if let id = ids.first, let record = records.first(where: { $0.id == id }) {
+                } else if let id = ids.first, let record = model.recordsByID[id] ?? records.first(where: { $0.id == id }) {
                     macRecordContextMenu(record, generation: generation)
                 }
             } primaryAction: { ids in
-                if !batchSelection.isActive, let id = ids.first, let record = records.first(where: { $0.id == id }) {
+                if !batchSelection.isActive, let id = ids.first, let record = model.recordsByID[id] ?? records.first(where: { $0.id == id }) {
                     selectedRecordID = record.id
                     presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
                 }
@@ -1646,12 +1697,13 @@ struct HistoryView: View {
                 Text(record.filename).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     .help(record.filename)
                     .accessibilityIdentifier("history.record.\(record.id.uuidString)")
-                if let savings = CompressionSavingsFormatter.summary(for: record) {
-                    CompressionPercentBadge(text: savings.compactPercent)
+                if let percent = CompressionSavingsFormatter.savedPercent(for: record) {
+                    let full = CompressionSavingsFormatter.format(for: record) ?? "-\(percent)%"
+                    CompressionPercentBadge(text: "-\(percent)%")
                         .fixedSize()
-                        .help(savings.full)
+                        .help(full)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(savings.full)
+                        .accessibilityLabel(full)
                         .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
                 }
             }
@@ -1678,7 +1730,7 @@ struct HistoryView: View {
     }
     #endif
 
-    private func historyMenu(records: [UploadRecord]) -> some View {
+    private func historyMenu(records: [UploadRecord], targets: [(id: UUID, name: String)]) -> some View {
         Menu {
             Picker(L10n.tr("排序"), selection: $historyOrder) {
                 ForEach(HistoryQuery.Order.allCases) { order in Text(order.label).tag(order) }
@@ -1686,7 +1738,6 @@ struct HistoryView: View {
             Picker(L10n.tr("文件类型"), selection: $historyFileType) {
                 ForEach(HistoryQuery.FileTypeFilter.allCases) { type in Text(type.label).tag(type) }
             }
-            let targets = HistoryQuery.targets(in: model.records)
             if targets.count > 1 || historyDestinationID != nil {
                 Picker(L10n.tr("目标"), selection: $historyDestinationID) {
                     Text(L10n.tr("全部目标")).tag(nil as UUID?)
@@ -1763,7 +1814,7 @@ struct HistoryDetailView: View {
             #if os(macOS)
             DesktopHistoryDetail(record: record,
                                  output: model.output(for: record),
-                                 formatLabel: model.snapshot.preferences.outputFormat.label,
+                                 formatLabel: model.preferences.outputFormat.label,
                                  compressionSummary: CompressionSavingsFormatter.format(for: record),
                                  reuploadTargets: reuploadTargets,
                                  isReuploading: reuploading,
@@ -1772,10 +1823,10 @@ struct HistoryDetailView: View {
                                  copyFormatted: { format, template in
                                      model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
                                  },
-                                 customTemplates: model.snapshot.preferences.customOutputTemplates,
+                                 customTemplates: model.preferences.customOutputTemplates,
                                  close: { dismiss() },
                                  thumbnailData: historyThumbnailData(model: model, record: record)) {
-                ThumbnailView(model: model, record: record)
+                ThumbnailView(model: model, record: record, maxPixelSize: 360)
             }
             #else
             NavigationStack {
@@ -1808,7 +1859,7 @@ struct HistoryDetailView: View {
                     copyFormatted: { format, template in
                         model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
                     },
-                    customTemplates: model.snapshot.preferences.customOutputTemplates
+                    customTemplates: model.preferences.customOutputTemplates
                 )
             }
             .task(id: copyAsRevision) {
@@ -1845,7 +1896,7 @@ struct HistoryDetailView: View {
                         Rectangle()
                             .fill(UPicTheme.elevatedSurface)
                             .frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 164 : 216)
-                            .overlay { ThumbnailView(model: model, record: record) }
+                            .overlay { ThumbnailView(model: model, record: record, maxPixelSize: 360) }
                             .clipped()
 
                         HStack(spacing: 5) {
@@ -1869,7 +1920,7 @@ struct HistoryDetailView: View {
             } else {
                 ZStack {
                     UPicTheme.elevatedSurface
-                    ThumbnailView(model: model, record: record)
+                    ThumbnailView(model: model, record: record, maxPixelSize: 120)
                         .frame(width: 80, height: 80)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .accessibilityHidden(true)
@@ -1908,7 +1959,7 @@ struct HistoryDetailView: View {
                         .accessibilityIdentifier("history.detail.savings")
                 } else if record.byteCount > 0 {
                     IOSMetadataPill(
-                        text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
+                        text: CompressionSavingsFormatter.formatByteCount(record.byteCount),
                         symbol: "doc"
                     )
                     .fixedSize()
@@ -1924,7 +1975,7 @@ struct HistoryDetailView: View {
                             .accessibilityIdentifier("history.detail.savings")
                     } else if record.byteCount > 0 {
                         IOSMetadataPill(
-                            text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
+                            text: CompressionSavingsFormatter.formatByteCount(record.byteCount),
                             symbol: "doc"
                         )
                         .fixedSize(horizontal: true, vertical: false)
@@ -1937,7 +1988,7 @@ struct HistoryDetailView: View {
                             .accessibilityIdentifier("history.detail.savings")
                     } else if record.byteCount > 0 {
                         IOSMetadataPill(
-                            text: ByteCountFormatter.string(fromByteCount: record.byteCount, countStyle: .file),
+                            text: CompressionSavingsFormatter.formatByteCount(record.byteCount),
                             symbol: "doc"
                         )
                         .fixedSize()
@@ -1983,7 +2034,7 @@ struct HistoryDetailView: View {
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 8)
                     IOSMetadataPill(
-                        text: model.snapshot.preferences.outputFormat.label,
+                        text: model.preferences.outputFormat.label,
                         symbol: "link",
                         tint: UPicTheme.brandAzure,
                         prominent: true
@@ -1995,7 +2046,7 @@ struct HistoryDetailView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     IOSMetadataPill(
-                        text: model.snapshot.preferences.outputFormat.label,
+                        text: model.preferences.outputFormat.label,
                         symbol: "link",
                         tint: UPicTheme.brandAzure,
                         prominent: true
@@ -2030,7 +2081,7 @@ struct HistoryDetailView: View {
         }
         .accessibilityIdentifier("history.detail.copy")
         let copyAsMenu = Menu {
-            CopyAsMenuItems(customTemplates: model.snapshot.preferences.customOutputTemplates) { format, template, _ in
+            CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, _ in
                 let text = HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model)
                 copyAsRevision += 1
                 copiedAs = model.copy(text)
@@ -2203,27 +2254,105 @@ private struct HistoryExportDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
+private struct LazyBatchLinksTransferable: Transferable, Sendable {
+    let visibleRecords: [UploadRecord]
+    let selectedIDs: Set<UUID>
+    let format: OutputFormat
+    let template: String
+    let encodeURLPath: Bool
+    let destinations: [Destination]
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(exporting: { $0.render() })
+    }
+
+    func render() -> String {
+        let suffixes = Dictionary(
+            destinations.map { ($0.id, $0.urlSuffix) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return visibleRecords.lazy
+            .filter { selectedIDs.contains($0.id) }
+            .map { record in
+                format.render(
+                    url: record.url,
+                    filename: record.filename,
+                    template: template,
+                    encodeURLPath: encodeURLPath,
+                    urlSuffix: suffixes[record.destinationID] ?? ""
+                )
+            }
+            .joined(separator: "\n")
+    }
+}
+
 struct ThumbnailView: View {
     let model: AppModel
     let record: UploadRecord
-    @State private var thumbnailData: Data?
+    var maxPixelSize: Int = 360
+    @State private var loadedKey: ThumbnailImageCache.Key?
+    @State private var image: PlatformImage?
+
+    private var cacheKey: ThumbnailImageCache.Key? {
+        guard record.deletedAt == nil,
+              record.thumbnailPurgedAt == nil,
+              let name = record.thumbnailName,
+              let generation = model.snapshotGeneration else {
+            return nil
+        }
+        return ThumbnailImageCache.Key(
+            generation: generation,
+            recordID: record.id,
+            thumbnailName: name,
+            updatedAt: record.updatedAt,
+            maxPixelSize: maxPixelSize
+        )
+    }
 
     var body: some View {
-        Group {
-            if let data = thumbnailData {
-                #if os(macOS)
-                if let image = NSImage(data: data), image.size.width > 2, image.size.height > 2 { Image(nsImage: image).resizable().scaledToFill() } else { placeholder }
-                #else
-                if let image = UIImage(data: data), image.size.width > 2, image.size.height > 2 { Image(uiImage: image).resizable().scaledToFill() } else { placeholder }
-                #endif
-            } else { placeholder }
-        }.task(id: "\(model.snapshotGeneration?.uuidString ?? "")/\(record.thumbnailName ?? "")/\(record.updatedAt.timeIntervalSinceReferenceDate)") {
-            thumbnailData = nil
-            guard let generation = model.snapshotGeneration else { return }
-            let data = try? await model.store.thumbnailData(for: record, expectedGeneration: generation)
-            guard (try? await model.store.accountGeneration()) == generation,
-                  model.snapshotGeneration == generation, !Task.isCancelled else { return }
-            thumbnailData = data
+        if let key = cacheKey {
+            let resolved: PlatformImage? = if loadedKey == key, let image {
+                image
+            } else {
+                ThumbnailImageCache.shared.cachedImage(for: key)
+            }
+            Group {
+                if let resolved, resolved.size.width > 2, resolved.size.height > 2 {
+                    #if os(macOS)
+                    Image(nsImage: resolved).resizable().scaledToFill()
+                    #else
+                    Image(uiImage: resolved).resizable().scaledToFill()
+                    #endif
+                } else {
+                    placeholder
+                }
+            }
+            .task(id: key) {
+                if let cached = ThumbnailImageCache.shared.cachedImage(for: key) {
+                    loadedKey = key
+                    image = cached
+                    return
+                }
+                loadedKey = nil
+                image = nil
+                guard let generation = key.generation else { return }
+                let store = model.store
+                let recordSnapshot = record
+                let loaded = await ThumbnailImageCache.shared.load(
+                    key: key,
+                    diskURL: {
+                        store.cachedThumbnailURL(for: recordSnapshot, expectedGeneration: generation)
+                    },
+                    fallbackData: {
+                        try? await store.thumbnailData(for: recordSnapshot, expectedGeneration: generation)
+                    }
+                )
+                guard !Task.isCancelled, model.snapshotGeneration == generation else { return }
+                loadedKey = key
+                image = loaded
+            }
+        } else {
+            placeholder
         }
     }
 

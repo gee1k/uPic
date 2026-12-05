@@ -102,7 +102,18 @@ public struct ExternalOpenResult {
     public let vault: CredentialVault
     public let uploader: UploadCoordinator
     public let entitlements: Entitlements
-    public private(set) var snapshot = LibrarySnapshot()
+    public private(set) var destinations: [Destination] = []
+    public private(set) var records: [UploadRecord] = []
+    public private(set) var recordsRevision: UInt64 = 0
+    @ObservationIgnored public private(set) var recordsByID: [UUID: UploadRecord] = [:]
+    @ObservationIgnored public private(set) var recordsByURL: [String: [UploadRecord]] = [:]
+    @ObservationIgnored private var destinationURLSuffixByID: [UUID: String] = [:]
+    public private(set) var jobs: [UploadJob] = []
+    internal private(set) var uploadBatches: [UploadBatch] = []
+    public private(set) var preferences: AppPreferences = AppPreferences()
+    public var snapshot: LibrarySnapshot {
+        LibrarySnapshot(destinations: destinations, records: records, jobs: jobs, preferences: preferences)
+    }
     public private(set) var snapshotGeneration: UUID?
     public private(set) var plugins: [PluginPackage] = []
     public private(set) var pendingPlugins: [PluginPackage] = []
@@ -110,6 +121,11 @@ public struct ExternalOpenResult {
     public private(set) var installedPluginVersions: [String: [PluginPackage]] = [:]
     public private(set) var untrustedPluginIDs: Set<String> = []
     public private(set) var pluginIssues: [PluginCatalogIssue] = []
+    public private(set) var trustedVersionKeys: Set<String> = []
+    public private(set) var automaticUpdatesEnabledIDs: Set<String> = []
+    public private(set) var updateSources: [String: PluginUpdateSource] = [:]
+    public private(set) var hasLoadedPluginInventory = false
+    public private(set) var pluginInventoryError: String?
     public var selectedDestinationID: UUID?
     public var error: String?
     var modalErrorPresenterCount = 0
@@ -161,7 +177,22 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var automaticPluginUpdateErrors: [String: String] = [:]
     public var prepareContinuedUpload: (@MainActor ([UUID], UUID) -> Void)?
     public var updateContinuedUpload: (@MainActor ([UploadJob]) -> Void)?
+    private struct PendingMonitorEvents {
+        var library = false
+        var jobs = false
+        var account = false
+        var syncStatus = false
+        var catalog = false
+        var foregroundCatchUp = false
+
+        var needsSnapshot: Bool { library || jobs || account || foregroundCatchUp }
+        var hasBackgroundEligible: Bool { library || jobs || account }
+        var hasAny: Bool { needsSnapshot || syncStatus || catalog }
+    }
+
     @ObservationIgnored private var monitoringTask: Task<Void, Never>?
+    @ObservationIgnored private var monitorCoalesceTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingMonitorEvents = PendingMonitorEvents()
     @ObservationIgnored private var accountObservation: (any NSObjectProtocol)?
     @ObservationIgnored private var preparationTask: Task<Void, Never>?
     @ObservationIgnored private var preferenceUpdateTask: Task<Void, Never>?
@@ -171,12 +202,19 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var activeRefreshTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var lastCatalogFingerprint: PluginCatalogFingerprint?
     @ObservationIgnored private var lastPluginInventoryRefresh: Date = .distantPast
-    private var preparationRequested = false
-    private var didPrepareStore = false
+    @ObservationIgnored private var preparationRequested = false
+    @ObservationIgnored private var didPrepareStore = false
     private let usesICloud: Bool
-    private var copiedBatches: Set<UUID> = []
+    @ObservationIgnored private var copiedBatches: Set<UUID> = []
     @ObservationIgnored public private(set) var autoCopiedBatchIDs: Set<UUID> = []
-    private var clipboardGeneration: UUID?
+    @ObservationIgnored private var clipboardGeneration: UUID?
+    @ObservationIgnored internal var monitorCoalesceDelay: Duration = .milliseconds(60)
+    @ObservationIgnored internal var monitorEventStreamsForTesting: (@MainActor () async -> (AsyncStream<LibraryChangeKind>, AsyncStream<Void>))?
+    @ObservationIgnored internal private(set) var refreshCountForTesting = 0
+    @ObservationIgnored internal private(set) var syncStatusRefreshCountForTesting = 0
+    @ObservationIgnored internal private(set) var pluginInventoryRefreshCountForTesting = 0
+    @ObservationIgnored internal private(set) var prepareAutomaticSyncExecutionCountForTesting = 0
+    internal var copiedBatchIDsForTesting: Set<UUID> { copiedBatches }
     public static let groupID = "group.svend.uPic"
 
     public init(bundle: Bundle = .main, directory: URL? = nil, backgroundIdentifier: String? = nil, allowsCloudSync: Bool = true,
@@ -216,10 +254,44 @@ public struct ExternalOpenResult {
         self.preparationAccessCheck = preparationAccessCheck
     }
 
-    public var destinations: [Destination] { snapshot.destinations }
-    public var records: [UploadRecord] { snapshot.records }
-    public var jobs: [UploadJob] { snapshot.jobs.sorted { $0.createdAt > $1.createdAt } }
     public var selectedDestination: Destination? { destinations.first { $0.id == selectedDestinationID } }
+
+    /// Resolves an existing history `UploadRecord` matching `job` in O(1) using
+    /// the same precedence as `UploadJobRecordResolver.existingRecord(for:in:)`.
+    public func existingRecord(for job: UploadJob) -> UploadRecord? {
+        _ = recordsRevision
+        if let exact = recordsByID[job.id] {
+            return exact
+        }
+        guard let url = job.resultURL, let candidates = recordsByURL[url], !candidates.isEmpty else {
+            return nil
+        }
+        return candidates.first(where: { $0.destinationID == job.destination.id }) ?? candidates.first
+    }
+
+    private func rebuildRecordIndexes(from latestRecords: [UploadRecord]) {
+        var byID: [UUID: UploadRecord] = [:]
+        byID.reserveCapacity(latestRecords.count)
+        var byURL: [String: [UploadRecord]] = [:]
+        byURL.reserveCapacity(latestRecords.count)
+        for record in latestRecords {
+            if byID[record.id] == nil {
+                byID[record.id] = record
+            }
+            byURL[record.url, default: []].append(record)
+        }
+        recordsByID = byID
+        recordsByURL = byURL
+    }
+
+    private func rebuildDestinationSuffixIndex(from latestDestinations: [Destination]) {
+        var suffixes: [UUID: String] = [:]
+        suffixes.reserveCapacity(latestDestinations.count)
+        for destination in latestDestinations where suffixes[destination.id] == nil {
+            suffixes[destination.id] = destination.urlSuffix
+        }
+        destinationURLSuffixByID = suffixes
+    }
     public var canUploadToSelectedDestination: Bool {
         guard snapshotGeneration != nil, let selectedDestination else { return false }
         return configurationState(for: selectedDestination) == .ready
@@ -259,13 +331,15 @@ public struct ExternalOpenResult {
     }
     public func stopMonitoring() {
         monitoringTask?.cancel(); monitoringTask = nil
+        monitorCoalesceTask?.cancel(); monitorCoalesceTask = nil
+        pendingMonitorEvents = PendingMonitorEvents()
         resumeForegroundWaiters()
         entitlements.cancelTransactionObservation()
         if let accountObservation { NotificationCenter.default.removeObserver(accountObservation) }
         accountObservation = nil
     }
 
-    /// iOS pauses foreground polling while inactive/backgrounded so App Group file
+    /// iOS pauses event refreshes while inactive/backgrounded so App Group file
     /// locks (`NativePersistence` / `PluginCatalog`) are never acquired mid-suspension
     /// (`RUNNINGBOARD 0xdead10cc`). macOS and extensions stay active by default.
     public func setForegroundActive(_ active: Bool) {
@@ -273,6 +347,12 @@ public struct ExternalOpenResult {
         isForegroundActive = active
         if active {
             resumeForegroundWaiters()
+            if monitoringTask != nil && didPrepareStore {
+                enqueueMonitorEvent(foregroundCatchUp: true)
+            }
+        } else if !hasActiveJobs {
+            monitorCoalesceTask?.cancel()
+            monitorCoalesceTask = nil
         }
     }
 
@@ -295,6 +375,8 @@ public struct ExternalOpenResult {
     /// background task expiration so locks unwind before process suspension.
     public func cancelActiveRefresh() {
         preparationTask?.cancel()
+        monitorCoalesceTask?.cancel()
+        monitorCoalesceTask = nil
         for task in activeRefreshTasks.values {
             task.cancel()
         }
@@ -336,59 +418,214 @@ public struct ExternalOpenResult {
         }
         await prepareAutomaticSync()
     }
+    private var hasActiveJobs: Bool {
+        jobs.contains { !$0.state.isTerminal }
+    }
+
     private func monitorChanges() async {
         if !isForegroundActive {
             await waitUntilForegroundActive()
             guard !Task.isCancelled else { return }
         }
-        await prepareAutomaticSync()
-        await entitlements.refresh()
+        // Subscribe before initial preparation so changes committed during startup are never lost.
+        let libraryEvents: AsyncStream<LibraryChangeKind>
+        let catalogEvents: AsyncStream<Void>
+        if let override = monitorEventStreamsForTesting {
+            (libraryEvents, catalogEvents) = await override()
+        } else {
+            libraryEvents = await store.changeEvents()
+            catalogEvents = await catalog.catalogChangeEvents()
+        }
         guard !Task.isCancelled else { return }
-        Task { await uploader.runPending() }
-        if uploader.executionScope == .library { Task { await checkAutomaticPluginUpdates() } }
-        var lastPluginCheck = Date.now
-        var lastQueueCheck = Date.distantPast
-        var lastCommerceCheck = Date.now
-        while !Task.isCancelled {
-            if !isForegroundActive {
-                let hasActiveJobs = snapshot.jobs.contains { !$0.state.isTerminal }
-                if !hasActiveJobs {
-                    await waitUntilForegroundActive()
-                    guard !Task.isCancelled else { break }
-                    await refresh(includePlugins: true)
-                    continue
+
+        let alreadyPrepared = didPrepareStore
+        if !alreadyPrepared {
+            await prepareAutomaticSync()
+            guard !Task.isCancelled else { return }
+        } else if snapshotGeneration == nil || !hasLoadedPluginInventory {
+            await refresh(includePlugins: true)
+            guard !Task.isCancelled else { return }
+        }
+        if !alreadyPrepared || !entitlements.isExtensionReader {
+            await entitlements.refreshIfNeeded()
+            guard !Task.isCancelled else { return }
+        }
+        if uploader.executionScope == .library, hasActiveJobs {
+            Task { await uploader.runPending() }
+        }
+        if uploader.executionScope == .library {
+            Task { await checkAutomaticPluginUpdates() }
+        }
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { [weak self] in
+                for await kind in libraryEvents {
+                    guard !Task.isCancelled, let self else { break }
+                    await self.enqueueMonitorEvent(libraryKind: kind)
                 }
-                do { try await Task.sleep(for: .seconds(1)) } catch { break }
-                guard !Task.isCancelled else { break }
-                if isForegroundActive {
-                    await refresh(includePlugins: true)
-                } else if snapshot.jobs.contains(where: { !$0.state.isTerminal }) {
-                    // Track active background uploads without touching PluginCatalog locks.
-                    await refresh(includePlugins: false)
+            }
+            group.addTask { [weak self] in
+                for await _ in catalogEvents {
+                    guard !Task.isCancelled, let self else { break }
+                    await self.enqueueMonitorEvent(catalogChanged: true)
                 }
-                continue
             }
-            do { try await Task.sleep(for: .seconds(1)) } catch { break }
-            guard !Task.isCancelled else { break }
-            if !isForegroundActive { continue }
-            let catalogChanged = await catalog.catalogFingerprint() != lastCatalogFingerprint
-            let shouldRefreshPlugins = catalogChanged
-                || Date.now.timeIntervalSince(lastPluginInventoryRefresh) >= 30
-            await refresh(includePlugins: shouldRefreshPlugins)
-            if !isForegroundActive { continue }
-            if Date.now.timeIntervalSince(lastCommerceCheck) >= 60 * 60 {
-                lastCommerceCheck = .now
-                await entitlements.refresh()
+            if !entitlements.isExtensionReader {
+                group.addTask { [weak self] in
+                    await self?.runPeriodicCommerceLoop()
+                }
             }
-            if Date.now.timeIntervalSince(lastQueueCheck) >= 5 {
-                lastQueueCheck = .now; Task { await uploader.runPending() }
-            }
-            if uploader.executionScope == .library, Date.now.timeIntervalSince(lastPluginCheck) >= 24 * 60 * 60 {
-                lastPluginCheck = .now; Task { await checkAutomaticPluginUpdates() }
+            if uploader.executionScope == .library {
+                group.addTask { [weak self] in
+                    await self?.runPeriodicPluginUpdateLoop()
+                }
             }
         }
+        monitorCoalesceTask?.cancel()
+        monitorCoalesceTask = nil
+        pendingMonitorEvents = PendingMonitorEvents()
     }
-    public func refresh(includePlugins: Bool = true) async {
+
+    private func runPeriodicCommerceLoop() async {
+        var lastCommerceCheck = Date.now
+        while !Task.isCancelled {
+            let interval: TimeInterval = entitlements.isPro ? 7 * 24 * 60 * 60 : 12 * 60 * 60
+            let remaining = max(1, interval - Date.now.timeIntervalSince(lastCommerceCheck))
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { break }
+            guard !Task.isCancelled else { break }
+            if !isForegroundActive {
+                await waitUntilForegroundActive()
+                guard !Task.isCancelled else { break }
+            }
+            let required: TimeInterval = entitlements.isPro ? 7 * 24 * 60 * 60 : 12 * 60 * 60
+            if Date.now.timeIntervalSince(lastCommerceCheck) < required { continue }
+            await entitlements.refreshIfNeeded()
+            lastCommerceCheck = .now
+        }
+    }
+
+    private func runPeriodicPluginUpdateLoop() async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(24 * 60 * 60)) } catch { break }
+            guard !Task.isCancelled else { break }
+            if !isForegroundActive {
+                await waitUntilForegroundActive()
+                guard !Task.isCancelled else { break }
+            }
+            await checkAutomaticPluginUpdates()
+        }
+    }
+
+    private func enqueueMonitorEvent(
+        libraryKind: LibraryChangeKind? = nil,
+        catalogChanged: Bool = false,
+        foregroundCatchUp: Bool = false
+    ) {
+        if let libraryKind {
+            switch libraryKind {
+            case .library: pendingMonitorEvents.library = true
+            case .jobs: pendingMonitorEvents.jobs = true
+            case .account: pendingMonitorEvents.account = true
+            case .syncStatus: pendingMonitorEvents.syncStatus = true
+            }
+        }
+        if catalogChanged {
+            pendingMonitorEvents.catalog = true
+        }
+        if foregroundCatchUp {
+            pendingMonitorEvents.foregroundCatchUp = true
+        }
+        scheduleMonitorFlushIfEligible(immediate: foregroundCatchUp)
+    }
+
+    private func canFlushPendingMonitorEvents() -> Bool {
+        if isForegroundActive {
+            return pendingMonitorEvents.hasAny
+        }
+        return hasActiveJobs && pendingMonitorEvents.hasBackgroundEligible
+    }
+
+    private func scheduleMonitorFlushIfEligible(immediate: Bool = false) {
+        guard monitoringTask != nil, canFlushPendingMonitorEvents() else { return }
+        if immediate, let existing = monitorCoalesceTask {
+            existing.cancel()
+            monitorCoalesceTask = nil
+        }
+        guard monitorCoalesceTask == nil else { return }
+        let delay = immediate ? Duration.zero : monitorCoalesceDelay
+        let task = Task { @MainActor [weak self] in
+            if delay > .zero {
+                do { try await Task.sleep(for: delay) } catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            await self.flushMonitorEvents()
+        }
+        monitorCoalesceTask = task
+    }
+
+    private func flushMonitorEvents() async {
+        defer {
+            monitorCoalesceTask = nil
+            if canFlushPendingMonitorEvents() {
+                scheduleMonitorFlushIfEligible()
+            }
+        }
+        guard canFlushPendingMonitorEvents() else { return }
+
+        let events: PendingMonitorEvents
+        if isForegroundActive {
+            events = pendingMonitorEvents
+            pendingMonitorEvents = PendingMonitorEvents()
+        } else {
+            var backgroundEvents = PendingMonitorEvents()
+            backgroundEvents.library = pendingMonitorEvents.library
+            backgroundEvents.jobs = pendingMonitorEvents.jobs
+            backgroundEvents.account = pendingMonitorEvents.account
+            pendingMonitorEvents.library = false
+            pendingMonitorEvents.jobs = false
+            pendingMonitorEvents.account = false
+            events = backgroundEvents
+        }
+
+        if !events.needsSnapshot && !events.catalog && events.syncStatus {
+            await refreshSyncStatus()
+            return
+        }
+
+        if !events.needsSnapshot && events.catalog {
+            if snapshotGeneration == nil {
+                await refresh(includePlugins: true)
+            } else if await shouldRefreshPluginsFromCatalogStamp() {
+                await refreshPluginsOnly()
+            }
+            if events.syncStatus && !Task.isCancelled {
+                await refreshSyncStatus()
+            }
+            return
+        }
+
+        let includePlugins: Bool
+        if !isForegroundActive {
+            includePlugins = false
+        } else if events.catalog || events.foregroundCatchUp || !hasLoadedPluginInventory {
+            includePlugins = await shouldRefreshPluginsFromCatalogStamp()
+        } else {
+            includePlugins = false
+        }
+
+        let previousActiveIDs = Set(jobs.lazy.filter { !$0.state.isTerminal }.map(\.id))
+        await refresh(includePlugins: includePlugins)
+        guard !Task.isCancelled else { return }
+
+        if (events.jobs || events.foregroundCatchUp), uploader.executionScope == .library, hasActiveJobs {
+            Task { await uploader.runPending() }
+        } else if events.jobs, !previousActiveIDs.isEmpty,
+                  jobs.contains(where: { previousActiveIDs.contains($0.id) && $0.state == .cancelled }) {
+            Task { await uploader.runPending() }
+        }
+    }
+
+    public func refresh(includePlugins: Bool = false) async {
         let token = UUID()
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -403,13 +640,57 @@ public struct ExternalOpenResult {
         activeRefreshTasks.removeValue(forKey: token)
     }
 
+    private func refreshPluginsOnly() async {
+        let token = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.refreshPluginInventory()
+            } catch is CancellationError {
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+        activeRefreshTasks[token] = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        activeRefreshTasks.removeValue(forKey: token)
+    }
+
+    private func shouldRefreshPluginsFromCatalogStamp() async -> Bool {
+        if !hasLoadedPluginInventory { return true }
+        return await catalog.catalogFingerprint() != lastCatalogFingerprint
+    }
+
+    private func refreshForAdmission() async {
+        let catalogChanged = await shouldRefreshPluginsFromCatalogStamp()
+        await refresh(includePlugins: catalogChanged)
+    }
+
     private func performRefresh(includePlugins: Bool) async {
+        refreshCountForTesting += 1
         do {
-            let generation = try await store.accountGeneration()
-            let latestSnapshot = try await store.snapshot(expectedGeneration: generation)
-            let jobsChanged = snapshot.jobs != latestSnapshot.jobs
-            if snapshot != latestSnapshot {
-                snapshot = latestSnapshot
+            let (generation, latestSnapshot) = try await store.snapshotWithGeneration()
+            let sortedJobs = latestSnapshot.jobs.sorted { $0.createdAt > $1.createdAt }
+            if destinations != latestSnapshot.destinations {
+                destinations = latestSnapshot.destinations
+                rebuildDestinationSuffixIndex(from: latestSnapshot.destinations)
+            }
+            if records != latestSnapshot.records {
+                records = latestSnapshot.records
+                recordsRevision &+= 1
+                rebuildRecordIndexes(from: latestSnapshot.records)
+            }
+            let jobsChanged = jobs != sortedJobs
+            if jobsChanged {
+                jobs = sortedJobs
+                uploadBatches = UploadBatch.group(sortedJobs)
+            }
+            if preferences != latestSnapshot.preferences {
+                preferences = latestSnapshot.preferences
             }
             let isInitialSelection = snapshotGeneration != generation
             if snapshotGeneration != nil && snapshotGeneration != generation {
@@ -417,52 +698,67 @@ public struct ExternalOpenResult {
             }
             if snapshotGeneration != generation {
                 snapshotGeneration = generation
+                ThumbnailImageCache.shared.invalidate(exceptGeneration: generation)
             }
             // Resolve initial/account selections and deleted targets here, so
             // every entry point uses the same visible selection. A nil selection
             // in an already loaded account is the user's explicit choice.
             if isInitialSelection || (selectedDestinationID != nil && selectedDestination == nil) {
-                let resolvedID = destinations.first(where: { $0.id == snapshot.preferences.defaultDestinationID })?.id
+                let resolvedID = destinations.first(where: { $0.id == preferences.defaultDestinationID })?.id
                     ?? destinations.first?.id
                 if selectedDestinationID != resolvedID {
                     selectedDestinationID = resolvedID
                 }
             }
-            if jobsChanged || isInitialSelection || snapshot.jobs.contains(where: { !$0.state.isTerminal }) {
-                updateContinuedUpload?(snapshot.jobs)
+            if jobsChanged || isInitialSelection || jobs.contains(where: { !$0.state.isTerminal }) {
+                updateContinuedUpload?(jobs)
             }
             #if os(macOS)
-            let copyScopeIDs: Set<UUID>
-            if uploader.executionScope == .library {
-                copyScopeIDs = []
-            } else {
-                copyScopeIDs = await uploader.ownedResultJobIDs(in: generation)
-            }
-            let batches = Dictionary(grouping: snapshot.jobs, by: \.batchID)
-            if clipboardGeneration != generation {
-                // Opening the app or switching accounts must not replace the clipboard
-                // with links from uploads that were already complete before this session.
-                clipboardGeneration = generation
-                copiedBatches = Set(batches.filter { $0.value.allSatisfy(\.state.isTerminal) }.keys)
-                autoCopiedBatchIDs = []
-            } else {
-                for (batch, jobs) in batches where !copiedBatches.contains(batch) && jobs.allSatisfy(\.state.isTerminal) {
-                    if snapshot.preferences.copyAfterUpload {
-                        let successful = UploadCopyPolicy.successfulJobs(in: jobs, executionScope: uploader.executionScope,
-                                                                         admittedJobIDs: copyScopeIDs)
-                        if !successful.isEmpty {
-                            if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, for: job) } }.joined(separator: "\n")) {
-                                autoCopiedBatchIDs.insert(batch)
-                                uploadNotice = L10n.tr("已复制 \(successful.count) 个链接")
+            if jobsChanged || clipboardGeneration != generation {
+                let batches = uploadBatches
+                let currentBatchIDs = Set(batches.map(\.id))
+                copiedBatches.formIntersection(currentBatchIDs)
+                autoCopiedBatchIDs.formIntersection(currentBatchIDs)
+
+                if clipboardGeneration != generation {
+                    // Opening the app or switching accounts must not replace the clipboard
+                    // with links from uploads that were already complete before this session.
+                    clipboardGeneration = generation
+                    copiedBatches = Set(batches.filter { $0.jobs.allSatisfy(\.state.isTerminal) }.map(\.id))
+                    autoCopiedBatchIDs = []
+                } else {
+                    let pendingBatches = batches.filter {
+                        !copiedBatches.contains($0.id) && $0.jobs.allSatisfy(\.state.isTerminal)
+                    }
+                    if !pendingBatches.isEmpty {
+                        let copyScopeIDs: Set<UUID>
+                        if uploader.executionScope == .library {
+                            copyScopeIDs = []
+                        } else {
+                            copyScopeIDs = await uploader.ownedResultJobIDs(in: generation)
+                        }
+                        for batch in pendingBatches {
+                            if preferences.copyAfterUpload {
+                                let successful = UploadCopyPolicy.successfulJobs(
+                                    in: batch.jobs,
+                                    executionScope: uploader.executionScope,
+                                    admittedJobIDs: copyScopeIDs
+                                )
+                                if !successful.isEmpty {
+                                    if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, for: job) } }.joined(separator: "\n")) {
+                                        autoCopiedBatchIDs.insert(batch.id)
+                                        uploadNotice = L10n.tr("已复制 \(successful.count) 个链接")
+                                    }
+                                }
                             }
+                            // Enabling auto-copy later should affect future completions only.
+                            copiedBatches.insert(batch.id)
                         }
                     }
-                    // Enabling auto-copy later should affect future completions only.
-                    copiedBatches.insert(batch)
                 }
             }
             #endif
-            if includePlugins || isInitialSelection {
+            if includePlugins || (isInitialSelection && isForegroundActive) {
                 try await refreshPluginInventory()
             }
         } catch is CancellationError {
@@ -474,18 +770,33 @@ public struct ExternalOpenResult {
         await refreshSyncStatus()
     }
     private func refreshPluginInventory() async throws {
-        let overview = try await catalog.overview()
-        lastCatalogFingerprint = await catalog.catalogFingerprint()
-        lastPluginInventoryRefresh = .now
-        let sortedCurrent = PluginDisplayOrder.sorted(overview.current)
-        let sortedPending = PluginDisplayOrder.sorted(overview.pending)
-        let sortedDisabled = PluginDisplayOrder.sorted(overview.disabled)
-        if plugins != sortedCurrent { plugins = sortedCurrent }
-        if pendingPlugins != sortedPending { pendingPlugins = sortedPending }
-        if disabledPlugins != sortedDisabled { disabledPlugins = sortedDisabled }
-        if installedPluginVersions != overview.installedVersions { installedPluginVersions = overview.installedVersions }
-        if untrustedPluginIDs != overview.untrustedIDs { untrustedPluginIDs = overview.untrustedIDs }
-        if pluginIssues != overview.issues { pluginIssues = overview.issues }
+        pluginInventoryRefreshCountForTesting += 1
+        do {
+            let overview = try await catalog.overview()
+            lastCatalogFingerprint = await catalog.catalogFingerprint()
+            lastPluginInventoryRefresh = .now
+            let sortedCurrent = PluginDisplayOrder.sorted(overview.current)
+            let sortedPending = PluginDisplayOrder.sorted(overview.pending)
+            let sortedDisabled = PluginDisplayOrder.sorted(overview.disabled)
+            if plugins != sortedCurrent { plugins = sortedCurrent }
+            if pendingPlugins != sortedPending { pendingPlugins = sortedPending }
+            if disabledPlugins != sortedDisabled { disabledPlugins = sortedDisabled }
+            if installedPluginVersions != overview.installedVersions { installedPluginVersions = overview.installedVersions }
+            if untrustedPluginIDs != overview.untrustedIDs { untrustedPluginIDs = overview.untrustedIDs }
+            if pluginIssues != overview.issues { pluginIssues = overview.issues }
+            if trustedVersionKeys != overview.trustedVersionKeys { trustedVersionKeys = overview.trustedVersionKeys }
+            if automaticUpdatesEnabledIDs != overview.automaticUpdatesEnabledIDs {
+                automaticUpdatesEnabledIDs = overview.automaticUpdatesEnabledIDs
+            }
+            if updateSources != overview.updateSources { updateSources = overview.updateSources }
+            if !hasLoadedPluginInventory { hasLoadedPluginInventory = true }
+            if pluginInventoryError != nil { pluginInventoryError = nil }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            pluginInventoryError = error.localizedDescription
+            throw error
+        }
     }
     /// Checks account identity and prepares the system-managed store. This does
     /// not schedule record uploads or wait for another device to receive data.
@@ -497,6 +808,7 @@ public struct ExternalOpenResult {
             defer { preparationTask = nil }
             while preparationRequested && !Task.isCancelled {
                 preparationRequested = false
+                prepareAutomaticSyncExecutionCountForTesting += 1
                 let oldGeneration = try? await store.accountGeneration()
                 do { try await store.prepareAutomaticSync(); didPrepareStore = true }
                 catch is CancellationError { break }
@@ -504,13 +816,15 @@ public struct ExternalOpenResult {
                 guard !Task.isCancelled else { break }
                 if oldGeneration != (try? await store.accountGeneration()) { await uploader.stopForAccountChange() }
                 guard !Task.isCancelled else { break }
-                await refresh()
+                let shouldRefreshPlugins = await shouldRefreshPluginsFromCatalogStamp()
+                await refresh(includePlugins: shouldRefreshPlugins)
             }
         }
         preparationTask = task
         await task.value
     }
     private func refreshSyncStatus() async {
+        syncStatusRefreshCountForTesting += 1
         let status = await store.syncStatus()
         if syncPhase != status.phase { syncPhase = status.phase }
         if syncMessage != status.message { syncMessage = status.message }
@@ -693,7 +1007,7 @@ public struct ExternalOpenResult {
     /// admits a job; enqueue still validates the account, target and plugin again.
     public func authorizeFilePreparation(_ selection: UploadSelection) async -> Bool {
         guard !Task.isCancelled else { return false }
-        await refresh()
+        await refreshForAdmission()
         guard !Task.isCancelled, selection.generation == snapshotGeneration else { return false }
         guard destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) else {
             error = L10n.tr("上传目标已更改，请重新选择。")
@@ -708,7 +1022,7 @@ public struct ExternalOpenResult {
         // access (Pro or active trial, live-observed via StoreKitTransactionHub),
         // avoid blocking picker presentation on a full Transaction.all scan and
         // redundant second refresh. Actual upload admission in `upload(...)`
-        // still performs a fresh StoreKit entitlement check before enqueuing.
+        // still performs an entitlement check before enqueuing.
         if preparationAccessCheck == nil && entitlements.canUpload {
             return true
         }
@@ -722,8 +1036,8 @@ public struct ExternalOpenResult {
         guard !Task.isCancelled, selection.generation == snapshotGeneration else { return false }
         // StoreKit may take long enough for another window/device/process to
         // edit the destination or switch accounts. Recheck persisted state even
-        // if the periodic UI refresh has not observed that change yet.
-        await refresh()
+        // if the event monitor has not observed that change yet.
+        await refreshForAdmission()
         guard !Task.isCancelled, selection.generation == snapshotGeneration else { return false }
         guard destinations.contains(where: { $0.id == selection.destination.id && $0.revision == selection.destination.revision }) else {
             error = L10n.tr("上传目标已更改，请重新选择。")
@@ -740,6 +1054,11 @@ public struct ExternalOpenResult {
 
     @discardableResult public func upload(_ files: [URL], to capturedDestination: Destination? = nil,
                                          expectedGeneration: UUID? = nil) async -> [UUID] {
+        await performUpload(files, to: capturedDestination, expectedGeneration: expectedGeneration, checkEntitlements: true)
+    }
+
+    private func performUpload(_ files: [URL], to capturedDestination: Destination?,
+                               expectedGeneration: UUID?, checkEntitlements: Bool) async -> [UUID] {
         guard !files.isEmpty, !Task.isCancelled else { return [] }
         // Capture before the first suspension. A target changed while opening
         // Files, reading the clipboard or refreshing StoreKit must not silently
@@ -762,7 +1081,7 @@ public struct ExternalOpenResult {
             catch { return [] }
         }
         guard !Task.isCancelled else { return [] }
-        await refresh()
+        await refreshForAdmission()
         guard !Task.isCancelled else { return [] }
         guard let generation = snapshotGeneration,
               requestedGeneration == nil || requestedGeneration == generation else {
@@ -782,11 +1101,13 @@ public struct ExternalOpenResult {
             error = configuration.uploadIssue
             return []
         }
-        let entitlementTask = Task { await entitlements.refresh() }
-        do { try await waitForSharedTask(entitlementTask) }
-        catch { return [] }
-        guard !Task.isCancelled else { return [] }
-        guard entitlements.canUpload else { showPro = true; return [] }
+        if checkEntitlements {
+            let entitlementTask = Task { await entitlements.refreshIfNeeded() }
+            do { try await waitForSharedTask(entitlementTask) }
+            catch { return [] }
+            guard !Task.isCancelled else { return [] }
+            guard entitlements.canUpload else { showPro = true; return [] }
+        }
         uploadNotice = nil
         do {
             let ids = try await uploader.enqueue(files: files, destination: destination, expectedGeneration: generation)
@@ -802,6 +1123,11 @@ public struct ExternalOpenResult {
             return ids
         }
         catch is CancellationError { return [] }
+        catch let failure as PluginFailure {
+            self.error = failure.localizedDescription
+            await refresh(includePlugins: true)
+            return []
+        }
         catch { self.error = error.localizedDescription; return [] }
     }
     public func retryUpload(_ id: UUID, acknowledgePossibleDuplicate: Bool,
@@ -809,7 +1135,7 @@ public struct ExternalOpenResult {
         if useCurrentDestination {
             guard await validateCurrentDestinationForRetry(jobID: id, expectedGeneration: generation) else { return }
         }
-        await entitlements.refresh()
+        await entitlements.refreshIfNeeded()
         guard !Task.isCancelled else { return }
         guard entitlements.canUpload else { showPro = true; return }
         if useCurrentDestination {
@@ -820,11 +1146,15 @@ public struct ExternalOpenResult {
                                      useCurrentDestination: useCurrentDestination, expectedGeneration: generation)
             prepareContinuedUpload?([id], generation); await refresh()
         } catch is CancellationError { return }
+        catch let failure as PluginFailure {
+            self.error = failure.localizedDescription
+            await refresh(includePlugins: true)
+        }
         catch { self.error = error.localizedDescription }
     }
 
     private func validateCurrentDestinationForRetry(jobID: UUID, expectedGeneration generation: UUID) async -> Bool {
-        await refresh()
+        await refreshForAdmission()
         guard !Task.isCancelled else { return false }
         guard snapshotGeneration == generation else {
             error = LibraryError.accountChanged.localizedDescription
@@ -872,6 +1202,7 @@ public struct ExternalOpenResult {
     /// The same orchestration accepts an already-downloaded, verified Catalog
     /// operation for deterministic tests; the public path always downloads.
     func checkAutomaticPluginUpdates(install: @MainActor (String) async throws -> PluginPackage?) async {
+        var needsPluginRefresh = false
         for plugin in plugins {
             let id = plugin.manifest.id
             let check = UUID(), messageRevision = pluginUpdateMessageRevision
@@ -882,7 +1213,9 @@ public struct ExternalOpenResult {
             do {
                 guard try await catalog.automaticUpdatesEnabled(for: id),
                       try await catalog.updateSource(for: id) != nil else { continue }
-                _ = try await install(id)
+                if try await install(id) != nil {
+                    needsPluginRefresh = true
+                }
                 guard automaticPluginUpdateChecks[id] == check, pluginUpdateMessageRevision == messageRevision else { continue }
                 // A successful check (including no newer version) recovers only
                 // our own prior error, never a manual selection/review notice.
@@ -890,6 +1223,7 @@ public struct ExternalOpenResult {
                     pluginUpdateMessages.removeValue(forKey: id)
                 }
             } catch {
+                needsPluginRefresh = true
                 guard automaticPluginUpdateChecks[id] == check, pluginUpdateMessageRevision == messageRevision else { continue }
                 // A failed or expanded-permission update leaves the trusted version usable.
                 let message = error.localizedDescription
@@ -897,14 +1231,16 @@ public struct ExternalOpenResult {
                 automaticPluginUpdateErrors[id] = message
             }
         }
-        await refresh()
+        if needsPluginRefresh {
+            await refresh(includePlugins: true)
+        }
     }
 
     @discardableResult public func selectPluginVersion(id: String, version: String) async -> Bool {
         do {
             _ = try await catalog.setSelectedVersion(for: id, version: version)
             pluginUpdateMessages[id] = L10n.tr("新上传将使用版本 \(version)，自动更新已关闭。已有任务不受影响。")
-            await refresh()
+            await refresh(includePlugins: true)
             return true
         } catch {
             pluginUpdateMessages[id] = error.localizedDescription
@@ -917,7 +1253,7 @@ public struct ExternalOpenResult {
         do {
             try await catalog.setEnabled(enabled, for: id)
             pluginUpdateMessages[id] = enabled ? L10n.tr("已启用，可用于新上传。") : L10n.tr("已停用新上传；已排队任务、目标配置和安装包仍然保留。")
-            await refresh()
+            await refresh(includePlugins: true)
             return true
         } catch {
             pluginUpdateMessages[id] = error.localizedDescription
@@ -1010,13 +1346,19 @@ public struct ExternalOpenResult {
         await task.value
     }
     public func output(url: String, filename: String, format: OutputFormat? = nil, destinationID: UUID? = nil) -> String {
-        let activeFormat = format ?? snapshot.preferences.outputFormat
-        let suffix = destinationID.flatMap { id in destinations.first(where: { $0.id == id })?.urlSuffix } ?? ""
+        let activeFormat = format ?? preferences.outputFormat
+        let suffix: String
+        if let destinationID {
+            _ = destinations
+            suffix = destinationURLSuffixByID[destinationID] ?? ""
+        } else {
+            suffix = ""
+        }
         return activeFormat.render(
             url: url,
             filename: filename,
-            template: snapshot.preferences.outputTemplate,
-            encodeURLPath: snapshot.preferences.encodeURLPath,
+            template: preferences.outputTemplate,
+            encodeURLPath: preferences.encodeURLPath,
             urlSuffix: suffix
         )
     }
@@ -1026,15 +1368,19 @@ public struct ExternalOpenResult {
     }
 
     public func output(url: String, for job: UploadJob, format: OutputFormat? = nil) -> String {
-        let activeFormat = format ?? snapshot.preferences.outputFormat
-        let suffix = job.destination.urlSuffix.isEmpty
-            ? (destinations.first(where: { $0.id == job.destination.id })?.urlSuffix ?? "")
-            : job.destination.urlSuffix
+        let activeFormat = format ?? preferences.outputFormat
+        let suffix: String
+        if job.destination.urlSuffix.isEmpty {
+            _ = destinations
+            suffix = destinationURLSuffixByID[job.destination.id] ?? ""
+        } else {
+            suffix = job.destination.urlSuffix
+        }
         return activeFormat.render(
             url: url,
             filename: job.filename,
-            template: snapshot.preferences.outputTemplate,
-            encodeURLPath: snapshot.preferences.encodeURLPath,
+            template: preferences.outputTemplate,
+            encodeURLPath: preferences.encodeURLPath,
             urlSuffix: suffix
         )
     }
@@ -1112,7 +1458,7 @@ public struct ExternalOpenResult {
             do { try await waitForSharedTask(preparation) } catch { return [] }
         }
         guard !Task.isCancelled else { return [] }
-        await refresh()
+        await refreshForAdmission()
         guard !Task.isCancelled else { return [] }
         guard let generation = snapshotGeneration,
               requestedGeneration == nil || requestedGeneration == generation else {
@@ -1132,7 +1478,7 @@ public struct ExternalOpenResult {
             error = state.uploadIssue
             return []
         }
-        let entitlementTask = Task { await entitlements.refresh() }
+        let entitlementTask = Task { await entitlements.refreshIfNeeded() }
         do { try await waitForSharedTask(entitlementTask) } catch { return [] }
         guard !Task.isCancelled else { return [] }
         guard entitlements.canUpload else { showPro = true; return [] }
@@ -1152,7 +1498,7 @@ public struct ExternalOpenResult {
             let downloaded = try await remoteURLDownloader(remoteURL, tempDir)
             try Task.checkCancellation()
             let fileToUpload = Self.applyPreferredFilename(preferredFilename, to: downloaded)
-            let ids = await upload([fileToUpload], to: destination, expectedGeneration: generation)
+            let ids = await performUpload([fileToUpload], to: destination, expectedGeneration: generation, checkEntitlements: false)
             if !ids.isEmpty, snapshotGeneration == generation {
                 uploadNotice = L10n.tr("已加入上传队列")
             }

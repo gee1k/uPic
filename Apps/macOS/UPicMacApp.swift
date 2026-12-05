@@ -171,8 +171,8 @@ import Observation
     private func observeModel() {
         withObservationTracking {
             _ = AppEnvironment.model?.snapshotGeneration
-            _ = AppEnvironment.model?.snapshot.jobs
-            _ = AppEnvironment.model?.snapshot.records
+            _ = AppEnvironment.model?.jobs
+            _ = AppEnvironment.model?.records
             refreshProgress()
             prewarmRecentThumbnails()
         } onChange: { [weak self] in
@@ -261,7 +261,7 @@ import Observation
 
     private func refreshProgress(fromTimer: Bool = false) {
         let model = AppEnvironment.model
-        let jobs = model?.snapshot.jobs ?? []
+        let jobs = model?.jobs ?? []
         let generation = model?.snapshotGeneration
         let now = Date.now
 
@@ -520,11 +520,11 @@ import Observation
                     guard let model, let generation, generation == model.snapshotGeneration else { return }
                     Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
                 }
-                choice.state = format == model.snapshot.preferences.outputFormat ? .on : .off
+                choice.state = format == model.preferences.outputFormat ? .on : .off
                 choice.isEnabled = libraryReady
                 formats.addItem(choice)
             }
-            let formatItem = item(L10n.tr("链接格式：\(model.snapshot.preferences.outputFormat.label)"), symbol: "link")
+            let formatItem = item(L10n.tr("链接格式：\(model.preferences.outputFormat.label)"), symbol: "link")
             formatItem.submenu = formats
             formatItem.isEnabled = libraryReady
             menu.addItem(formatItem)
@@ -533,7 +533,7 @@ import Observation
             recent.autoenablesItems = false
             recent.showsStateColumn = false
             activeRecentMenuItems.removeAll()
-            let currentFormat = model.snapshot.preferences.outputFormat
+            let currentFormat = model.preferences.outputFormat
             let alternateFormat = MacRecentUploadMenuSupport.alternateFormat(for: currentFormat)
             let now = Date.now
             for record in model.records.prefix(MacRecentUploadMenuSupport.recentLimit) {
@@ -563,8 +563,8 @@ import Observation
                     enabled: libraryReady
                 ) { [weak model] in
                     guard let model, generation == model.snapshotGeneration,
-                          let current = model.records.first(where: { $0.id == record.id }) else { return }
-                    let activeFormat = model.snapshot.preferences.outputFormat
+                          let current = model.recordsByID[record.id] else { return }
+                    let activeFormat = model.preferences.outputFormat
                     let chosenFormat = NSEvent.modifierFlags.contains(.option)
                         ? MacRecentUploadMenuSupport.alternateFormat(for: activeFormat)
                         : activeFormat
@@ -590,8 +590,8 @@ import Observation
                     enabled: libraryReady
                 ) { [weak model] in
                     guard let model, generation == model.snapshotGeneration,
-                          let current = model.records.first(where: { $0.id == record.id }) else { return }
-                    let activeFormat = model.snapshot.preferences.outputFormat
+                          let current = model.recordsByID[record.id] else { return }
+                    let activeFormat = model.preferences.outputFormat
                     let altFormat = MacRecentUploadMenuSupport.alternateFormat(for: activeFormat)
                     model.copy(model.output(for: current, format: altFormat))
                 }

@@ -55,7 +55,7 @@ private struct IOSAppRootContainer: View {
             .onChange(of: model.destinations) { _, _ in
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
-            .onChange(of: model.snapshot.preferences) { _, _ in
+            .onChange(of: model.preferences) { _, _ in
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
             .onChange(of: model.snapshotGeneration) { _, _ in
@@ -136,7 +136,7 @@ private struct IOSAppRootContainer: View {
             UPicUploadActivityManager.shared.beginTracking(
                 ids: ids,
                 generation: generation,
-                jobs: model.snapshot.jobs,
+                jobs: model.jobs,
                 destinations: model.destinations
             )
             if let scope = self.continuedScope, continued.isActive, scope.generation == generation {

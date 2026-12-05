@@ -89,11 +89,11 @@ struct ShareUploadSessionTests {
         #expect(session.targetIssue == L10n.tr("请打开 uPic，在“插件”中安装此目标需要的插件，再重新分享。"))
         #expect(!session.canSubmit)
         let package = try await fixture.installPlugin(requiredSecret: true)
-        await fixture.model.refresh()
+        await fixture.model.refresh(includePlugins: true)
         #expect(session.targetIssue == L10n.tr("请打开 uPic，在“插件”中确认此版本的权限，再重新分享。"))
         #expect(!session.canSubmit)
         try await fixture.model.catalog.setTrusted(package, trusted: true)
-        await fixture.model.refresh()
+        await fixture.model.refresh(includePlugins: true)
         #expect(session.targetIssue == L10n.tr("配置或访问凭据尚未就绪。请打开 uPic，在“上传目标”中检查此目标，并等待 iCloud 同步完成。"))
         #expect(!session.canSubmit)
         var complete = destination
@@ -105,7 +105,7 @@ struct ShareUploadSessionTests {
         // complete target alone must not grant upload access in this process.
         #expect(session.canSubmit == fixture.model.entitlements.canUpload)
         try await fixture.model.catalog.setEnabled(false, for: destination.pluginID)
-        await fixture.model.refresh()
+        await fixture.model.refresh(includePlugins: true)
         #expect(session.targetIssue == L10n.tr("此插件已停用。请打开 uPic，在“插件”中启用后再重新分享。"))
         #expect(!session.canSubmit)
         await session.close()

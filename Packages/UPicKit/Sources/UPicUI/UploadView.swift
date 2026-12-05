@@ -39,7 +39,6 @@ struct UploadView: View {
     @State private var editingDestination: Destination?
     @State private var showingRemoteURLSheet = false
     @State private var resumeProAfterRemoteURLSheet = false
-    private var batches: [UploadBatch] { UploadBatch.group(model.jobs) }
     private var destination: Destination? { model.destinations.first { $0.id == model.selectedDestinationID } }
     private var targetIsReady: Bool { model.canUploadToSelectedDestination }
 
@@ -68,7 +67,7 @@ struct UploadView: View {
                     copyFormatted: { format, template in
                         model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
                     },
-                    customTemplates: model.snapshot.preferences.customOutputTemplates
+                    customTemplates: model.preferences.customOutputTemplates
                 )
             }
             .sheet(item: $detailRecord) { record in
@@ -286,9 +285,9 @@ struct UploadView: View {
 
     private var iosOutputFormatMenu: some View {
         let generation = model.snapshotGeneration
-        let presets = model.snapshot.preferences.customOutputTemplates
+        let presets = model.preferences.customOutputTemplates
         let formatBinding = Binding<OutputFormat>(
-            get: { model.snapshot.preferences.outputFormat },
+            get: { model.preferences.outputFormat },
             set: { format in
                 guard let generation, generation == model.snapshotGeneration else { return }
                 Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
@@ -313,8 +312,8 @@ struct UploadView: View {
                                 )
                             }
                         } label: {
-                            if model.snapshot.preferences.outputFormat == .custom
-                                && model.snapshot.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
+                            if model.preferences.outputFormat == .custom
+                                && model.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
                                 Label(preset.name, systemImage: "checkmark")
                             } else {
                                 Text(preset.name)
@@ -327,7 +326,7 @@ struct UploadView: View {
             HStack(spacing: 4) {
                 Image(systemName: "link")
                     .font(.caption.weight(.semibold))
-                Text(model.snapshot.preferences.outputFormat.label)
+                Text(model.preferences.outputFormat.label)
                     .font(.subheadline.weight(.medium))
             }
             .foregroundStyle(Color.primary)
@@ -336,7 +335,7 @@ struct UploadView: View {
         }
         .tint(Color.primary)
         .accessibilityLabel(L10n.tr("链接格式"))
-        .accessibilityValue(model.snapshot.preferences.outputFormat.label)
+        .accessibilityValue(model.preferences.outputFormat.label)
         .accessibilityIdentifier("upload.outputFormat")
     }
 
@@ -382,7 +381,7 @@ struct UploadView: View {
                     .iosFlagshipCard(radius: UPicTheme.tileRadius)
                 }
 
-                if !batches.isEmpty {
+                if !model.uploadBatches.isEmpty {
                     iosUploadQueueSection
                 } else if !model.records.isEmpty {
                     iosRecentSection
@@ -656,7 +655,9 @@ struct UploadView: View {
     }
 
     private var iosUploadQueueSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let currentBatches = model.uploadBatches
+        let firstBatchID = currentBatches.first?.id
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(L10n.tr("上传任务"))
                     .font(.title3.weight(.bold))
@@ -665,9 +666,9 @@ struct UploadView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
-            VStack(spacing: 0) {
-                ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
-                    if index > 0 { Divider().padding(.horizontal, 16) }
+            LazyVStack(spacing: 0) {
+                ForEach(currentBatches) { batch in
+                    if batch.id != firstBatchID { Divider().padding(.horizontal, 16) }
                     UploadBatchView(
                         model: model,
                         batch: batch,
@@ -731,7 +732,7 @@ struct UploadView: View {
                         .fill(UPicTheme.elevatedSurface)
                         .frame(height: fullWidth ? 164 : 126)
                         .overlay {
-                            ThumbnailView(model: model, record: record)
+                            ThumbnailView(model: model, record: record, maxPixelSize: 360)
                         }
                         .clipped()
                 }
@@ -1195,7 +1196,7 @@ struct UploadView: View {
                 Divider()
 
                 ZStack {
-                    if batches.isEmpty {
+                    if model.uploadBatches.isEmpty {
                         macDropzoneEmpty
                     } else {
                         ScrollView {
@@ -1206,7 +1207,7 @@ struct UploadView: View {
                         .background(MacTheme.wellSurface)
                     }
 
-                    if targeted && targetIsReady && !batches.isEmpty {
+                    if targeted && targetIsReady && !model.uploadBatches.isEmpty {
                         ZStack {
                             UPicTheme.brandAzure.opacity(0.10)
                             VStack(spacing: 10) {
@@ -1251,28 +1252,40 @@ struct UploadView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("upload.notice")
                 } else if !model.jobs.isEmpty {
-                    let activeCount = model.jobs.filter { !$0.state.isTerminal }.count
-                    let succeededCount = model.jobs.filter { $0.state == .succeeded }.count
-                    let failedCount = model.jobs.filter { $0.state == .failed }.count
+                    let counts: (active: Int, succeeded: Int, failed: Int) = {
+                        var active = 0
+                        var succeeded = 0
+                        var failed = 0
+                        for job in model.jobs {
+                            if !job.state.isTerminal {
+                                active += 1
+                            } else if job.state == .succeeded {
+                                succeeded += 1
+                            } else if job.state == .failed {
+                                failed += 1
+                            }
+                        }
+                        return (active, succeeded, failed)
+                    }()
                     HStack(spacing: 6) {
-                        if activeCount > 0 {
+                        if counts.active > 0 {
                             ProgressView().controlSize(.mini)
-                            Text(activeCount == 1 ? L10n.tr("正在上传 1 个文件…") : L10n.tr("正在上传 \(activeCount) 个文件…"))
-                        } else if failedCount > 0 && succeededCount == 0 {
+                            Text(counts.active == 1 ? L10n.tr("正在上传 1 个文件…") : L10n.tr("正在上传 \(counts.active) 个文件…"))
+                        } else if counts.failed > 0 && counts.succeeded == 0 {
                             Circle().fill(Color.red).frame(width: 6, height: 6)
-                            Text(L10n.tr("\(failedCount) 个文件上传失败"))
+                            Text(L10n.tr("\(counts.failed) 个文件上传失败"))
                         } else {
                             Circle()
-                                .fill(succeededCount > 0 ? Color.green : Color.orange)
+                                .fill(counts.succeeded > 0 ? Color.green : Color.orange)
                                 .frame(width: 6, height: 6)
-                            Text(L10n.tr("\(succeededCount) 个文件已完成"))
+                            Text(L10n.tr("\(counts.succeeded) 个文件已完成"))
                         }
                     }
                 }
                 Spacer()
-                if !model.snapshot.preferences.customOutputTemplates.isEmpty {
+                if !model.preferences.customOutputTemplates.isEmpty {
                     Menu {
-                        ForEach(model.snapshot.preferences.customOutputTemplates) { preset in
+                        ForEach(model.preferences.customOutputTemplates) { preset in
                             Button {
                                 guard let generation = model.snapshotGeneration else { return }
                                 Task {
@@ -1282,8 +1295,8 @@ struct UploadView: View {
                                     )
                                 }
                             } label: {
-                                if model.snapshot.preferences.outputFormat == .custom
-                                    && model.snapshot.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
+                                if model.preferences.outputFormat == .custom
+                                    && model.preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8) {
                                     Label(preset.name, systemImage: "checkmark")
                                 } else {
                                     Text(preset.name)
@@ -1299,7 +1312,7 @@ struct UploadView: View {
                     .disabled(model.snapshotGeneration == nil)
                 }
                 Picker(L10n.tr("链接格式"), selection: Binding(
-                    get: { model.snapshot.preferences.outputFormat },
+                    get: { model.preferences.outputFormat },
                     set: { format in
                         guard let generation = model.snapshotGeneration else { return }
                         Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
@@ -1392,8 +1405,10 @@ struct UploadView: View {
     }
 
     private var activity: some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(batches) { batch in
+        let currentBatches = model.uploadBatches
+        let lastBatchID = currentBatches.last?.id
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(currentBatches) { batch in
                 UploadBatchView(
                     model: model,
                     batch: batch,
@@ -1406,7 +1421,7 @@ struct UploadView: View {
                         previewRecord = record
                     }
                 )
-                if batch.id != batches.last?.id {
+                if batch.id != lastBatchID {
                     Divider()
                         .padding(.horizontal, 8)
                 }
@@ -1530,12 +1545,12 @@ enum UploadOutputFormatting {
 
     static func render(url: String, for job: UploadJob, format: OutputFormat,
                        customTemplate: String? = nil, model: AppModel) -> String {
-        let template = customTemplate ?? model.snapshot.preferences.outputTemplate
+        let template = customTemplate ?? model.preferences.outputTemplate
         return format.render(
             url: url,
             filename: job.filename,
             template: template,
-            encodeURLPath: model.snapshot.preferences.encodeURLPath,
+            encodeURLPath: model.preferences.encodeURLPath,
             urlSuffix: suffix(for: job, model: model)
         )
     }
@@ -1616,11 +1631,18 @@ private struct UploadCopyAsMenuButton: View {
     }
 }
 
-private struct UploadBatch: Identifiable {
+struct UploadBatch: Identifiable, Equatable {
     let id: UUID
     let jobs: [UploadJob]
-    var createdAt: Date { jobs.map(\.createdAt).min() ?? .distantPast }
-    var successfulJobs: [UploadJob] { jobs.filter { $0.state == .succeeded && $0.resultURL != nil } }
+    let createdAt: Date
+    let successfulJobs: [UploadJob]
+
+    init(id: UUID, jobs: [UploadJob]) {
+        self.id = id
+        self.jobs = jobs
+        self.createdAt = jobs.map(\.createdAt).min() ?? .distantPast
+        self.successfulJobs = jobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+    }
 
     static func group(_ jobs: [UploadJob]) -> [UploadBatch] {
         Dictionary(grouping: jobs, by: \.batchID).map { id, jobs in
@@ -1657,7 +1679,8 @@ private struct UploadBatchView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let firstJobID = batch.jobs.first?.id
+        LazyVStack(alignment: .leading, spacing: 0) {
             if batch.jobs.count > 1 {
                 Group {
                     if accessibleLayout {
@@ -1696,7 +1719,7 @@ private struct UploadBatchView: View {
                 #endif
             }
             ForEach(batch.jobs) { job in
-                if job.id != batch.jobs.first?.id {
+                if job.id != firstJobID {
                     #if os(macOS)
                     Divider()
                         .padding(.leading, 52)
@@ -1730,7 +1753,7 @@ private struct UploadBatchView: View {
                     copiedBatch = model.copy(output)
                 }
                 Menu {
-                    UploadCopyFormatMenuItems(presets: model.snapshot.preferences.customOutputTemplates) { format, customTemplate in
+                    UploadCopyFormatMenuItems(presets: model.preferences.customOutputTemplates) { format, customTemplate in
                         copyBatchRevision += 1
                         copiedBatch = model.copy(
                             UploadOutputFormatting.renderBatch(
@@ -1787,24 +1810,12 @@ private struct JobRow: View {
     @State private var confirmRetry = false
     @State private var confirmOriginalConfiguration = false
     @State private var errorExpanded = false
-    private var existingRecord: UploadRecord? {
-        UploadJobRecordResolver.existingRecord(for: job, in: model.records)
-    }
-    private var resolvedRecord: UploadRecord? {
-        UploadJobRecordResolver.resolvedRecord(for: job, in: model.records)
-    }
-    private var compressionPresentation: CompressionSavingsFormatter.Summary? {
-        CompressionSavingsFormatter.summary(for: job)
-    }
     private var isFailedExpandableOnIOS: Bool {
         #if os(iOS)
         job.state == .failed && job.errorMessage != nil
         #else
         false
         #endif
-    }
-    private var supportsPrimaryRowTap: Bool {
-        resolvedRecord != nil || isFailedExpandableOnIOS
     }
     private var currentTarget: Destination? { model.destinations.first { $0.id == job.destination.id } }
     private var currentTargetState: ConfigurationState? {
@@ -1840,7 +1851,7 @@ private struct JobRow: View {
         )
     }
 
-    private func handlePrimaryTap() {
+    private func handlePrimaryTap(resolvedRecord: UploadRecord?) {
         if let record = resolvedRecord {
             onSelectRecord(record)
         } else if isFailedExpandableOnIOS {
@@ -1860,12 +1871,16 @@ private struct JobRow: View {
     }
 
     var body: some View {
+        let existingRecord = model.existingRecord(for: job)
+        let resolvedRecord = UploadJobRecordResolver.resolvedRecord(for: job, existingRecord: existingRecord)
+        let supportsPrimaryRowTap = resolvedRecord != nil || isFailedExpandableOnIOS
+        let compressionPresentation = CompressionSavingsFormatter.summary(for: job)
         Group {
             if accessibleLayout {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
-                            thumbnail
+                            thumbnail(existingRecord: existingRecord)
                             #if os(iOS)
                             iosJobStateBadge
                             #else
@@ -1888,7 +1903,9 @@ private struct JobRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap, action: handlePrimaryTap))
+                    .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap) {
+                        handlePrimaryTap(resolvedRecord: resolvedRecord)
+                    })
                     details
                     action.frame(minWidth: 44, minHeight: 44)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1897,7 +1914,7 @@ private struct JobRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 12) {
                         HStack(spacing: 12) {
-                            thumbnail
+                            thumbnail(existingRecord: existingRecord)
                             VStack(alignment: .leading, spacing: 4) {
                                 filename
                                 #if os(macOS)
@@ -1962,7 +1979,9 @@ private struct JobRow: View {
                             #endif
                         }
                         .contentShape(Rectangle())
-                        .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap, action: handlePrimaryTap))
+                        .modifier(JobRowTapModifier(enabled: supportsPrimaryRowTap) {
+                            handlePrimaryTap(resolvedRecord: resolvedRecord)
+                        })
                         action
                     }
                     // Details follow the file identity without reserving the
@@ -2007,7 +2026,7 @@ private struct JobRow: View {
                     model.copy(model.output(url: url, for: job))
                 }
                 Menu {
-                    UploadCopyFormatMenuItems(presets: model.snapshot.preferences.customOutputTemplates) { format, customTemplate in
+                    UploadCopyFormatMenuItems(presets: model.preferences.customOutputTemplates) { format, customTemplate in
                         model.copy(
                             UploadOutputFormatting.render(
                                 url: url,
@@ -2117,10 +2136,10 @@ private struct JobRow: View {
     }
     #endif
 
-    private var thumbnail: some View {
+    private func thumbnail(existingRecord: UploadRecord?) -> some View {
         Group {
             if let record = existingRecord {
-                ThumbnailView(model: model, record: record)
+                ThumbnailView(model: model, record: record, maxPixelSize: 120)
             } else {
                 #if os(iOS)
                 Image(systemName: job.state == .failed ? "exclamationmark.triangle.fill" : "doc.fill")
@@ -2205,7 +2224,7 @@ private struct JobRow: View {
                 UploadCopyAsMenuButton(
                     filename: job.filename,
                     identifier: "upload.job.copyAs.\(job.id.uuidString)",
-                    presets: model.snapshot.preferences.customOutputTemplates
+                    presets: model.preferences.customOutputTemplates
                 ) { format, customTemplate in
                     model.copy(
                         UploadOutputFormatting.render(
@@ -2224,7 +2243,7 @@ private struct JobRow: View {
                 UploadCopyAsMenuButton(
                     filename: job.filename,
                     identifier: "upload.job.copyAs.\(job.id.uuidString)",
-                    presets: model.snapshot.preferences.customOutputTemplates
+                    presets: model.preferences.customOutputTemplates
                 ) { format, customTemplate in
                     model.copy(
                         UploadOutputFormatting.render(
@@ -2904,8 +2923,8 @@ enum UploadJobRecordResolver {
             ?? records.first(where: { $0.url == url })
     }
 
-    static func resolvedRecord(for job: UploadJob, in records: [UploadRecord]) -> UploadRecord? {
-        if let existing = existingRecord(for: job, in: records) {
+    static func resolvedRecord(for job: UploadJob, existingRecord: UploadRecord?) -> UploadRecord? {
+        if let existing = existingRecord {
             return existing
         }
         guard job.state == .succeeded, let url = job.resultURL else { return nil }
@@ -2925,6 +2944,10 @@ enum UploadJobRecordResolver {
             originalByteCount: job.originalByteCount,
             uploadedByteCount: job.uploadedByteCount
         )
+    }
+
+    static func resolvedRecord(for job: UploadJob, in records: [UploadRecord]) -> UploadRecord? {
+        resolvedRecord(for: job, existingRecord: existingRecord(for: job, in: records))
     }
 }
 

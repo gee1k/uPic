@@ -26,7 +26,7 @@ import UPicEngine
         #expect(Set(model.plugins.map(\.manifest.id)) == Set([healthy.manifest.id, pinned.manifest.id]))
 
         try Data("{".utf8).write(to: pinned.directory.appendingPathComponent("manifest.json"))
-        await model.refresh()
+        await model.refresh(includePlugins: true)
 
         #expect(model.error == nil)
         #expect(model.plugins == [healthy])
@@ -37,7 +37,7 @@ import UPicEngine
         await #expect(throws: (any Error).self) { try await model.catalog.package(id: pinned.manifest.id) }
         // Recovery is an explicit choice, not an inventory side effect.
         _ = try await model.catalog.setSelectedVersion(for: old.manifest.id, version: old.manifest.version)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         #expect(model.plugins.contains(old))
         #expect(model.pluginIssues.contains { $0.pluginID == pinned.manifest.id && $0.version == pinned.manifest.version })
     }

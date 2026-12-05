@@ -26,14 +26,23 @@ struct PluginsView: View {
     @State var pendingSelection: String?
     @State var repairTarget: PluginRepairTarget?
     @State var installationNotice: String?
-    @State var trusted: Set<String> = []
-    @State var unavailableVersions: Set<String> = []
-    @State var automaticUpdates: [String: Bool] = [:]
-    @State var trustedUpdateSources: [String: PluginUpdateSource] = [:]
+    @State var optimisticAutomaticUpdates: [String: Bool] = [:]
     @State var busy: Set<String> = []
-    @State var trustStateLoaded = false
     @State var authorizationLoadError: String?
     @State var authorizationLoadRevision = UUID()
+    let unavailableVersions: Set<String> = []
+    var trusted: Set<String> { model.trustedVersionKeys }
+    var trustedUpdateSources: [String: PluginUpdateSource] { model.updateSources }
+    var trustStateLoaded: Bool { model.hasLoadedPluginInventory && authorizationLoadError == nil }
+    var automaticUpdates: [String: Bool] {
+        var result: [String: Bool] = Dictionary(
+            uniqueKeysWithValues: model.automaticUpdatesEnabledIDs.map { ($0, true) }
+        )
+        for (id, value) in optimisticAutomaticUpdates {
+            result[id] = value
+        }
+        return result
+    }
     @State var batchReview: [PluginPackage] = []
     @State var reviewedVersions: Set<String> = []
     @State var reviewErrors: [String: String] = [:]
@@ -57,12 +66,6 @@ struct PluginsView: View {
         model.destinations.filter { destination in
             !(model.plugins + model.pendingPlugins + model.disabledPlugins).contains { $0.manifest.id == destination.pluginID }
         }
-    }
-
-    private var versions: [String] {
-        (model.plugins + model.pendingPlugins).map(versionKey)
-            + model.disabledPlugins.map { "disabled:" + versionKey($0) }
-            + model.pluginIssues.map { "issue:" + $0.id }
     }
 
     private var reviewCandidates: [PluginPackage] {
@@ -115,7 +118,7 @@ struct PluginsView: View {
                 else { urlInstall }
             }
         }
-        .task(id: versions) { await loadState() }
+        .task { await loadState() }
         .onAppear {
             model.registerPluginsView(viewID, isModalSheet: isModalSheet)
             consumePendingExternalPluginInstallIfReady()
@@ -956,32 +959,12 @@ struct PluginsView: View {
     private func loadState() async {
         let revision = UUID()
         authorizationLoadRevision = revision
-        trustStateLoaded = false
         authorizationLoadError = nil
-        var trusted = Set<String>(), unavailable = Set<String>()
-        var sources: [String: PluginUpdateSource] = [:], automatic: [String: Bool] = [:]
-        for candidate in model.installedPluginVersions.values.flatMap({ $0 }) {
-            do {
-                if try await model.catalog.isTrusted(candidate) { trusted.insert(versionKey(candidate)) }
-            } catch { unavailable.insert(versionKey(candidate)) }
-        }
-        for plugin in model.plugins + model.disabledPlugins {
-            do {
-                if try await model.catalog.isTrusted(plugin) { trusted.insert(versionKey(plugin)) }
-                automatic[plugin.manifest.id] = try await model.catalog.automaticUpdatesEnabled(for: plugin.manifest.id)
-                if let source = try await model.catalog.updateSource(for: plugin.manifest.id) { sources[plugin.manifest.id] = source }
-            } catch {
-                unavailable.insert(versionKey(plugin))
-                trusted.remove(versionKey(plugin))
-                sources.removeValue(forKey: plugin.manifest.id)
-                automatic.removeValue(forKey: plugin.manifest.id)
-            }
-        }
+        await model.refresh(includePlugins: true)
         guard !Task.isCancelled, authorizationLoadRevision == revision else { return }
-        self.trusted = trusted.subtracting(unavailable)
-        unavailableVersions = unavailable
-        automaticUpdates = automatic; trustedUpdateSources = sources; trustStateLoaded = true
-        authorizationLoadError = unavailable.isEmpty ? nil : L10n.tr("部分插件的授权状态无法读取，请重试。")
+        authorizationLoadError = model.pluginInventoryError != nil
+            ? L10n.tr("部分插件的授权状态无法读取，请重试。")
+            : nil
     }
 
     func consumeModelErrorIntoChildSheetIfNeeded() {
@@ -990,7 +973,7 @@ struct PluginsView: View {
         model.error = nil
     }
 
-    func refresh() async { await model.refresh(); await loadState() }
+    func refresh() async { await loadState() }
 
     private func trust(_ plugin: PluginPackage) {
         let mode = permissionMode(plugin)
@@ -1062,14 +1045,18 @@ struct PluginsView: View {
 
     func setAutomaticUpdates(_ enabled: Bool, for plugin: PluginPackage) {
         guard !updatesUnavailable(plugin) else { return }
-        busy.insert(plugin.manifest.id)
+        let id = plugin.manifest.id
+        busy.insert(id)
+        optimisticAutomaticUpdates[id] = enabled
         Task {
-            defer { busy.remove(plugin.manifest.id) }
+            defer {
+                busy.remove(id)
+                optimisticAutomaticUpdates.removeValue(forKey: id)
+            }
             do {
-                try await model.catalog.setAutomaticUpdates(for: plugin.manifest.id, enabled: enabled)
-                automaticUpdates[plugin.manifest.id] = enabled
+                try await model.catalog.setAutomaticUpdates(for: id, enabled: enabled)
                 await refresh()
-            } catch { model.pluginUpdateMessages[plugin.manifest.id] = error.localizedDescription }
+            } catch { model.pluginUpdateMessages[id] = error.localizedDescription }
         }
     }
 
@@ -1082,7 +1069,7 @@ struct PluginsView: View {
             defer { busy.remove(id) }
             do {
                 let update: PluginPackage?
-                if try await model.catalog.updateSource(for: id) != nil {
+                if trustedUpdateSources[id] != nil {
                     update = try await model.catalog.downloadVerifiedUpdate(for: id)
                 } else if let offer = try await model.catalog.checkForUpdate(for: plugin) {
                     update = try await model.catalog.install(update: offer)
@@ -1145,14 +1132,14 @@ struct PluginsView: View {
                 guard installationRevision == revision, !Task.isCancelled else {
                     // Installation may have committed just before cancellation.
                     // Keep that untrusted package and refresh its actual state.
-                    Task { await model.refresh() }
+                    Task { await model.refresh(includePlugins: true) }
                     return
                 }
                 await refresh()
                 guard installationRevision == revision, !Task.isCancelled else { return }
                 if let repair {
-                    let isTrusted = try await model.catalog.isTrusted(plugin)
-                    let enabled = try await model.catalog.isEnabled(for: plugin.manifest.id)
+                    let isTrusted = trusted.contains(versionKey(plugin))
+                    let enabled = !isDisabled(plugin)
                     guard installationRevision == revision, !Task.isCancelled else { return }
                     let message = repair.completionMessage(trusted: isTrusted, enabled: enabled)
                     installationNotice = message

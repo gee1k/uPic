@@ -121,7 +121,7 @@ import UPicPlugins
         try await model.catalog.setEnabled(false, for: "app.upic.oss")
         try await model.catalog.setEnabled(false, for: "com.community.zeta")
         try await model.catalog.setEnabled(false, for: "com.community.acme")
-        await model.refresh()
+        await model.refresh(includePlugins: true)
 
         #expect(model.disabledPlugins.map(\.manifest.id) == [
             "app.upic.oss",

@@ -20,7 +20,7 @@ public struct ShareUploadView: View {
         session.successfulJobs
     }
     private var customTemplates: [OutputTemplatePreset] {
-        model.snapshot.preferences.customOutputTemplates
+        model.preferences.customOutputTemplates
     }
     private func copyAllSuccessful(format: OutputFormat, customTemplate: String?) -> Bool {
         let text = session.formattedOutput(format: format, customTemplate: customTemplate)
@@ -396,7 +396,7 @@ public struct ShareUploadView: View {
                             } else if session.files.count > 1 {
                                 Divider()
                                 DisclosureGroup(L10n.tr("重命名文件（可选）"), isExpanded: $showingMultiRename) {
-                                    VStack(spacing: 6) {
+                                    LazyVStack(spacing: 6) {
                                         ForEach(session.files, id: \.self) { file in
                                             let ext = file.pathExtension
                                             let stem = file.deletingPathExtension().lastPathComponent
@@ -689,13 +689,14 @@ struct MacShareResults: View {
     var copyAs: ((UploadJob, OutputFormat, String?) -> Bool)? = nil
 
     var body: some View {
+        let firstJobID = jobs.first?.id
         VStack(alignment: .leading, spacing: 14) {
             DesktopPanelGroup {
                 ShareResultSummary(jobs: jobs, destination: destination)
             }
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(jobs) { job in
-                    if job.id != jobs.first?.id { Divider().padding(.horizontal, 14) }
+                    if job.id != firstJobID { Divider().padding(.horizontal, 14) }
                     ShareJobStatusView(
                         job: job,
                         showsCopy: jobs.count > 1,

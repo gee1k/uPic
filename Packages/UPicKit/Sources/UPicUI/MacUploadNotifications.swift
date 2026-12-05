@@ -429,7 +429,7 @@ enum MacUploadNotificationFormatter {
     private func observeModel(checkInboxDirectory: Bool = true) {
         guard observing, let model else { return }
         withObservationTracking {
-            _ = model.snapshot
+            _ = model.jobs
             _ = model.snapshotGeneration
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeModel() }
@@ -494,14 +494,14 @@ enum MacUploadNotificationFormatter {
         } else {
             shareReceipts = []
         }
-        let completions = tracker.observe(jobs: model.snapshot.jobs, generation: generation)
-        consumeCancelledReceipts(jobs: model.snapshot.jobs)
+        let completions = tracker.observe(jobs: model.jobs, generation: generation)
+        consumeCancelledReceipts(jobs: model.jobs)
 
         if observedActiveGeneration != generation {
             observedActiveGeneration = generation
             observedActiveBatchIDs.removeAll()
         }
-        let activeBatchIDs = Set(model.snapshot.jobs.lazy.filter { !$0.state.isTerminal }.map(\.batchID))
+        let activeBatchIDs = Set(model.jobs.lazy.filter { !$0.state.isTerminal }.map(\.batchID))
         let hasNewActiveBatch = !activeBatchIDs.isSubset(of: observedActiveBatchIDs)
         observedActiveBatchIDs = activeBatchIDs
         if hasNewActiveBatch {
@@ -525,13 +525,13 @@ enum MacUploadNotificationFormatter {
         guard let model, model.snapshotGeneration == generation else { return }
         guard allowed else { consumeShareReceipts(for: completion); return }
 
-        let recordsByID = Dictionary(uniqueKeysWithValues: model.snapshot.records.map { ($0.id, $0) })
+        let recordsByID = model.recordsByID
         let copied = model.autoCopiedBatchIDs.contains(completion.batchID)
         let payload = MacUploadNotificationFormatter.format(
             completion,
             recordsByID: recordsByID,
             copiedToClipboard: copied,
-            outputFormat: model.snapshot.preferences.outputFormat
+            outputFormat: model.preferences.outputFormat
         )
 
         let content = UNMutableNotificationContent()
@@ -627,10 +627,10 @@ enum MacUploadNotificationFormatter {
             return
         }
         let ids = rawRecordIDs.compactMap(UUID.init(uuidString:))
-        var records = resolveRecords(ids: ids, in: model.snapshot.records)
+        var records = resolveRecords(ids: ids, in: model.recordsByID)
         if records.isEmpty, !ids.isEmpty {
             await model.refresh(includePlugins: false)
-            records = resolveRecords(ids: ids, in: model.snapshot.records)
+            records = resolveRecords(ids: ids, in: model.recordsByID)
         }
         guard !records.isEmpty else {
             revealUploads?()
@@ -663,9 +663,8 @@ enum MacUploadNotificationFormatter {
         }
     }
 
-    private func resolveRecords(ids: [UUID], in records: [UploadRecord]) -> [UploadRecord] {
-        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
-        return ids.compactMap { byID[$0] }
+    private func resolveRecords(ids: [UUID], in recordsByID: [UUID: UploadRecord]) -> [UploadRecord] {
+        ids.compactMap { recordsByID[$0] }
     }
 
     private func consumeShareReceipts(for completion: UploadCompletion) {

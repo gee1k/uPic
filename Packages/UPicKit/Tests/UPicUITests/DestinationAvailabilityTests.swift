@@ -64,19 +64,19 @@ final class DestinationAvailabilityTests: XCTestCase {
         try Data("function prepareUpload() { throw new Error('Never executed'); }\nfunction finishUpload() { throw new Error('Never executed'); }".utf8)
             .write(to: source.appendingPathComponent("plugin.js"))
         let package = try await model.catalog.install(from: source)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertEqual(model.configurationState(for: destination), .permissionNeeded)
         try await model.catalog.setTrusted(package, trusted: true)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertEqual(model.configurationState(for: destination), .missing)
         var complete = destination
         complete.configuration["token"] = "synthetic-fixture"
         XCTAssertEqual(model.configurationState(for: complete), .ready)
         try await model.catalog.setEnabled(false, for: manifest.id)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertEqual(model.configurationState(for: complete), .pluginDisabled)
         try await model.catalog.setEnabled(true, for: manifest.id)
-        await model.refresh()
+        await model.refresh(includePlugins: true)
         XCTAssertEqual(model.configurationState(for: complete), .ready)
     }
 }

@@ -66,8 +66,8 @@ import UPicData
             defer {
                 pendingSaves -= 1
                 if pendingSaves == 0, generation == model.snapshotGeneration, generation == accountGeneration {
-                    self.loadedPreferences = model.snapshot.preferences
-                    preferences = model.snapshot.preferences
+                    self.loadedPreferences = model.preferences
+                    preferences = model.preferences
                 }
             }
             guard generation == model.snapshotGeneration, generation == accountGeneration else { return }
@@ -86,6 +86,7 @@ import UPicData
             defer { clearingCache = false }
             do {
                 try await model.store.clearLocalThumbnailCache(expectedGeneration: generation)
+                ThumbnailImageCache.shared.invalidateAll()
                 if generation == model.snapshotGeneration { cacheMessage = successMessage }
             } catch {
                 if generation == model.snapshotGeneration { model.error = error.localizedDescription }
@@ -399,7 +400,7 @@ struct PreferencesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(UPicTheme.canvasBackground)
         .task(id: model.snapshotGeneration) { await state.load(from: model) }
-        .onChange(of: model.snapshot.preferences) { _, value in
+        .onChange(of: model.preferences) { _, value in
             state.applyExternalUpdate(value, model: model)
         }
         .onChange(of: state.preferences) { oldValue, value in

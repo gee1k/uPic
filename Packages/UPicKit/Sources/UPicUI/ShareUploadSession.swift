@@ -19,32 +19,48 @@ import UPicDomain
     private(set) var jobIDs: Set<UUID> = []
     private(set) var jobGeneration: UUID?
     private(set) var submissionTarget: Destination?
-    private var initialGeneration: UUID?
+    private(set) var ownJobs: [UploadJob] = []
+    private(set) var successfulJobs: [UploadJob] = []
+    private(set) var hasActiveUploads = false
+    @ObservationIgnored private var initialGeneration: UUID?
     private var accountChanged = false
-    private var preparationStarted = false
-    private var observedJobs: [UUID: UploadJob] = [:]
-    private var admittedAttempts: [UUID: UUID] = [:]
+    @ObservationIgnored private var preparationStarted = false
+    @ObservationIgnored private var observedJobs: [UUID: UploadJob] = [:]
+    @ObservationIgnored private var admittedAttempts: [UUID: UUID] = [:]
     @ObservationIgnored private var preparationTask: Task<Void, Never>?
     @ObservationIgnored private var submissionTask: Task<Void, Never>?
     @ObservationIgnored private var closingTask: Task<Void, Never>?
+    @ObservationIgnored private var cleanupTask: Task<Void, Never>?
 
     init(model: AppModel, context: NSExtensionContext) {
         self.model = model; self.context = context
         initialGeneration = model.snapshotGeneration
     }
 
-    var ownJobs: [UploadJob] {
-        guard jobGeneration == model.snapshotGeneration else { return [] }
-        return ShareAttemptPresentation.jobs(current: model.jobs, retained: observedJobs,
-                                             admittedAttempts: admittedAttempts)
-    }
     func observeJobs() {
-        guard jobGeneration == model.snapshotGeneration else { return }
-        observedJobs = Dictionary(uniqueKeysWithValues: ownJobs.map { ($0.id, $0) })
-    }
-    var hasActiveUploads: Bool { ownJobs.contains { !$0.state.isTerminal } }
-    var successfulJobs: [UploadJob] {
-        ownJobs.filter { $0.state == .succeeded && $0.resultURL != nil }
+        guard jobGeneration == model.snapshotGeneration else {
+            if !ownJobs.isEmpty { ownJobs = [] }
+            if !successfulJobs.isEmpty { successfulJobs = [] }
+            if hasActiveUploads { hasActiveUploads = false }
+            return
+        }
+        let latest = ShareAttemptPresentation.jobs(
+            current: model.jobs,
+            retained: observedJobs,
+            admittedAttempts: admittedAttempts
+        )
+        observedJobs = Dictionary(uniqueKeysWithValues: latest.map { ($0.id, $0) })
+        if ownJobs != latest {
+            ownJobs = latest
+        }
+        let nextSuccessful = latest.filter { $0.state == .succeeded && $0.resultURL != nil }
+        if successfulJobs != nextSuccessful {
+            successfulJobs = nextSuccessful
+        }
+        let nextActive = latest.contains { !$0.state.isTerminal }
+        if hasActiveUploads != nextActive {
+            hasActiveUploads = nextActive
+        }
     }
     func formattedOutput(format: OutputFormat? = nil, customTemplate: String? = nil) -> String {
         ShareCopyFormatting.renderBatch(successfulJobs, format: format, customTemplate: customTemplate, model: model)
@@ -100,7 +116,7 @@ import UPicDomain
         }
         return copy
     }
-    static func sanitizedFilename(_ input: String, originalFilename: String) -> String {
+    nonisolated static func sanitizedFilename(_ input: String, originalFilename: String) -> String {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return originalFilename }
         let cleaned = trimmed
@@ -118,16 +134,21 @@ import UPicDomain
         }
         return cleaned
     }
-    func applyCustomFilenames() -> [URL] {
+
+    private nonisolated static func moveFilesForCustomFilenames(
+        files: [URL],
+        customFilenames: [URL: String]
+    ) -> (resolved: [URL], updatedCustom: [URL: String]) {
         var resolved: [URL] = []
         var updatedCustom: [URL: String] = [:]
+        let fm = FileManager.default
         for file in files {
             let raw = customFilenames[file] ?? ""
-            let desired = Self.sanitizedFilename(raw, originalFilename: file.lastPathComponent)
+            let desired = sanitizedFilename(raw, originalFilename: file.lastPathComponent)
             if desired != file.lastPathComponent {
                 let target = file.deletingLastPathComponent().appendingPathComponent(desired)
-                if !FileManager.default.fileExists(atPath: target.path),
-                   (try? FileManager.default.moveItem(at: file, to: target)) != nil {
+                if !fm.fileExists(atPath: target.path),
+                   (try? fm.moveItem(at: file, to: target)) != nil {
                     resolved.append(target)
                     updatedCustom[target] = raw
                     continue
@@ -136,9 +157,30 @@ import UPicDomain
             resolved.append(file)
             if !raw.isEmpty { updatedCustom[file] = raw }
         }
-        files = resolved
-        customFilenames = updatedCustom
-        return resolved
+        return (resolved, updatedCustom)
+    }
+
+    func applyCustomFilenames() -> [URL] {
+        let result = Self.moveFilesForCustomFilenames(files: files, customFilenames: customFilenames)
+        files = result.resolved
+        customFilenames = result.updatedCustom
+        return result.resolved
+    }
+
+    private func applyCustomFilenamesOffMainActor() async -> [URL] {
+        let currentFiles = files
+        let currentCustom = customFilenames
+        let hasRenames = currentFiles.contains { file in
+            let raw = currentCustom[file] ?? ""
+            return Self.sanitizedFilename(raw, originalFilename: file.lastPathComponent) != file.lastPathComponent
+        }
+        guard hasRenames else { return currentFiles }
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.moveFilesForCustomFilenames(files: currentFiles, customFilenames: currentCustom)
+        }.value
+        files = result.resolved
+        customFilenames = result.updatedCustom
+        return result.resolved
     }
     var targetIssue: String? {
         // Once submitted, the target is the captured job configuration. A later
@@ -197,10 +239,25 @@ import UPicDomain
         let targetDestination = effectiveDestination(from: selection.destination)
         submissionTarget = targetDestination
         message = nil; model.error = nil; phase = .submitting
-        let selectedFiles = applyCustomFilenames()
         submissionTask = Task { @MainActor in
             defer { submissionTask = nil }
+            let selectedFiles = await applyCustomFilenamesOffMainActor()
+            guard !Task.isCancelled else { return }
             let ids = await model.upload(selectedFiles, to: targetDestination, expectedGeneration: selection.generation)
+            if !ids.isEmpty {
+                // UploadCoordinator has already staged/cloned these files into LibraryStore.
+                // Reclaim Share Extension temp storage immediately instead of keeping copies until dismissal.
+                let admittedFiles = files
+                files = []
+                customFilenames = [:]
+                let previousCleanup = cleanupTask
+                cleanupTask = Task.detached(priority: .utility) {
+                    await previousCleanup?.value
+                    for root in Set(admittedFiles.compactMap { SharedFileCopy.root(containing: $0) }) {
+                        SharedFileCopy.removeRoot(root)
+                    }
+                }
+            }
             jobIDs.formUnion(ids)
             admittedAttempts = await model.uploader.admittedAttemptIDs(in: selection.generation)
                 .filter { jobIDs.contains($0.key) }
@@ -216,6 +273,7 @@ import UPicDomain
         guard let initialGeneration else { self.initialGeneration = generation; return }
         guard generation != initialGeneration else { return }
         accountChanged = true
+        observeJobs()
         if phase != .closing { phase = .accountChanged }
         message = L10n.tr("iCloud 账户已变化，本次分享已停止。请关闭后重新分享。")
         // Cancel this coordinator's native work. Never substitute the new
@@ -255,6 +313,8 @@ import UPicDomain
         await submitting?.value
         // Read after awaiting admission: its result may have arrived during close.
         let staged = files; files = []
+        await cleanupTask?.value
+        cleanupTask = nil
         defer { SharedFiles.cleanUp(staged) }
         guard let generation = jobGeneration else { return }
         try await ShareUploadAdmission(ids: jobIDs, generation: generation).stop(using: model)
@@ -307,7 +367,7 @@ enum ShareCopyFormatting {
         if format == nil && customTemplate == nil {
             return model.output(url: url, for: job)
         }
-        let targetFormat = customTemplate != nil ? .custom : (format ?? model.snapshot.preferences.outputFormat)
+        let targetFormat = customTemplate != nil ? .custom : (format ?? model.preferences.outputFormat)
         return UploadOutputFormatting.render(
             url: url,
             for: job,
@@ -331,7 +391,7 @@ enum ShareCopyFormatting {
                 job.resultURL.map { model.output(url: $0, for: job) }
             }.joined(separator: "\n")
         }
-        let targetFormat = customTemplate != nil ? .custom : (format ?? model.snapshot.preferences.outputFormat)
+        let targetFormat = customTemplate != nil ? .custom : (format ?? model.preferences.outputFormat)
         return UploadOutputFormatting.renderBatch(
             successful,
             format: targetFormat,

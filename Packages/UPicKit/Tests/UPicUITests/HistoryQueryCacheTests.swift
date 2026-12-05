@@ -74,6 +74,53 @@ import UPicDomain
         #expect(records.first?.filename == "original.png")
     }
 
+    @Test func revisionKeyedCacheHitsInO1AndInvalidatesOnRevisionOrQueryChange() {
+        let first = UUID(), second = UUID()
+        var records = [
+            record(first, "Alpha", "b.png", 10),
+            record(second, "Beta", "a.png", 20)
+        ]
+        let cache = HistoryQueryCache()
+        let query = HistoryQuery(order: .filename)
+
+        let firstResult = cache.apply(query, to: records, revision: 1)
+        #expect(firstResult.map(\.filename) == ["a.png", "b.png"])
+        #expect(cache.applyComputeCountForTesting == 1)
+
+        // Repeated calls with the same (query, revision) hit cache in O(1) without recomputing.
+        let secondResult = cache.apply(query, to: records, revision: 1)
+        #expect(secondResult == firstResult)
+        #expect(cache.applyComputeCountForTesting == 1)
+
+        // Changing query recomputes even at the same revision.
+        let filtered = cache.apply(HistoryQuery(destinationID: first), to: records, revision: 1)
+        #expect(filtered.map(\.filename) == ["b.png"])
+        #expect(cache.applyComputeCountForTesting == 2)
+
+        // Incrementing revision invalidates and picks up modified record content.
+        records[0].filename = "0.png"
+        let updated = cache.apply(query, to: records, revision: 2)
+        #expect(updated.map(\.filename) == ["0.png", "a.png"])
+        #expect(cache.applyComputeCountForTesting == 3)
+
+        // Targets cache hits on unchanged revision and invalidates on revision change or reset.
+        let targets1 = cache.targets(in: records, revision: 2)
+        #expect(targets1.map(\.name) == ["Alpha", "Beta"])
+        #expect(cache.targetsComputeCountForTesting == 1)
+        let targets2 = cache.targets(in: records, revision: 2)
+        #expect(targets2.map(\.id) == targets1.map(\.id))
+        #expect(cache.targetsComputeCountForTesting == 1)
+
+        records[0].destinationName = "Renamed Alpha"
+        let targets3 = cache.targets(in: records, revision: 3)
+        #expect(targets3.map(\.name) == ["Beta", "Renamed Alpha"])
+        #expect(cache.targetsComputeCountForTesting == 2)
+
+        cache.reset()
+        _ = cache.targets(in: records, revision: 3)
+        #expect(cache.targetsComputeCountForTesting == 3)
+    }
+
     private func record(_ target: UUID, _ name: String, _ filename: String, _ timestamp: TimeInterval) -> UploadRecord {
         UploadRecord(destinationID: target, destinationName: name, pluginID: "synthetic.plugin", filename: filename,
                      mimeType: "image/png", byteCount: 4, url: "https://example.invalid/fixture.png",
