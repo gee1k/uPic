@@ -60,6 +60,13 @@ struct HistoryView: View {
     @State private var exporting = false
     @State private var copyToast: String?
     @State private var copyToastTask: Task<Void, Never>?
+    #if os(iOS)
+    @State private var outputFormatSelectionRevision = 0
+    @State private var batchCopyAsRevision = 0
+    @State private var selectionFeedbackRevision = 0
+    @State private var menuCopySuccessRevision = 0
+    @State private var deleteConfirmedRevision = 0
+    #endif
     private var query: HistoryQuery {
         HistoryQuery(search: search, destinationID: historyDestinationID, fileType: historyFileType, order: historyOrder)
     }
@@ -133,7 +140,8 @@ struct HistoryView: View {
                         } label: {
                             MacMetadataPill(text: model.preferences.outputFormat.label, symbol: "link")
                         }
-                        .menuStyle(.borderlessButton)
+                        .menuStyle(.button)
+                        .buttonStyle(MacMenuPressStyle(shape: .capsule, hoverTint: UPicTheme.brandAzure))
                         .fixedSize()
                         .disabled(model.snapshotGeneration == nil)
                         .help(L10n.tr("链接格式"))
@@ -218,6 +226,7 @@ struct HistoryView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !model.records.isEmpty || batchSelection.isActive {
                     Button(batchSelection.isActive ? L10n.tr("完成") : L10n.tr("选择")) {
+                        selectionFeedbackRevision &+= 1
                         withAnimation(.snappy(duration: 0.2)) {
                             if batchSelection.isActive { batchSelection.exit() }
                             else { batchSelection.enter() }
@@ -228,6 +237,7 @@ struct HistoryView: View {
                 }
                 if !model.records.isEmpty && !batchSelection.isActive {
                     Button {
+                        selectionFeedbackRevision &+= 1
                         withAnimation(.snappy(duration: 0.2)) {
                             historyLayoutMode = historyLayoutMode == "grid" ? "list" : "grid"
                         }
@@ -242,6 +252,9 @@ struct HistoryView: View {
                 }
             }
         }
+        .upicSensoryFeedback(.selection, trigger: selectionFeedbackRevision)
+        .upicSensoryFeedback(.success, trigger: menuCopySuccessRevision)
+        .upicSensoryFeedback(.warning, trigger: deleteConfirmedRevision)
         #endif
         .sheet(item: $presentation, onDismiss: {
             #if os(macOS)
@@ -265,10 +278,16 @@ struct HistoryView: View {
         .alert(L10n.tr("删除这条上传记录？"), isPresented: Binding(get: { recordToDelete != nil }, set: { if !$0 { recordToDelete = nil } })) {
             if let intent = recordToDelete, intent.supportsRemoteDelete {
                 Button(L10n.tr("仅删除历史记录")) {
+                    #if os(iOS)
+                    deleteConfirmedRevision &+= 1
+                    #endif
                     recordToDelete = nil
                     Task { await model.deleteRecord(intent.record, alsoDeleteRemote: false, expectedGeneration: intent.generation) }
                 }
                 Button(L10n.tr("同时删除远端文件"), role: .destructive) {
+                    #if os(iOS)
+                    deleteConfirmedRevision &+= 1
+                    #endif
                     recordToDelete = nil
                     Task { await model.deleteRecord(intent.record, alsoDeleteRemote: true, expectedGeneration: intent.generation) }
                 }
@@ -277,6 +296,9 @@ struct HistoryView: View {
                 Button(L10n.tr("取消"), role: .cancel) { recordToDelete = nil }
                 Button(L10n.tr("删除记录"), role: .destructive) {
                     guard let intent = recordToDelete else { return }
+                    #if os(iOS)
+                    deleteConfirmedRevision &+= 1
+                    #endif
                     recordToDelete = nil
                     Task { await model.deleteRecord(intent.id, expectedGeneration: intent.generation) }
                 }
@@ -398,6 +420,11 @@ struct HistoryView: View {
             get: { model.preferences.outputFormat },
             set: { format in
                 guard let generation, generation == model.snapshotGeneration else { return }
+                #if os(iOS)
+                if format != model.preferences.outputFormat {
+                    outputFormatSelectionRevision &+= 1
+                }
+                #endif
                 Task { await model.updatePreferences(changes: [.outputFormat(format)], expectedGeneration: generation) }
             }
         )
@@ -413,6 +440,9 @@ struct HistoryView: View {
                 ForEach(presets) { preset in
                     Button {
                         guard let generation, generation == model.snapshotGeneration else { return }
+                        #if os(iOS)
+                        outputFormatSelectionRevision &+= 1
+                        #endif
                         Task {
                             await model.updatePreferences(
                                 changes: [.outputFormat(.custom), .outputTemplate(preset.template)],
@@ -610,9 +640,20 @@ struct HistoryView: View {
                         .font(.system(size: 9, weight: .semibold))
                 }
                 .foregroundStyle(Color.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(minHeight: 36)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                )
+                .contentShape(Capsule(style: .continuous))
             }
+            .menuStyle(.button)
+            .buttonStyle(UPicPassivePressButtonStyle(.compactPill, shape: .capsule))
             .tint(Color.secondary)
             .disabled(model.snapshotGeneration == nil)
+            .upicSensoryFeedback(.selection, trigger: outputFormatSelectionRevision)
             .accessibilityLabel(L10n.tr("链接格式"))
             .accessibilityValue(model.preferences.outputFormat.label)
             .accessibilityIdentifier("history.outputFormat")
@@ -649,7 +690,7 @@ struct HistoryView: View {
                     .background(UPicTheme.brandGradient, in: Capsule())
                     .shadow(color: UPicTheme.brandAzure.opacity(0.22), radius: 10, y: 4)
             }
-            .buttonStyle(IOSCardPressStyle())
+            .buttonStyle(UPicTactileButtonStyle(.primaryHero, shape: .capsule, haptic: .lightImpact))
             .accessibilityIdentifier("history.empty.reset")
         }
         .padding(.vertical, 36)
@@ -722,7 +763,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .selection))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -739,6 +780,7 @@ struct HistoryView: View {
                         .accessibilityIdentifier("history.batch.count")
                     Spacer(minLength: 8)
                     Button(L10n.tr("全选")) {
+                        selectionFeedbackRevision &+= 1
                         batchSelection.selectAll(in: visibleRecords)
                     }
                     .font(.subheadline.weight(.medium))
@@ -746,6 +788,7 @@ struct HistoryView: View {
                     .accessibilityIdentifier("history.batch.selectAll")
 
                     Button(L10n.tr("清空")) {
+                        selectionFeedbackRevision &+= 1
                         batchSelection.clear()
                     }
                     .font(.subheadline.weight(.medium))
@@ -776,7 +819,9 @@ struct HistoryView: View {
                 let copyAsMenu = Menu {
                     CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
                         let selectedRecords = batchSelection.orderedRecords(from: visibleRecords)
-                        copyRecords(selectedRecords, format: format, customTemplate: template, label: label)
+                        if copyRecords(selectedRecords, format: format, customTemplate: template, label: label) {
+                            batchCopyAsRevision &+= 1
+                        }
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -791,6 +836,7 @@ struct HistoryView: View {
                 .buttonStyle(.bordered)
                 .fixedSize(horizontal: !accessibleLayout, vertical: false)
                 .disabled(selectedCount == 0)
+                .upicSensoryFeedback(.success, trigger: batchCopyAsRevision)
                 .accessibilityLabel(L10n.tr("复制为"))
                 .accessibilityIdentifier("history.batch.copyAs")
 
@@ -838,7 +884,8 @@ struct HistoryView: View {
 
     private func iosGridCard(_ record: UploadRecord, generation: UUID?) -> some View {
         let supportsPreview = HistoryPreviewRequest.supports(record)
-        let isBatchSelected = batchSelection.isActive && batchSelection.selectedIDs.contains(record.id)
+        let isSelecting = batchSelection.isActive
+        let isBatchSelected = isSelecting && batchSelection.selectedIDs.contains(record.id)
         return VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topTrailing) {
                 Button {
@@ -856,7 +903,7 @@ struct HistoryView: View {
                         }
                         .clipped()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(UPicTactileButtonStyle(.media, cornerRadius: 0, haptic: isSelecting ? .selection : .none))
                 .accessibilityLabel(batchSelection.isActive
                                     ? (isBatchSelected ? L10n.tr("取消选择") : L10n.tr("选择"))
                                     : (supportsPreview ? L10n.tr("预览图片") : L10n.tr("查看详情")))
@@ -930,7 +977,7 @@ struct HistoryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 0, haptic: isSelecting ? .selection : .none))
             .accessibilityIdentifier("history.details.\(record.id.uuidString)")
         }
         .clipShape(RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
@@ -956,12 +1003,15 @@ struct HistoryView: View {
         Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
         Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
             if model.copy(model.output(for: record)) {
+                menuCopySuccessRevision &+= 1
                 showCopyToast(L10n.tr("已复制 \(model.preferences.outputFormat.label)"))
             }
         }
         Menu {
             CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
-                copyRecord(record, format: format, customTemplate: template, label: label)
+                if copyRecord(record, format: format, customTemplate: template, label: label) {
+                    menuCopySuccessRevision &+= 1
+                }
             }
         } label: {
             Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
@@ -975,6 +1025,7 @@ struct HistoryView: View {
         reuploadMenu(for: record, generation: generation)
         if !batchSelection.isActive {
             Button(L10n.tr("选择多项"), systemImage: "checkmark.circle") {
+                selectionFeedbackRevision &+= 1
                 batchSelection.enter(selecting: record.id)
             }
         }
@@ -983,15 +1034,16 @@ struct HistoryView: View {
     }
 
     @ViewBuilder private func historyRow(_ record: UploadRecord) -> some View {
-        let isBatchSelected = batchSelection.isActive && batchSelection.selectedIDs.contains(record.id)
+        let isSelecting = batchSelection.isActive
+        let isBatchSelected = isSelecting && batchSelection.selectedIDs.contains(record.id)
         if accessibleLayout {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    if batchSelection.isActive {
+                    if isSelecting {
                         Button { batchSelection.toggle(record.id) } label: {
                             selectionBadge(selected: isBatchSelected)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .circle, haptic: .selection))
                         .accessibilityLabel(isBatchSelected ? L10n.tr("取消选择") : L10n.tr("选择"))
                     }
                     historyThumbnailButton(record)
@@ -1013,19 +1065,21 @@ struct HistoryView: View {
                                 .accessibilityIdentifier("history.savings.\(record.id.uuidString)")
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("history.details.\(record.id.uuidString)")
-                if !batchSelection.isActive {
+                }
+                .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10, haptic: isSelecting ? .selection : .none))
+                .accessibilityIdentifier("history.details.\(record.id.uuidString)")
+                if !isSelecting {
                     CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         } else {
             HStack(spacing: 12) {
-                if batchSelection.isActive {
+                if isSelecting {
                     Button { batchSelection.toggle(record.id) } label: {
                         selectionBadge(selected: isBatchSelected)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .circle, haptic: .selection))
                     .accessibilityLabel(isBatchSelected ? L10n.tr("取消选择") : L10n.tr("选择"))
                 }
                 historyThumbnailButton(record)
@@ -1051,8 +1105,10 @@ struct HistoryView: View {
                         }
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("history.details.\(record.id.uuidString)")
-                if !batchSelection.isActive {
+                }
+                .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10, haptic: isSelecting ? .selection : .none))
+                .accessibilityIdentifier("history.details.\(record.id.uuidString)")
+                if !isSelecting {
                     CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
                 }
             }
@@ -1095,7 +1151,12 @@ struct HistoryView: View {
                 #else
                 .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 #endif
-        }.buttonStyle(.borderless)
+        }
+        #if os(macOS)
+        .buttonStyle(MacCardButtonStyle(.media, cornerRadius: 7))
+        #else
+        .buttonStyle(UPicTactileButtonStyle(.media, cornerRadius: 10, haptic: batchSelection.isActive ? .selection : .none))
+        #endif
             .accessibilityLabel(batchSelection.isActive
                                 ? (batchSelection.selectedIDs.contains(record.id) ? L10n.tr("取消选择") : L10n.tr("选择"))
                                 : (supportsPreview ? L10n.tr("预览图片") : L10n.tr("查看详情")))
@@ -1368,7 +1429,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: UPicTheme.brandAzure))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1481,7 +1542,7 @@ struct HistoryView: View {
                         }
                         .clipped()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MacCardButtonStyle(.media, cornerRadius: 0))
                 .accessibilityLabel(batchSelection.isActive
                                     ? (isBatchSelected ? L10n.tr("取消选择") : L10n.tr("选择"))
                                     : (supportsPreview ? L10n.tr("预览图片") : L10n.tr("查看详情")))
@@ -1513,44 +1574,46 @@ struct HistoryView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(record.filename)
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.primary)
+            MacGridCardMetadataRegion(
+                onSingleClick: {
+                    if batchSelection.isActive {
+                        batchSelection.toggle(record.id)
+                    } else {
+                        selectedRecordID = record.id
+                        historyFocus = .grid
+                    }
+                },
+                onDoubleClick: {
+                    if batchSelection.isActive {
+                        batchSelection.toggle(record.id)
+                    } else {
+                        selectedRecordID = record.id
+                        historyFocus = .grid
+                        presentation = .details(record)
+                    }
+                }
+            ) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(record.filename)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(record.filename)
+                        .accessibilityIdentifier("history.record.\(record.id.uuidString)")
+                    HStack(spacing: 4) {
+                        Text(record.destinationName).lineLimit(1)
+                        Text("·")
+                        Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+                            .monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(record.filename)
-                    .accessibilityIdentifier("history.record.\(record.id.uuidString)")
-                HStack(spacing: 4) {
-                    Text(record.destinationName).lineLimit(1)
-                    Text("·")
-                    Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
-                        .monospacedDigit()
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                if batchSelection.isActive {
-                    batchSelection.toggle(record.id)
-                } else {
-                    selectedRecordID = record.id
-                    historyFocus = .grid
-                    presentation = .details(record)
-                }
-            }
-            .onTapGesture {
-                if batchSelection.isActive {
-                    batchSelection.toggle(record.id)
-                } else {
-                    selectedRecordID = record.id
-                    historyFocus = .grid
-                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: MacTheme.cardRadius, style: .continuous))
@@ -1620,7 +1683,7 @@ struct HistoryView: View {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(selected ? UPicTheme.brandAzure : .secondary)
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 22))
                             .accessibilityLabel(selected ? L10n.tr("取消选择") : L10n.tr("选择"))
                         }.width(28)
                         macTableColumns
@@ -1747,12 +1810,18 @@ struct HistoryView: View {
             Divider()
             Button(batchSelection.isActive ? L10n.tr("退出多选") : L10n.tr("选择多项"),
                    systemImage: batchSelection.isActive ? "checkmark.circle.fill" : "checklist") {
+                #if os(iOS)
+                selectionFeedbackRevision &+= 1
+                #endif
                 if batchSelection.isActive { batchSelection.exit() }
                 else { batchSelection.enter() }
             }.disabled(records.isEmpty && !batchSelection.isActive)
             Button(query.isFiltering ? L10n.tr("复制当前列表链接") : L10n.tr("复制全部链接"), systemImage: "doc.on.doc") {
                 let text = records.map { model.output(for: $0) }.joined(separator: "\n")
                 if model.copy(text) {
+                    #if os(iOS)
+                    menuCopySuccessRevision &+= 1
+                    #endif
                     showCopyToast(records.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(records.count) 个链接"))
                 }
             }.disabled(records.isEmpty)
@@ -1779,6 +1848,9 @@ struct HistoryDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
+    #if os(iOS)
+    @Environment(\.openURL) private var openURL
+    #endif
     @State private var showingPreview = false
     @State private var reuploading = false
     @State private var reuploadError: String?
@@ -1786,6 +1858,8 @@ struct HistoryDetailView: View {
     #if os(iOS)
     @State private var copiedAs = false
     @State private var copyAsRevision = 0
+    @State private var copyAsSuccessRevision = 0
+    @State private var reuploadRevision = 0
     #endif
 
     private var reuploadTargets: [Destination] {
@@ -1794,6 +1868,9 @@ struct HistoryDetailView: View {
 
     private func triggerReupload(to destination: Destination) {
         guard !reuploading, let generation = model.snapshotGeneration else { return }
+        #if os(iOS)
+        reuploadRevision &+= 1
+        #endif
         reuploading = true
         reuploadError = nil
         model.error = nil
@@ -1913,7 +1990,7 @@ struct HistoryDetailView: View {
                         .padding(12)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(UPicTactileButtonStyle(.media, cornerRadius: UPicTheme.cardRadius, haptic: .none))
                 .accessibilityLabel(L10n.tr("预览图片"))
                 .accessibilityHint(record.filename)
                 .accessibilityIdentifier("history.detail.preview")
@@ -2085,6 +2162,9 @@ struct HistoryDetailView: View {
                 let text = HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model)
                 copyAsRevision += 1
                 copiedAs = model.copy(text)
+                if copiedAs {
+                    copyAsSuccessRevision &+= 1
+                }
             }
         } label: {
             HStack(spacing: 6) {
@@ -2106,8 +2186,11 @@ struct HistoryDetailView: View {
             .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 52)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
+        .menuStyle(.button)
+        .buttonStyle(UPicPassivePressButtonStyle(.surfaceBar, cornerRadius: UPicTheme.tileRadius))
         .tint(Color.primary)
         .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+        .upicSensoryFeedback(.success, trigger: copyAsSuccessRevision)
         .accessibilityLabel(copiedAs ? L10n.tr("已复制") : L10n.tr("复制为"))
         .accessibilityIdentifier("history.detail.copyAs")
         return VStack(spacing: 12) {
@@ -2173,8 +2256,11 @@ struct HistoryDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .iosFlagshipCard(radius: UPicTheme.tileRadius)
                 }
+                .menuStyle(.button)
+                .buttonStyle(UPicPassivePressButtonStyle(.surfaceBar, cornerRadius: UPicTheme.tileRadius))
                 .tint(Color.primary)
                 .disabled(reuploading)
+                .upicSensoryFeedback(.lightImpact, trigger: reuploadRevision)
                 .accessibilityIdentifier("history.detail.reupload")
             }
         }
@@ -2197,12 +2283,14 @@ struct HistoryDetailView: View {
             .frame(maxWidth: .infinity, minHeight: 52)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicPassivePressButtonStyle(.surfaceTile, cornerRadius: UPicTheme.tileRadius))
         .accessibilityIdentifier("history.detail.share")
     }
 
     private func iosOpenLinkTile(url: URL, fixedLabel: Bool = false) -> some View {
-        Link(destination: url) {
+        Button {
+            openURL(url)
+        } label: {
             HStack(spacing: 8) {
                 Image(systemName: "safari")
                     .font(.body.weight(.semibold))
@@ -2218,7 +2306,7 @@ struct HistoryDetailView: View {
             .frame(maxWidth: .infinity, minHeight: 52)
             .iosFlagshipCard(radius: UPicTheme.tileRadius)
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.surfaceTile, cornerRadius: UPicTheme.tileRadius, haptic: .lightImpact))
         .accessibilityIdentifier("history.detail.open")
     }
 
@@ -2363,3 +2451,62 @@ struct ThumbnailView: View {
             .background(Color.secondary.opacity(0.08))
     }
 }
+
+#if os(macOS)
+/// Hover + active mouse-down highlight wrapper for macOS History grid card metadata.
+/// Preserves single-click select, double-click open detail, right-click context menu,
+/// and direct `AXStaticText` accessibility exposure of `history.record.<id>`.
+private struct MacGridCardMetadataRegion<Content: View>: View {
+    let onSingleClick: () -> Void
+    let onDoubleClick: () -> Void
+    @ViewBuilder let content: Content
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var pointerState = UPicMacPointerState()
+    @State private var regionSize: CGSize = .zero
+    @GestureState private var isPressing = false
+
+    var body: some View {
+        let isHovered = pointerState.effectiveHovered(isEnabled: isEnabled)
+        let isPressed = pointerState.effectivePressed(isPressing, isEnabled: isEnabled)
+        let backgroundColor: Color = {
+            if isPressed {
+                return UPicInteractionTokens.macRowPressFill(for: colorScheme).color
+            }
+            if isHovered {
+                return UPicInteractionTokens.macRowHoverFill(for: colorScheme).color
+            }
+            return .clear
+        }()
+        let fillAnimation: Animation = isPressed
+            ? .easeOut(duration: UPicInteractionTokens.macPressInDuration)
+            : .easeOut(duration: UPicInteractionTokens.macHoverDuration)
+
+        content
+            .background {
+                Rectangle()
+                    .fill(backgroundColor)
+                    .animation(fillAnimation, value: isPressed)
+                    .animation(.easeOut(duration: UPicInteractionTokens.macHoverDuration), value: isHovered)
+            }
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { regionSize = $0 }
+            .onTapGesture(count: 2) { onDoubleClick() }
+            .onTapGesture { onSingleClick() }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isPressing) { value, state, _ in
+                        state = regionSize == .zero || CGRect(origin: .zero, size: regionSize).contains(value.location)
+                    }
+            )
+            .onHover { pointerState.setHovered($0, isEnabled: isEnabled) }
+            .onChange(of: isEnabled) { _, enabled in
+                pointerState.handleEnabledChange(enabled)
+            }
+            .onDisappear {
+                pointerState.reset()
+            }
+    }
+}
+#endif

@@ -16,8 +16,12 @@ struct HistoryPreviewView: View {
     var copyFormatted: ((OutputFormat, String?) -> Bool)? = nil
     var customTemplates: [OutputTemplatePreset] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var copySuccessRevision = 0
+    @State private var zoomHapticRevision = 0
+    @State private var doubleTapZoomRevision = 0
     #endif
     @State private var thumbnail: HistoryPreviewImage?
     @State private var original: HistoryPreviewImage?
@@ -118,6 +122,9 @@ struct HistoryPreviewView: View {
                             Button {
                                 copyRevision += 1
                                 copied = copy()
+                                if copied {
+                                    copySuccessRevision &+= 1
+                                }
                             } label: {
                                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                                     .foregroundStyle(copied ? .green : .primary)
@@ -131,6 +138,9 @@ struct HistoryPreviewView: View {
                                 CopyAsMenuItems(customTemplates: customTemplates) { format, template, _ in
                                     copyAsRevision += 1
                                     copiedAs = copyFormatted(format, template)
+                                    if copiedAs {
+                                        copySuccessRevision &+= 1
+                                    }
                                 }
                             } label: {
                                 Image(systemName: copiedAs ? "checkmark" : "doc.on.clipboard")
@@ -163,6 +173,9 @@ struct HistoryPreviewView: View {
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             copiedAs = false
         }
+        .upicSensoryFeedback(.success, trigger: copySuccessRevision)
+        .upicSensoryFeedback(.selection, trigger: zoomHapticRevision)
+        .upicSensoryFeedback(.lightImpact, trigger: doubleTapZoomRevision)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             Task { await HistoryPreviewLoader.shared.clear() }
         }
@@ -194,7 +207,12 @@ struct HistoryPreviewView: View {
                         }.onEnded { value in
                             if zoom > 1 { offset = boundedOffset(in: geometry.size, adding: value.translation) }
                         })
-                        .onTapGesture(count: 2) { resetZoom(to: zoom > 1 ? 1 : 2) }
+                        .onTapGesture(count: 2) {
+                            resetZoom(to: zoom > 1 ? 1 : 2)
+                            #if os(iOS)
+                            doubleTapZoomRevision &+= 1
+                            #endif
+                        }
                 } else if !loading {
                     ContentUnavailableView {
                         Label(L10n.tr("无法预览图片"), systemImage: "photo.badge.exclamationmark")
@@ -246,7 +264,11 @@ struct HistoryPreviewView: View {
         #if os(iOS)
         let isCompact = horizontalSizeClass == .compact
         return HStack(spacing: isCompact ? 4 : 10) {
-            Button { resetZoom(to: max(1, zoom - 0.5)) } label: {
+            Button {
+                let target = max(1, zoom - 0.5)
+                if target != zoom { zoomHapticRevision &+= 1 }
+                resetZoom(to: target)
+            } label: {
                 Image(systemName: "minus.magnifyingglass")
                     .frame(minWidth: isCompact ? 26 : 30, minHeight: 32)
                     .contentShape(Rectangle())
@@ -269,7 +291,11 @@ struct HistoryPreviewView: View {
                     Text(zoom, format: .percent.precision(.fractionLength(0)))
                 }
 
-            Button { resetZoom(to: min(4, zoom + 0.5)) } label: {
+            Button {
+                let target = min(4, zoom + 0.5)
+                if target != zoom { zoomHapticRevision &+= 1 }
+                resetZoom(to: target)
+            } label: {
                 Image(systemName: "plus.magnifyingglass")
                     .frame(minWidth: isCompact ? 26 : 30, minHeight: 32)
                     .contentShape(Rectangle())
@@ -282,7 +308,10 @@ struct HistoryPreviewView: View {
             }
 
             if isCompact {
-                Button { resetZoom(to: 1) } label: {
+                Button {
+                    if zoom != 1 { zoomHapticRevision &+= 1 }
+                    resetZoom(to: 1)
+                } label: {
                     Image(systemName: "arrow.down.right.and.arrow.up.left")
                         .frame(minWidth: 26, minHeight: 32)
                         .contentShape(Rectangle())
@@ -294,7 +323,10 @@ struct HistoryPreviewView: View {
                     Label(L10n.tr("适应画面"), systemImage: "arrow.down.right.and.arrow.up.left")
                 }
             } else {
-                Button { resetZoom(to: 1) } label: {
+                Button {
+                    if zoom != 1 { zoomHapticRevision &+= 1 }
+                    resetZoom(to: 1)
+                } label: {
                     Text(L10n.tr("适应画面"))
                         .font(.subheadline)
                         .lineLimit(1)
@@ -312,33 +344,56 @@ struct HistoryPreviewView: View {
         .dynamicTypeSize(...DynamicTypeSize.large)
         .buttonStyle(.borderless)
         #else
-        HStack(spacing: 10) {
-            Button { resetZoom(to: max(1, zoom - 0.5)) } label: { Image(systemName: "minus.magnifyingglass") }
+        let canZoomOut = image != nil && zoom > 1
+        let canZoomIn = image != nil && zoom < 4
+        let canFit = image != nil && zoom != 1
+        return HStack(spacing: 6) {
+            Button { resetZoom(to: max(1, zoom - 0.5)) } label: {
+                Image(systemName: "minus.magnifyingglass")
+                    .opacity(canZoomOut ? 1 : 0.38)
+            }
                 .keyboardShortcut("-", modifiers: .command)
                 .help(L10n.tr("缩小图片"))
-                .disabled(image == nil || zoom <= 1)
+                .disabled(!canZoomOut)
                 .accessibilityLabel(L10n.tr("缩小图片"))
                 .accessibilityIdentifier("history.preview.zoomOut")
             Text(zoom, format: .percent.precision(.fractionLength(0)))
                 .font(.caption.monospacedDigit())
                 .frame(minWidth: 38)
                 .accessibilityIdentifier("history.preview.zoom")
-            Button { resetZoom(to: min(4, zoom + 0.5)) } label: { Image(systemName: "plus.magnifyingglass") }
+            Button { resetZoom(to: min(4, zoom + 0.5)) } label: {
+                Image(systemName: "plus.magnifyingglass")
+                    .opacity(canZoomIn ? 1 : 0.38)
+            }
                 .keyboardShortcut("+", modifiers: .command)
                 .help(L10n.tr("放大图片"))
-                .disabled(image == nil || zoom >= 4)
+                .disabled(!canZoomIn)
                 .accessibilityLabel(L10n.tr("放大图片"))
                 .accessibilityIdentifier("history.preview.zoomIn")
-            Button(L10n.tr("适应窗口")) { resetZoom(to: 1) }
+            Button { resetZoom(to: 1) } label: {
+                Text(L10n.tr("适应窗口"))
+                    .padding(.horizontal, 6)
+                    .opacity(canFit ? 1 : 0.38)
+            }
                 .keyboardShortcut("0", modifiers: .command)
-                .disabled(image == nil || zoom == 1)
+                .disabled(!canFit)
                 .accessibilityIdentifier("history.preview.fit")
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(MacIconButtonStyle(cornerRadius: 6, minSize: 24))
         #endif
     }
 
-    private func resetZoom(to value: CGFloat) { zoom = value; offset = .zero }
+    private func resetZoom(to value: CGFloat) {
+        if reduceMotion {
+            zoom = value
+            offset = .zero
+        } else {
+            withAnimation(.snappy(duration: 0.22)) {
+                zoom = value
+                offset = .zero
+            }
+        }
+    }
     private func boundedOffset(in size: CGSize, adding delta: CGSize? = nil) -> CGSize {
         let extra = delta ?? translation
         return CGSize(width: min(size.width * (currentZoom - 1) / 2,

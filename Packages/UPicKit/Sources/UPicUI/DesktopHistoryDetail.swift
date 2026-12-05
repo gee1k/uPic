@@ -136,7 +136,7 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                         .padding(10)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MacCardButtonStyle(.media, cornerRadius: MacTheme.cardRadius, hoverTint: UPicTheme.brandAzure))
                 .help(L10n.tr("预览图片"))
                 .accessibilityLabel(L10n.tr("预览图片"))
                 .accessibilityIdentifier("history.detail.preview")
