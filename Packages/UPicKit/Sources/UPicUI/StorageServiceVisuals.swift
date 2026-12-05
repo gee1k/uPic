@@ -157,6 +157,20 @@ struct StorageService: Identifiable, Hashable, Sendable {
         return .init(id: manifest.id, pluginID: manifest.id, name: manifest.name, subtitle: manifest.description, brand: brand)
     }
 
+    private static func configuredHost(from raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        if let host = URL(string: trimmed)?.host, !host.isEmpty {
+            return host
+        }
+        if !trimmed.contains("://"),
+           let host = URL(string: "https://\(trimmed)")?.host, !host.isEmpty {
+            return host
+        }
+        return nil
+    }
+
     func destinationSubtitle(for destination: Destination, state: ConfigurationState) -> String {
         let matchesServiceName = destination.name
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -164,13 +178,22 @@ struct StorageService: Identifiable, Hashable, Sendable {
         if state != .ready {
             return matchesServiceName ? state.label : "\(name) · \(state.label)"
         }
-        if let address = destination.configuration["publicBaseURL"],
-           let host = URL(string: address)?.host, !host.isEmpty {
+        if let host = Self.configuredHost(from: destination.configuration["publicBaseURL"]) {
+            return matchesServiceName ? host : "\(name) · \(host)"
+        }
+        if let host = Self.configuredHost(from: destination.configuration["customBaseURL"]) {
+            return matchesServiceName ? host : "\(name) · \(host)"
+        }
+        if let owner = destination.configuration["owner"]?.trimmingCharacters(in: .whitespacesAndNewlines), !owner.isEmpty,
+           let repo = destination.configuration["repo"]?.trimmingCharacters(in: .whitespacesAndNewlines), !repo.isEmpty {
+            let repoSlug = "\(owner)/\(repo)"
+            return matchesServiceName ? repoSlug : "\(name) · \(repoSlug)"
+        }
+        if let host = Self.configuredHost(from: destination.configuration["domain"]) {
             return matchesServiceName ? host : "\(name) · \(host)"
         }
         if matchesServiceName,
-           let endpoint = destination.configuration["endpoint"],
-           let host = URL(string: endpoint)?.host, !host.isEmpty {
+           let host = Self.configuredHost(from: destination.configuration["endpoint"]) {
             return host
         }
         return name

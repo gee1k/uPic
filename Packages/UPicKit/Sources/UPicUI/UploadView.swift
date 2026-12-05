@@ -247,7 +247,16 @@ struct UploadView: View {
         .help(L10n.tr("管理本机上传任务")).accessibilityIdentifier("upload.taskActions")
     }
 
+    private var isTargetPickerInteractionBlocked: Bool {
+        #if os(iOS)
+        isPreparingInput
+        #else
+        model.isPreparingFileSelection
+        #endif
+    }
+
     private func pasteClipboard() {
+        guard !isTargetPickerInteractionBlocked else { return }
         let selection = model.captureUploadSelection()
         Task { await model.paste(selection: selection) }
     }
@@ -340,10 +349,15 @@ struct UploadView: View {
     }
 
     private var iosWorkbench: some View {
-        ScrollView {
+        let visuallyDisableTargetPicker = UploadPreparationPresentation.shouldVisuallyDisableTargetPicker(
+            isPhotoPreparationVisible: photoSelection.isPreparing && showPhotoPreparationDock,
+            isDropPreparationVisible: activeDropCoordinator.isPreparing && showDropPreparationDock
+        )
+        return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 targetPicker
-                    .disabled(isPreparingInput)
+                    .allowsHitTesting(!isPreparingInput)
+                    .disabled(visuallyDisableTargetPicker)
                     .padding(16)
                     .iosFlagshipCard()
 
@@ -550,11 +564,15 @@ struct UploadView: View {
             .padding(.top, 2)
         }
         .opacity(visuallyDimmed ? 0.52 : 1.0)
-        .disabled(interactionDisabled)
+        .allowsHitTesting(!interactionDisabled)
+        .disabled(visuallyDimmed)
     }
 
     private var iosFileTile: some View {
-        Button { model.requestFileSelection() } label: {
+        Button {
+            guard !isPreparingInput else { return }
+            model.requestFileSelection()
+        } label: {
             iosSecondaryActionTile(
                 title: L10n.tr("选择文件"),
                 subtitle: L10n.tr("文档与任意格式"),
@@ -585,7 +603,10 @@ struct UploadView: View {
     }
 
     private var iosRemoteURLTile: some View {
-        Button { showingRemoteURLSheet = true } label: {
+        Button {
+            guard !isPreparingInput else { return }
+            showingRemoteURLSheet = true
+        } label: {
             iosSecondaryActionTile(
                 title: L10n.tr("从网址上传"),
                 subtitle: L10n.tr("下载并转存网络文件"),
@@ -599,7 +620,10 @@ struct UploadView: View {
     }
 
     private var iosRemoteURLBar: some View {
-        Button { showingRemoteURLSheet = true } label: {
+        Button {
+            guard !isPreparingInput else { return }
+            showingRemoteURLSheet = true
+        } label: {
             HStack(spacing: 12) {
                 IOSTintedSymbolBadge(symbol: "link.badge.plus", color: .orange, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
@@ -958,7 +982,8 @@ struct UploadView: View {
     private var targetPicker: some View {
         let generation = model.snapshotGeneration
         let selection = Binding<UUID?>(get: { model.selectedDestinationID }, set: { id in
-            guard let generation, generation == model.snapshotGeneration,
+            guard !isTargetPickerInteractionBlocked,
+                  let generation, generation == model.snapshotGeneration,
                   id == nil || model.destinations.contains(where: { $0.id == id }) else { return }
             model.selectedDestinationID = id
         })
@@ -969,8 +994,14 @@ struct UploadView: View {
                     ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
                 }.pickerStyle(.inline)
                 Divider()
-                Button(L10n.tr("添加上传目标"), systemImage: "plus") { adding = true }
-                Button(L10n.tr("管理上传目标"), systemImage: "slider.horizontal.3", action: addDestination)
+                Button(L10n.tr("添加上传目标"), systemImage: "plus") {
+                    guard !isTargetPickerInteractionBlocked else { return }
+                    adding = true
+                }
+                Button(L10n.tr("管理上传目标"), systemImage: "slider.horizontal.3") {
+                    guard !isTargetPickerInteractionBlocked else { return }
+                    addDestination()
+                }
             } label: {
                 HStack(spacing: 12) {
                     if let destination {
@@ -1122,27 +1153,44 @@ struct UploadView: View {
 
     #if os(macOS)
     private var macWorkbench: some View {
-        VStack(spacing: 0) {
+        let visuallyDisableSelectionControls = UploadPreparationPresentation.shouldVisuallyDisableMacSelectionControls(
+            isPreparingFileSelection: model.isPreparingFileSelection,
+            showSlowAuthSpinner: showSlowAuthSpinner
+        )
+        return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 targetPicker.fixedSize(horizontal: true, vertical: false)
-                    .disabled(model.isPreparingFileSelection)
+                    .allowsHitTesting(!model.isPreparingFileSelection)
+                    .disabled(visuallyDisableSelectionControls)
                 Spacer(minLength: 16)
                 HStack(spacing: 8) {
                     if let captureScreenshot {
-                        Button { captureScreenshot() } label: {
+                        Button {
+                            guard !model.isPreparingFileSelection else { return }
+                            captureScreenshot()
+                        } label: {
                             Label(L10n.tr("截图"), systemImage: "camera.viewfinder")
                         }
                         .help(MacKeyboardShortcuts.shared.displayText(for: .screenshot).map { L10n.tr("截图并上传（\($0)）") } ?? L10n.tr("截图并上传…"))
-                        .disabled(!targetIsReady || model.isPreparingFileSelection)
+                        .disabled(!targetIsReady || visuallyDisableSelectionControls)
                     }
-                    Button(L10n.tr("粘贴"), systemImage: "doc.on.clipboard") { pasteClipboard() }
+                    Button(L10n.tr("粘贴"), systemImage: "doc.on.clipboard") {
+                        guard !model.isPreparingFileSelection else { return }
+                        pasteClipboard()
+                    }
                         .help(MacKeyboardShortcuts.shared.displayText(for: .paste).map { L10n.tr("粘贴并上传（\($0)）") } ?? L10n.tr("粘贴并上传"))
-                        .disabled(!targetIsReady || model.isPreparingFileSelection)
-                    Button(L10n.tr("网址"), systemImage: "link.badge.plus") { showingRemoteURLSheet = true }
+                        .disabled(!targetIsReady || visuallyDisableSelectionControls)
+                    Button(L10n.tr("网址"), systemImage: "link.badge.plus") {
+                        guard !model.isPreparingFileSelection else { return }
+                        showingRemoteURLSheet = true
+                    }
                         .help(L10n.tr("从网络链接转存…"))
-                        .disabled(!targetIsReady || model.isPreparingFileSelection || model.isDownloadingRemoteURL)
+                        .disabled(!targetIsReady || visuallyDisableSelectionControls || model.isDownloadingRemoteURL)
                         .accessibilityIdentifier("upload.fromURL")
-                    Button { model.requestFileSelection() } label: {
+                    Button {
+                        guard !model.isPreparingFileSelection else { return }
+                        model.requestFileSelection()
+                    } label: {
                         if model.isPreparingFileSelection && showSlowAuthSpinner {
                             HStack(spacing: 6) {
                                 ProgressView()
@@ -1155,8 +1203,9 @@ struct UploadView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(UPicTheme.brandAzure)
-                    .disabled(!targetIsReady || model.isPreparingFileSelection)
+                    .disabled(!targetIsReady || visuallyDisableSelectionControls)
                 }
+                .allowsHitTesting(!model.isPreparingFileSelection)
                 .controlSize(.regular)
                 .padding(.top, 9)
             }
@@ -2907,6 +2956,20 @@ enum UploadPreparationPresentation {
         isDropPreparationVisible: Bool
     ) -> Bool {
         !targetIsReady || isPhotoPreparationVisible || isDropPreparationVisible
+    }
+
+    static func shouldVisuallyDisableTargetPicker(
+        isPhotoPreparationVisible: Bool,
+        isDropPreparationVisible: Bool
+    ) -> Bool {
+        isPhotoPreparationVisible || isDropPreparationVisible
+    }
+
+    static func shouldVisuallyDisableMacSelectionControls(
+        isPreparingFileSelection: Bool,
+        showSlowAuthSpinner: Bool
+    ) -> Bool {
+        isPreparingFileSelection && showSlowAuthSpinner
     }
 }
 

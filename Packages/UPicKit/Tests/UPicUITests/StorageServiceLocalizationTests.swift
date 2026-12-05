@@ -93,6 +93,46 @@ struct StorageServiceLocalizationTests {
         )
         #expect(r2.destinationSubtitle(for: customNamed, state: .ready) == "Cloudflare R2 · assets.example.com")
         #expect(r2.destinationSubtitle(for: customNamed, state: .missing) == "Cloudflare R2 · \(ConfigurationState.missing.label)")
+
+        let github = StorageService.presets.first { $0.id == "github" }!
+        let defaultGitHub = Destination(
+            name: "GitHub",
+            pluginID: "app.upic.github",
+            configuration: [
+                "owner": "gee1k",
+                "repo": "images"
+            ]
+        )
+        #expect(github.destinationSubtitle(for: defaultGitHub, state: .ready) == "gee1k/images")
+
+        let customGitHub = Destination(
+            name: "Blog Repo",
+            pluginID: "app.upic.github",
+            configuration: [
+                "owner": "gee1k",
+                "repo": "images"
+            ]
+        )
+        #expect(github.destinationSubtitle(for: customGitHub, state: .ready) == "GitHub · gee1k/images")
+
+        let customDomainGitHub = Destination(
+            name: "GitHub",
+            pluginID: "app.upic.github",
+            configuration: [
+                "owner": "gee1k",
+                "repo": "images",
+                "customBaseURL": "https://img.example.com/blog"
+            ]
+        )
+        #expect(github.destinationSubtitle(for: customDomainGitHub, state: .ready) == "img.example.com")
+
+        let see = StorageService.presets.first { $0.id == "see" }!
+        let defaultSee = Destination(
+            name: "S.EE",
+            pluginID: "app.upic.see",
+            configuration: ["domain": "i.see.li"]
+        )
+        #expect(see.destinationSubtitle(for: defaultSee, state: .ready) == "i.see.li")
     }
 
     private func package(id: String, name: String, displayName: String, description: String) -> PluginPackage {

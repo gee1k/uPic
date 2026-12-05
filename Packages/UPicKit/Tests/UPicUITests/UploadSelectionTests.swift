@@ -675,6 +675,30 @@ final class UploadSelectionTests: XCTestCase {
             isPhotoPreparationVisible: false,
             isDropPreparationVisible: false
         ))
+        XCTAssertFalse(UploadPreparationPresentation.shouldVisuallyDisableTargetPicker(
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: false
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldVisuallyDisableTargetPicker(
+            isPhotoPreparationVisible: true,
+            isDropPreparationVisible: false
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldVisuallyDisableTargetPicker(
+            isPhotoPreparationVisible: false,
+            isDropPreparationVisible: true
+        ))
+        XCTAssertFalse(UploadPreparationPresentation.shouldVisuallyDisableMacSelectionControls(
+            isPreparingFileSelection: true,
+            showSlowAuthSpinner: false
+        ))
+        XCTAssertFalse(UploadPreparationPresentation.shouldVisuallyDisableMacSelectionControls(
+            isPreparingFileSelection: false,
+            showSlowAuthSpinner: true
+        ))
+        XCTAssertTrue(UploadPreparationPresentation.shouldVisuallyDisableMacSelectionControls(
+            isPreparingFileSelection: true,
+            showSlowAuthSpinner: true
+        ))
         XCTAssertEqual(UploadPreparationPresentation.contentPreparationGraceDelay, .milliseconds(200))
         XCTAssertEqual(UploadPreparationPresentation.slowAuthSpinnerDelay, .milliseconds(350))
     }
