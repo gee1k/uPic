@@ -17,6 +17,10 @@ struct HistoryPreviewRequest: Equatable, Sendable {
         self.url = url
     }
 
+    private static let supportedImageTypeIdentifiers: Set<String> = Set(
+        (CGImageSourceCopyTypeIdentifiers() as? [String]) ?? []
+    )
+
     static func supports(_ record: UploadRecord) -> Bool {
         let mime = record.mimeType.lowercased().split(separator: ";", omittingEmptySubsequences: false)
             .first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
@@ -27,7 +31,7 @@ struct HistoryPreviewRequest: Equatable, Sendable {
             ? UTType(filenameExtension: (record.filename as NSString).pathExtension.lowercased())
             : declaredType
         guard let type, type.conforms(to: .image) else { return false }
-        return (CGImageSourceCopyTypeIdentifiers() as? [String] ?? []).contains(type.identifier)
+        return Self.supportedImageTypeIdentifiers.contains(type.identifier)
     }
 
     static func isPublicLink(_ url: URL) -> Bool {
@@ -68,10 +72,10 @@ actor HistoryPreviewLoader {
     private var cache: [URL: Entry] = [:]
     private let cacheBudget: Int
     private let limits: HistoryPreviewLimits
-    private let configuration: @Sendable () -> URLSessionConfiguration
+    private let configuration: (@Sendable () -> URLSessionConfiguration)?
 
     init(limits: HistoryPreviewLimits = .init(), cacheBudget: Int = 32 * 1024 * 1024,
-         configuration: @escaping @Sendable () -> URLSessionConfiguration = { .ephemeral }) {
+         configuration: (@Sendable () -> URLSessionConfiguration)? = nil) {
         self.limits = limits
         self.cacheBudget = max(0, cacheBudget)
         self.configuration = configuration
@@ -84,7 +88,8 @@ actor HistoryPreviewLoader {
             entry.accessed = .now; cache[request.url] = entry
             return entry.image
         }
-        let operation = HistoryPreviewDownload(url: request.url, limits: limits, configuration: configuration())
+        let router = HistoryPreviewSessionRouter.resolve(limits: limits, configuration: configuration)
+        let operation = HistoryPreviewDownload(url: request.url, limits: limits, router: router)
         let bytes = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in operation.start(continuation) }
         } onCancel: { operation.cancel() }
@@ -100,6 +105,13 @@ actor HistoryPreviewLoader {
 
     func clear() { cache.removeAll() }
     var cachedImageCount: Int { cache.count }
+
+    static func usesSharedSession(
+        limits: HistoryPreviewLimits = .init(),
+        configuration: (@Sendable () -> URLSessionConfiguration)? = nil
+    ) -> Bool {
+        HistoryPreviewSessionRouter.resolve(limits: limits, configuration: configuration) === HistoryPreviewSessionRouter.shared
+    }
 
     /// Local thumbnails also decode away from MainActor and have a strict byte/pixel budget.
     static func thumbnail(_ data: Data) async -> HistoryPreviewImage? {
@@ -145,84 +157,203 @@ actor HistoryPreviewLoader {
     }
 }
 
-/// Collects URLSession chunks with a byte cap before appending them. Cancellation resumes the
-/// awaiting task immediately and invalidates the underlying session, including during setup.
-private final class HistoryPreviewDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let url: URL
-    private let limits: HistoryPreviewLimits
-    private let configuration: URLSessionConfiguration
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Data, any Error>?
-    private var session: URLSession?
-    private var buffer = Data()
-    private var finished = false
-    private var redirects = 0
+/// Shares a single ephemeral `URLSession` across production preview downloads so
+/// opening previews reuses connections instead of creating and tearing down a new
+/// session per image. Custom `protocolClasses` (e.g. test harnesses) or non-default
+/// resource timeouts receive an isolated session that invalidates on completion.
+private final class HistoryPreviewSessionRouter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private static let defaultTimeout = HistoryPreviewLimits().timeout
+    private static let defaultProtocolClassNames: [String] =
+        (URLSessionConfiguration.ephemeral.protocolClasses ?? []).map { NSStringFromClass($0) }
 
-    init(url: URL, limits: HistoryPreviewLimits, configuration: URLSessionConfiguration) {
-        self.url = url; self.limits = limits; self.configuration = configuration
-    }
+    static let shared = HistoryPreviewSessionRouter(
+        configuration: .ephemeral,
+        timeout: defaultTimeout,
+        invalidatesOnFinish: false
+    )
 
-    func start(_ continuation: CheckedContinuation<Data, any Error>) {
-        let task: URLSessionDataTask? = lock.withLock {
-            guard !finished else { return nil }
-            self.continuation = continuation
-            configuration.httpCookieStorage = nil
-            configuration.httpShouldSetCookies = false
-            configuration.urlCredentialStorage = nil
-            configuration.urlCache = nil
-            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            configuration.timeoutIntervalForRequest = limits.timeout
-            configuration.timeoutIntervalForResource = limits.timeout
-            let queue = OperationQueue()
-            queue.maxConcurrentOperationCount = 1
-            let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
-            self.session = session
-            var request = URLRequest(url: url)
-            request.setValue("image/*, application/octet-stream;q=0.5", forHTTPHeaderField: "Accept")
-            return session.dataTask(with: request)
+    static func resolve(
+        limits: HistoryPreviewLimits,
+        configuration: (@Sendable () -> URLSessionConfiguration)?
+    ) -> HistoryPreviewSessionRouter {
+        guard let configuration else {
+            if limits.timeout == defaultTimeout {
+                return .shared
+            }
+            return HistoryPreviewSessionRouter(
+                configuration: .ephemeral,
+                timeout: limits.timeout,
+                invalidatesOnFinish: true
+            )
         }
-        if let task { task.resume() } else { continuation.resume(throwing: CancellationError()) }
+        let custom = configuration()
+        let protocolNames = (custom.protocolClasses ?? []).map { NSStringFromClass($0) }
+        if protocolNames == defaultProtocolClassNames && limits.timeout == defaultTimeout {
+            return .shared
+        }
+        return HistoryPreviewSessionRouter(
+            configuration: custom,
+            timeout: limits.timeout,
+            invalidatesOnFinish: true
+        )
     }
 
-    func cancel() { finish(.failure(CancellationError())) }
+    let invalidatesOnFinish: Bool
+    private let lock = NSLock()
+    private var downloads: [Int: HistoryPreviewDownload] = [:]
+    private var session: URLSession!
+
+    private init(configuration: URLSessionConfiguration, timeout: TimeInterval, invalidatesOnFinish: Bool) {
+        self.invalidatesOnFinish = invalidatesOnFinish
+        super.init()
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        self.session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+    }
+
+    func makeTask(for download: HistoryPreviewDownload, request: URLRequest) -> URLSessionDataTask {
+        let task = session.dataTask(with: request)
+        lock.withLock {
+            downloads[task.taskIdentifier] = download
+        }
+        return task
+    }
+
+    func detach(taskIdentifier: Int) {
+        _ = lock.withLock {
+            downloads.removeValue(forKey: taskIdentifier)
+        }
+    }
+
+    func invalidateAndCancel() {
+        guard invalidatesOnFinish else { return }
+        session.invalidateAndCancel()
+    }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                     didReceive response: URLResponse,
                     completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        guard let download = lock.withLock({ downloads[dataTask.taskIdentifier] }) else {
+            completionHandler(.cancel)
+            return
+        }
+        download.handleResponse(response, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let download = lock.withLock({ downloads[dataTask.taskIdentifier] }) else { return }
+        download.handleData(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        guard let download = lock.withLock({ downloads.removeValue(forKey: task.taskIdentifier) }) else { return }
+        download.handleCompletion(error: error)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard let download = lock.withLock({ downloads[task.taskIdentifier] }) else {
+            completionHandler(nil)
+            return
+        }
+        download.handleRedirect(response: response, newRequest: request, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard let download = lock.withLock({ downloads[task.taskIdentifier] }) else {
+            completionHandler(.rejectProtectionSpace, nil)
+            return
+        }
+        download.handleChallenge(challenge, completionHandler: completionHandler)
+    }
+}
+
+/// Collects URLSession chunks with a byte cap before appending them. Cancellation resumes the
+/// awaiting task immediately and cancels the underlying data task (and invalidates isolated
+/// custom-protocol sessions), including during setup.
+private final class HistoryPreviewDownload: @unchecked Sendable {
+    private let url: URL
+    private let limits: HistoryPreviewLimits
+    private let router: HistoryPreviewSessionRouter
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, any Error>?
+    private var task: URLSessionDataTask?
+    private var buffer = Data()
+    private var finished = false
+    private var redirects = 0
+
+    init(url: URL, limits: HistoryPreviewLimits, router: HistoryPreviewSessionRouter) {
+        self.url = url
+        self.limits = limits
+        self.router = router
+    }
+
+    func start(_ continuation: CheckedContinuation<Data, any Error>) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = limits.timeout
+        request.setValue("image/*, application/octet-stream;q=0.5", forHTTPHeaderField: "Accept")
+        let task: URLSessionDataTask? = lock.withLock {
+            guard !finished else { return nil }
+            self.continuation = continuation
+            let task = router.makeTask(for: self, request: request)
+            self.task = task
+            return task
+        }
+        if let task {
+            task.resume()
+        } else {
+            router.invalidateAndCancel()
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    func cancel() { finish(.failure(CancellationError()), cancelTask: true) }
+
+    func handleResponse(_ response: URLResponse,
+                        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
         guard let response = response as? HTTPURLResponse else {
-            finish(.failure(HistoryPreviewError.invalidResponse)); completionHandler(.cancel); return
+            finish(.failure(HistoryPreviewError.invalidResponse), cancelTask: true); completionHandler(.cancel); return
         }
         guard (200...299).contains(response.statusCode) else {
-            finish(.failure(HistoryPreviewError.httpStatus(response.statusCode))); completionHandler(.cancel); return
+            finish(.failure(HistoryPreviewError.httpStatus(response.statusCode)), cancelTask: true); completionHandler(.cancel); return
         }
         let mime = response.mimeType?.lowercased()
         guard mime == nil || mime?.hasPrefix("image/") == true || mime == "application/octet-stream" else {
-            finish(.failure(HistoryPreviewError.unexpectedContent)); completionHandler(.cancel); return
+            finish(.failure(HistoryPreviewError.unexpectedContent), cancelTask: true); completionHandler(.cancel); return
         }
         guard response.expectedContentLength <= Int64(limits.maximumDownloadBytes) else {
-            finish(.failure(HistoryPreviewError.tooLarge)); completionHandler(.cancel); return
+            finish(.failure(HistoryPreviewError.tooLarge), cancelTask: true); completionHandler(.cancel); return
         }
         completionHandler(lock.withLock { finished } ? .cancel : .allow)
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    func handleData(_ data: Data) {
         let oversized = lock.withLock {
             guard !finished else { return false }
             guard data.count <= limits.maximumDownloadBytes - buffer.count else { return true }
             buffer.append(data)
             return false
         }
-        if oversized { finish(.failure(HistoryPreviewError.tooLarge)) }
+        if oversized { finish(.failure(HistoryPreviewError.tooLarge), cancelTask: true) }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        if let error { finish(.failure(error)) }
-        else { finish(.success(lock.withLock { buffer })) }
+    func handleCompletion(error: (any Error)?) {
+        if let error { finish(.failure(error), cancelTask: false) }
+        else { finish(.success(lock.withLock { buffer }), cancelTask: false) }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+    func handleRedirect(response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         let allowed = lock.withLock {
             redirects += 1
             return !finished && redirects <= 3
@@ -230,26 +361,29 @@ private final class HistoryPreviewDownload: NSObject, URLSessionDataDelegate, @u
                 && !(response.url?.scheme == "https" && request.url?.scheme == "http")
         }
         if allowed { completionHandler(request) }
-        else { finish(.failure(HistoryPreviewError.redirectRejected)); completionHandler(nil) }
+        else { finish(.failure(HistoryPreviewError.redirectRejected), cancelTask: true); completionHandler(nil) }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+    func handleChallenge(_ challenge: URLAuthenticationChallenge,
+                         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
             completionHandler(.performDefaultHandling, nil)
         } else { completionHandler(.rejectProtectionSpace, nil) }
     }
 
-    private func finish(_ result: Result<Data, any Error>) {
-        let pending: (CheckedContinuation<Data, any Error>?, URLSession?) = lock.withLock {
+    private func finish(_ result: Result<Data, any Error>, cancelTask: Bool) {
+        let pending: (CheckedContinuation<Data, any Error>?, URLSessionDataTask?) = lock.withLock {
             guard !finished else { return (nil, nil) }
             finished = true
-            let pending = (continuation, session)
-            continuation = nil; session = nil; buffer = Data()
+            let pending = (continuation, task)
+            continuation = nil; task = nil; buffer = Data()
             return pending
         }
-        pending.1?.invalidateAndCancel()
+        if let task = pending.1 {
+            router.detach(taskIdentifier: task.taskIdentifier)
+            if cancelTask { task.cancel() }
+        }
+        router.invalidateAndCancel()
         pending.0?.resume(with: result)
     }
 }

@@ -42,6 +42,14 @@ struct OutputTemplateDraft: Equatable {
     }
 }
 
+private struct UTF8StringKey: Equatable {
+    let value: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.value.utf8.elementsEqual(rhs.value.utf8)
+    }
+}
+
 struct OutputTemplateEditor: View {
     let model: AppModel
     let template: String
@@ -186,7 +194,6 @@ struct OutputTemplateEditor: View {
                         .accessibilityLabel(renderedPreview)
                         .accessibilityValue(renderedPreview)
                         .accessibilityIdentifier("settings.outputTemplate.preview")
-                        .id(Data(renderedPreview.utf8))
                 }
             }
             if !OutputFormat.isValidCustomTemplate(template) {
@@ -247,8 +254,9 @@ struct OutputTemplateEditor: View {
                 .padding(.top, 2)
             #endif
         }
-        .onChange(of: Data(template.utf8)) { _, _ in draft.receive(template) }
-        .onChange(of: Data(draft.text.utf8)) { _, _ in if draft.isModified { savedMessage = false } }
+        .onChange(of: UTF8StringKey(value: template)) { _, _ in draft.receive(template) }
+        .onChange(of: draft.text) { _, _ in if draft.isModified { savedMessage = false } }
+        .onChange(of: draft.isModified) { _, isModified in if isModified { savedMessage = false } }
     }
 
     #if !os(macOS)

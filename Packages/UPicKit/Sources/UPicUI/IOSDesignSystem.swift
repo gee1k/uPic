@@ -162,6 +162,11 @@ private struct IOSFlagshipCardModifier: ViewModifier {
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(UPicTheme.surface)
+                    .shadow(
+                        color: colorScheme == .dark ? .clear : .black.opacity(0.035),
+                        radius: 10,
+                        y: 3
+                    )
             )
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -170,11 +175,6 @@ private struct IOSFlagshipCardModifier: ViewModifier {
                         lineWidth: 0.5
                     )
             }
-            .shadow(
-                color: colorScheme == .dark ? .clear : .black.opacity(0.035),
-                radius: 10,
-                y: 3
-            )
     }
 }
 

@@ -73,19 +73,22 @@ struct LegacyImportView: View {
     @State private var cleaningUp = false
     @State private var confirmingCleanup = false
     @State private var readTask: Task<Void, Never>?
+    @State private var previewTask: Task<Void, Never>?
     @State private var probeTask: Task<Void, Never>?
     @State private var readRevision = UUID()
+    @State private var previewRevision = UUID()
+    @State private var existingItemCountInPreview = 0
     @State private var didAutoLoad = false
     @State private var registeredErrorPresenter = false
 
-    private var isLoadingOrImporting: Bool { busy || cleaningUp || readTask != nil }
+    private var isLoadingOrImporting: Bool { busy || cleaningUp || readTask != nil || previewTask != nil }
 
     private func canOfferCleanup(for summary: LegacyOnDeviceSummary) -> Bool {
         completed != nil || !model.destinations.isEmpty || !model.records.isEmpty || !summary.hasImportableData
     }
 
     private func formattedByteCount(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+        CompressionSavingsFormatter.formatByteCount(max(0, bytes))
     }
 
     private var selectedFileName: String? {
@@ -93,13 +96,22 @@ struct LegacyImportView: View {
         return nil
     }
 
-    private var existingItemCountInPreview: Int {
-        guard let preview else { return 0 }
+    private func setPreview(_ newPreview: LegacyImportPreview?) {
+        preview = newPreview
+        recomputeExistingItemCount(for: newPreview)
+    }
+
+    private func recomputeExistingItemCount(for targetPreview: LegacyImportPreview? = nil) {
+        let activePreview = targetPreview ?? preview
+        guard let activePreview else {
+            existingItemCountInPreview = 0
+            return
+        }
         let existingDestinations = Set(model.destinations.map(\.id))
         let existingRecords = Set(model.records.map(\.id))
-        let matchedDestinations = preview.destinations.filter { existingDestinations.contains($0.id) }.count
-        let matchedRecords = preview.records.filter { existingRecords.contains($0.id) }.count
-        return matchedDestinations + matchedRecords
+        let matchedDestinations = activePreview.destinations.reduce(0) { $0 + (existingDestinations.contains($1.id) ? 1 : 0) }
+        let matchedRecords = activePreview.records.reduce(0) { $0 + (existingRecords.contains($1.id) ? 1 : 0) }
+        existingItemCountInPreview = matchedDestinations + matchedRecords
     }
 
     var body: some View {
@@ -620,10 +632,14 @@ struct LegacyImportView: View {
         ImportLifecycle(choosing: $choosing, confirmingCleanup: $confirmingCleanup,
                         cleanupMessage: onDeviceSummary.map(cleanupConfirmationMessage(for:)) ?? "",
                         isLoadingOrImporting: isLoadingOrImporting,
-                        snapshotGeneration: model.snapshotGeneration, onFileSelected: loadFile,
+                        snapshotGeneration: model.snapshotGeneration,
+                        destinations: model.destinations,
+                        records: model.records,
+                        onFileSelected: loadFile,
                         onConfirmCleanup: { Task { await performOnDeviceCleanup() } },
                         onAppear: handleAppear,
                         onGenerationChanged: resetForAccountChange, onEpochChanged: updatePreview,
+                        onLibraryChanged: { recomputeExistingItemCount() },
                         onDisappear: handleDisappear, epoch: epoch)
     }
 
@@ -670,13 +686,13 @@ struct LegacyImportView: View {
                 guard !Task.isCancelled, readRevision == revision else { return }
                 data = nil
                 source = .onDevice
-                preview = loaded
+                setPreview(loaded)
                 error = nil
                 completed = nil
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled, readRevision == revision else { return }
-                preview = nil; data = nil; source = .none; completed = nil
+                setPreview(nil); data = nil; source = .none; completed = nil
                 self.error = error.localizedDescription
             }
         }
@@ -689,7 +705,7 @@ struct LegacyImportView: View {
         catch let error as CocoaError where error.code == .userCancelled { return }
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError { return }
         catch {
-            preview = nil; data = nil; source = .none; completed = nil
+            setPreview(nil); data = nil; source = .none; completed = nil
             self.error = error.localizedDescription
             return
         }
@@ -705,7 +721,7 @@ struct LegacyImportView: View {
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled, readRevision == revision else { return }
-                preview = nil; data = nil; source = .none; completed = nil
+                setPreview(nil); data = nil; source = .none; completed = nil
                 self.error = error.localizedDescription
             }
         }
@@ -714,22 +730,52 @@ struct LegacyImportView: View {
     private func resetForAccountChange(_ newGeneration: UUID?) {
         cancelPendingWork()
         generation = newGeneration
-        preview = nil; data = nil; source = .none; error = nil; completed = nil
+        setPreview(nil); data = nil; source = .none; error = nil; completed = nil
         if onDeviceSummary == nil { startOnDeviceProbe() }
     }
 
     private func cancelPendingWork() {
         readRevision = UUID()
+        previewRevision = UUID()
         readTask?.cancel(); readTask = nil
+        previewTask?.cancel(); previewTask = nil
         probeTask?.cancel(); probeTask = nil
     }
 
     private func updatePreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        previewRevision = UUID()
         guard let data else { return }
-        do {
-            preview = try LegacyMigration.preview(json: data, numericDateEpoch: epoch == "unix" ? .unix : epoch == "apple" ? .appleReference : nil)
-            error = nil; completed = nil
-        } catch { preview = nil; self.error = error.localizedDescription }
+        let numericDateEpoch: LegacyNumericDateEpoch? =
+            epoch == "unix" ? .unix : epoch == "apple" ? .appleReference : nil
+        let revision = previewRevision
+        setPreview(nil)
+        error = nil
+        completed = nil
+        previewTask = Task {
+            defer { if previewRevision == revision { previewTask = nil } }
+            let parsing = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                return try LegacyMigration.preview(json: data, numericDateEpoch: numericDateEpoch)
+            }
+            do {
+                let parsed = try await withTaskCancellationHandler {
+                    try await parsing.value
+                } onCancel: {
+                    parsing.cancel()
+                }
+                guard !Task.isCancelled, previewRevision == revision else { return }
+                setPreview(parsed)
+                error = nil
+                completed = nil
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, previewRevision == revision else { return }
+                setPreview(nil)
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     private func performImport() async {
@@ -742,7 +788,7 @@ struct LegacyImportView: View {
             let report = try await model.store.importLegacy(preview, expectedGeneration: generation)
             guard generation == model.snapshotGeneration else { return }
             completed = L10n.tr("已导入 \(report.destinations) 个目标、\(report.records) 条历史；跳过 \(report.skippedExisting) 个已有项目。")
-            self.preview = nil; data = nil; await model.refresh()
+            setPreview(nil); data = nil; await model.refresh()
         } catch {
             if generation == model.snapshotGeneration { self.error = error.localizedDescription }
         }
@@ -756,7 +802,7 @@ struct LegacyImportView: View {
             let report = try await LegacyOnDeviceReader.remove()
             onDeviceSummary = nil
             if source == .onDevice {
-                preview = nil
+                setPreview(nil)
                 source = .none
             }
             if report.reclaimedBytes > 0 {
@@ -777,11 +823,14 @@ struct LegacyImportView: View {
         let cleanupMessage: String
         let isLoadingOrImporting: Bool
         let snapshotGeneration: UUID?
+        let destinations: [Destination]
+        let records: [UploadRecord]
         let onFileSelected: (Result<URL, Error>) -> Void
         let onConfirmCleanup: () -> Void
         let onAppear: () -> Void
         let onGenerationChanged: (UUID?) -> Void
         let onEpochChanged: () -> Void
+        let onLibraryChanged: () -> Void
         let onDisappear: () -> Void
         let epoch: String
 
@@ -813,6 +862,8 @@ struct LegacyImportView: View {
                 .onChange(of: snapshotGeneration) { oldGeneration, newGeneration in
                     if oldGeneration != newGeneration { onGenerationChanged(newGeneration) }
                 }
+                .onChange(of: destinations) { _, _ in onLibraryChanged() }
+                .onChange(of: records) { _, _ in onLibraryChanged() }
                 .onChange(of: epoch) { _, _ in onEpochChanged() }
                 .onDisappear(perform: onDisappear)
         }

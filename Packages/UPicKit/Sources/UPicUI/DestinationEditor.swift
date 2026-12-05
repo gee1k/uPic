@@ -146,22 +146,52 @@ struct DestinationEditor: View {
         saving || (!embedded && hasUnsavedInput)
         #endif
     }
+    private struct ResolvedContext {
+        let plugin: PluginPackage?
+        let localizedFieldsByID: [String: PluginField]
+        let service: StorageService?
+        let connectionFields: [PluginField]
+        let secretFields: [PluginField]
+    }
+
     private var plugin: PluginPackage? { model.plugins.first { $0.manifest.id == pluginID } }
     private var service: StorageService? { selectedService ?? existing.map { StorageService.identify($0, plugin: plugin) } }
-    private var connectionFields: [PluginField] {
-        DestinationFieldPolicy.visibleConnectionFields(for: plugin, service: service, values: values)
-    }
-    private var secretFields: [PluginField] {
-        DestinationFieldPolicy.visibleSecretFields(for: plugin, pluginID: pluginID, values: values)
+
+    private func resolveContext() -> ResolvedContext {
+        let resolvedPlugin = plugin
+        let localizedManifest = resolvedPlugin?.localizedManifest()
+        let localizedFields = localizedManifest?.fields ?? []
+        let localizedFieldsByID = Dictionary(localizedFields.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let resolvedService = selectedService ?? existing.map {
+            StorageService.identify($0, localizedManifest: localizedManifest)
+        }
+        let connectionFields = DestinationFieldPolicy.visibleConnectionFields(
+            for: localizedFields,
+            service: resolvedService,
+            values: values
+        )
+        let secretFields = DestinationFieldPolicy.visibleSecretFields(
+            for: localizedFields,
+            pluginID: pluginID,
+            values: values
+        )
+        return ResolvedContext(
+            plugin: resolvedPlugin,
+            localizedFieldsByID: localizedFieldsByID,
+            service: resolvedService,
+            connectionFields: connectionFields,
+            secretFields: secretFields
+        )
     }
 
     var body: some View {
+        let context = resolveContext()
         Group {
             #if os(macOS)
-            if embedded { embeddedContent }
-            else { modalContent.frame(width: 600, height: 560) }
+            if embedded { embeddedContent(context) }
+            else { modalContent(context).frame(width: 600, height: 560) }
             #else
-            modalContent
+            modalContent(context)
             #endif
         }
         .interactiveDismissDisabled(preventsInteractiveDismiss)
@@ -208,8 +238,12 @@ struct DestinationEditor: View {
         .sheet(isPresented: $showingPluginManager) { PluginManagementSheet(model: model) }
         .sheet(item: $multilineField) { field in
             let editorPluginID = pluginID
-            MultilineConfigurationEditor(title: fieldLabel(field), help: fieldHelp(field), isSecret: field.type == .secret,
-                                         value: values[field.id] ?? "") { text in
+            MultilineConfigurationEditor(
+                title: fieldLabel(field, in: context.localizedFieldsByID),
+                help: fieldHelp(field, in: context.localizedFieldsByID),
+                isSecret: field.type == .secret,
+                value: values[field.id] ?? ""
+            ) { text in
                 guard let accountGeneration, accountGeneration == model.snapshotGeneration,
                       pluginID == editorPluginID else {
                     error = L10n.tr("资料库已改变，请重新打开此表单。")
@@ -254,18 +288,18 @@ struct DestinationEditor: View {
         #endif
     }
 
-    private var editorContent: some View {
+    private func editorContent(_ context: ResolvedContext) -> some View {
         Group {
             if existing == nil && selectedService == nil { serviceSelection }
             else if !loaded { ProgressView(L10n.tr("正在准备配置…")) }
-            else { configurationForm }
+            else { configurationForm(context) }
         }.disabled(saving)
     }
 
-    private var modalContent: some View {
+    private func modalContent(_ context: ResolvedContext) -> some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            editorContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            editorContent(context).frame(maxWidth: .infinity, maxHeight: .infinity)
             if testState != .idle, existing != nil || selectedService != nil {
                 Divider()
                 macTestUploadBanner
@@ -286,7 +320,7 @@ struct DestinationEditor: View {
                         Label(L10n.tr("测试上传"), systemImage: "paperplane")
                     }
                     .fixedSize()
-                    .disabled(saving || testState.isRunning || plugin == nil || !loaded)
+                    .disabled(saving || testState.isRunning || context.plugin == nil || !loaded)
                     .accessibilityIdentifier("destination.testUpload")
                 }
                 Button(L10n.tr("取消")) { cancel() }
@@ -300,14 +334,14 @@ struct DestinationEditor: View {
                         .tint(UPicTheme.brandAzure)
                         .keyboardShortcut(.defaultAction)
                         .fixedSize()
-                        .disabled(saving || plugin == nil || accountGeneration == nil)
+                        .disabled(saving || context.plugin == nil || accountGeneration == nil)
                 }
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         #else
         NavigationStack {
-            editorContent
+            editorContent(context)
                 .navigationTitle(existing != nil ? L10n.tr("编辑上传目标") : selectedService == nil ? L10n.tr("选择存储服务") : L10n.tr("添加上传目标"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -318,7 +352,7 @@ struct DestinationEditor: View {
                     ToolbarItem(placement: .confirmationAction) {
                         if existing != nil || selectedService != nil {
                             Button(saving ? L10n.tr("正在保存…") : L10n.tr("保存")) { Task { await save() } }
-                                .disabled(saving || plugin == nil || accountGeneration == nil)
+                                .disabled(saving || context.plugin == nil || accountGeneration == nil)
                         }
                     }
                 }
@@ -327,9 +361,9 @@ struct DestinationEditor: View {
     }
 
     #if os(macOS)
-    private var embeddedContent: some View {
+    private func embeddedContent(_ context: ResolvedContext) -> some View {
         VStack(spacing: 0) {
-            editorContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            editorContent(context).frame(maxWidth: .infinity, maxHeight: .infinity)
             if testState != .idle, existing != nil || selectedService != nil {
                 Divider()
                 macTestUploadBanner
@@ -351,7 +385,7 @@ struct DestinationEditor: View {
                         Label(L10n.tr("测试上传"), systemImage: "paperplane")
                     }
                     .fixedSize()
-                    .disabled(saving || testState.isRunning || plugin == nil || !loaded)
+                    .disabled(saving || testState.isRunning || context.plugin == nil || !loaded)
                     .accessibilityIdentifier("destination.testUpload")
                 }
                 Button(L10n.tr("取消")) { cancel() }.keyboardShortcut(.cancelAction).fixedSize().disabled(saving)
@@ -361,7 +395,7 @@ struct DestinationEditor: View {
                     .tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction)
                     .fixedSize()
-                    .disabled(saving || plugin == nil || accountGeneration == nil || (existing != nil && !hasChanges))
+                    .disabled(saving || context.plugin == nil || accountGeneration == nil || (existing != nil && !hasChanges))
             }
             .frame(height: 48)
             .padding(.horizontal, 20)
@@ -493,8 +527,9 @@ struct DestinationEditor: View {
     }
 
     private var serviceSelection: some View {
+        let services = matchingServices
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L10n.tr("选择存储服务")).font(.title3.weight(.semibold))
@@ -511,13 +546,13 @@ struct DestinationEditor: View {
 
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    serviceChoices
+                    serviceChoices(services)
                 }
                 .padding(.horizontal, 22)
                 .padding(.bottom, 22)
                 .padding(.top, 2)
             }
-            .overlay { serviceSearchEmptyState }
+            .overlay { serviceSearchEmptyState(isEmpty: services.isEmpty) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MacCanvasBackground())
@@ -525,7 +560,7 @@ struct DestinationEditor: View {
         let useTwoColumns = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if !matchingServices.isEmpty && serviceSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !services.isEmpty && serviceSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(L10n.tr("选择你要连接的云存储或文件托管服务"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -533,11 +568,11 @@ struct DestinationEditor: View {
                 }
                 if useTwoColumns {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
-                        serviceChoices
+                        serviceChoices(services)
                     }
                 } else {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        serviceChoices
+                        serviceChoices(services)
                     }
                 }
             }
@@ -547,7 +582,7 @@ struct DestinationEditor: View {
             .iosCenteredColumn(maxWidth: useTwoColumns ? 820 : UPicTheme.readableContentMaxWidth)
         }
         .background(UPicTheme.canvasBackground.ignoresSafeArea())
-        .overlay { serviceSearchEmptyState }
+        .overlay { serviceSearchEmptyState(isEmpty: services.isEmpty) }
         .searchable(text: $serviceSearch, prompt: L10n.tr("搜索存储服务"))
         #endif
     }
@@ -559,8 +594,8 @@ struct DestinationEditor: View {
         }
     }
 
-    @ViewBuilder private var serviceSearchEmptyState: some View {
-        if matchingServices.isEmpty {
+    @ViewBuilder private func serviceSearchEmptyState(isEmpty: Bool) -> some View {
+        if isEmpty {
             if serviceSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ContentUnavailableView {
                     Label(L10n.tr("没有可用的存储服务"), systemImage: "puzzlepiece.extension")
@@ -574,8 +609,8 @@ struct DestinationEditor: View {
         }
     }
 
-    private var serviceChoices: some View {
-        ForEach(matchingServices) { service in
+    private func serviceChoices(_ services: [StorageService]) -> some View {
+        ForEach(services) { service in
             #if os(iOS)
             Button { choose(service) } label: {
                 HStack(spacing: 14) {
@@ -686,12 +721,12 @@ struct DestinationEditor: View {
         #endif
     }
 
-    private var configurationForm: some View {
+    private func configurationForm(_ context: ResolvedContext) -> some View {
         #if os(macOS)
-        macConfigurationForm
+        macConfigurationForm(context)
         #else
         ScrollViewReader { proxy in
-            configurationFields.formStyle(.grouped)
+            configurationFields(context).formStyle(.grouped)
                 .scrollDismissesKeyboard(.interactively)
                 .submitLabel(.done)
                 .onSubmit { focusedInput = nil }
@@ -706,16 +741,16 @@ struct DestinationEditor: View {
     }
 
     #if os(macOS)
-    private var macConfigurationForm: some View {
+    private func macConfigurationForm(_ context: ResolvedContext) -> some View {
         VStack(spacing: 0) {
-            macServiceHeader
+            macServiceHeader(context)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         macFieldCard(L10n.tr("基本信息"), symbol: "tag.fill", color: UPicTheme.brandAzure) {
                             ConfigurationFieldRow(L10n.tr("名称")) {
-                                TextField(L10n.tr("目标名称"), text: $name, prompt: Text(verbatim: service?.name ?? ""))
+                                TextField(L10n.tr("目标名称"), text: $name, prompt: Text(verbatim: context.service?.name ?? ""))
                                     .accessibilityIdentifier("destination.name")
                             }
                             ConfigurationFieldRow(L10n.tr("链接后缀"),
@@ -726,29 +761,29 @@ struct DestinationEditor: View {
                                     .accessibilityIdentifier("destination.urlSuffix")
                             }
                         }
-                        if plugin != nil && !connectionFields.isEmpty {
+                        if context.plugin != nil && !context.connectionFields.isEmpty {
                             macFieldCard(L10n.tr("连接"), symbol: "network", color: .teal) {
-                                ForEach(connectionFields) { field in
-                                    if field.id == "endpoint" && splitEndpoint { bucketConnection }
-                                    else { configurationField(field) }
+                                ForEach(context.connectionFields) { field in
+                                    if field.id == "endpoint" && splitEndpoint { bucketConnection(context) }
+                                    else { configurationField(field, context: context) }
                                 }
                             }
-                        } else if plugin == nil {
+                        } else if context.plugin == nil {
                             DesktopPanelGroup { pluginUnavailable }
                         }
-                        if !secretFields.isEmpty {
+                        if !context.secretFields.isEmpty {
                             macFieldCard(L10n.tr("访问凭据"), symbol: "key.fill", color: .orange) {
-                                ForEach(secretFields.filter { $0.id != "sessionToken" }) { configurationField($0) }
-                                if let token = secretFields.first(where: { $0.id == "sessionToken" }) {
+                                ForEach(context.secretFields.filter { $0.id != "sessionToken" }) { configurationField($0, context: context) }
+                                if let token = context.secretFields.first(where: { $0.id == "sessionToken" }) {
                                     ConfigurationFieldRow("", showsControlLabel: true) {
                                         macDisclosureButton(L10n.tr("临时凭据（可选）"), isExpanded: $macTemporaryCredentials)
                                             .accessibilityIdentifier("destination.temporaryCredentials")
                                     }
-                                    if macTemporaryCredentials { configurationField(token) }
+                                    if macTemporaryCredentials { configurationField(token, context: context) }
                                 }
                             }
                         }
-                        if let plugin {
+                        if let plugin = context.plugin {
                             macFieldCard(L10n.tr("文件保存"), symbol: "folder.fill", color: .indigo) {
                                 FileSaveOptionsEditor(options: $fileSaveOptions,
                                     capability: plugin.manifest.effectiveFileSaveCapability)
@@ -802,9 +837,9 @@ struct DestinationEditor: View {
         }
     }
 
-    private var macServiceHeader: some View {
+    private func macServiceHeader(_ context: ResolvedContext) -> some View {
         HStack(spacing: 12) {
-            if let service {
+            if let service = context.service {
                 MacServiceIconTile(service: service, tileSize: 36, iconSize: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(service.name).font(.headline).lineLimit(1)
@@ -860,9 +895,9 @@ struct DestinationEditor: View {
     #endif
 
     #if !os(macOS)
-    private var configurationFields: some View {
+    private func configurationFields(_ context: ResolvedContext) -> some View {
         Form {
-            if let service {
+            if let service = context.service {
                 Section {
                     HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
                         ZStack {
@@ -932,21 +967,21 @@ struct DestinationEditor: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if plugin != nil {
-                if !connectionFields.isEmpty {
+            if context.plugin != nil {
+                if !context.connectionFields.isEmpty {
                     Section {
-                        ForEach(connectionFields) { field in
-                            if field.id == "endpoint" && splitEndpoint { bucketConnection }
-                            else { configurationField(field) }
+                        ForEach(context.connectionFields) { field in
+                            if field.id == "endpoint" && splitEndpoint { bucketConnection(context) }
+                            else { configurationField(field, context: context) }
                         }
                     } header: { Text(L10n.tr("连接")) } footer: {
-                        configurationNotes(connectionFields)
+                        configurationNotes(context.connectionFields, context: context)
                     }
                 }
-                if !secretFields.isEmpty {
+                if !context.secretFields.isEmpty {
                     Section {
-                        ForEach(secretFields.filter { $0.id != "sessionToken" }) { configurationField($0) }
-                        if let token = secretFields.first(where: { $0.id == "sessionToken" }) {
+                        ForEach(context.secretFields.filter { $0.id != "sessionToken" }) { configurationField($0, context: context) }
+                        if let token = context.secretFields.first(where: { $0.id == "sessionToken" }) {
                             ConfigurationDisclosureRow(
                                 title: L10n.tr("使用临时凭据（可选）"),
                                 isExpanded: $macTemporaryCredentials,
@@ -955,16 +990,16 @@ struct DestinationEditor: View {
                             )
                                 .accessibilityIdentifier("destination.temporaryCredentials")
                                 .accessibilityHint(macTemporaryCredentials ? L10n.tr("收起临时凭据字段") : L10n.tr("显示临时凭据字段"))
-                            if macTemporaryCredentials { configurationField(token) }
+                            if macTemporaryCredentials { configurationField(token, context: context) }
                         }
                     } header: { Text(L10n.tr("访问凭据")) } footer: {
-                        configurationNotes(secretFields.filter { $0.id != "sessionToken" || macTemporaryCredentials })
+                        configurationNotes(context.secretFields.filter { $0.id != "sessionToken" || macTemporaryCredentials }, context: context)
                     }
                 }
             } else {
                 Section { pluginUnavailable }
             }
-            if let plugin {
+            if let plugin = context.plugin {
                 FileSaveOptionsEditor(options: $fileSaveOptions,
                     capability: plugin.manifest.effectiveFileSaveCapability)
                     .id("destination.row.fileSave")
@@ -973,7 +1008,7 @@ struct DestinationEditor: View {
                                           maximumDimension: $maximumDimension, compress: $compress,
                                           quality: $quality, convert: $convert, stripLocation: $stripLocation,
                                           outputFormat: $outputFormat)
-            if plugin != nil {
+            if context.plugin != nil {
                 Section {
                     if testState.isRunning {
                         HStack(spacing: 12) {
@@ -1010,7 +1045,7 @@ struct DestinationEditor: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .disabled(saving || plugin == nil || !loaded)
+                        .disabled(saving || context.plugin == nil || !loaded)
                         .accessibilityIdentifier("destination.testUpload")
                     }
 
@@ -1067,12 +1102,13 @@ struct DestinationEditor: View {
     }
     #endif
 
-    private var bucketConnection: some View {
-        Group {
+    private func bucketConnection(_ context: ResolvedContext) -> some View {
+        let isR2 = context.service?.id == "r2"
+        return Group {
             validatedField("endpoint") {
-                ConfigurationFieldRow(service?.id == "r2" ? L10n.tr("账户 API 地址") : L10n.tr("服务地址"),
-                                      help: inlineBucketHelp, longValue: true) {
-                    let endpointPlaceholder = service?.id == "r2"
+                ConfigurationFieldRow(isR2 ? L10n.tr("账户 API 地址") : L10n.tr("服务地址"),
+                                      help: inlineBucketHelp(for: context.service), longValue: true) {
+                    let endpointPlaceholder = isR2
                         ? "https://account-id.r2.cloudflarestorage.com"
                         : "https://minio.example.com"
                     #if os(iOS)
@@ -1112,8 +1148,8 @@ struct DestinationEditor: View {
         }
     }
 
-    private func configurationField(_ field: PluginField) -> some View {
-        validatedField(field.id) { configurationFieldContent(field) }
+    private func configurationField(_ field: PluginField, context: ResolvedContext) -> some View {
+        validatedField(field.id) { configurationFieldContent(field, context: context) }
     }
 
     private func validatedField<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
@@ -1133,59 +1169,63 @@ struct DestinationEditor: View {
         }.id("destination.row.\(id)")
     }
 
-    @ViewBuilder private func configurationFieldContent(_ field: PluginField) -> some View {
+    @ViewBuilder private func configurationFieldContent(_ field: PluginField, context: ResolvedContext) -> some View {
         if field.multiline == true || (field.type == .secret && (values[field.id] ?? "").contains(where: \.isNewline)) {
-            multilineConfigurationField(field)
+            multilineConfigurationField(field, context: context)
         } else {
+            let label = fieldLabel(field, in: context.localizedFieldsByID)
+            let help = fieldHelp(field, in: context.localizedFieldsByID)
+            let inlineHelp = inlineFieldHelp(field, in: context.localizedFieldsByID)
             switch field.type {
             case .secret:
-                let revealLabel = isCredentialRevealed(field)
-                    ? L10n.tr("隐藏“\(fieldLabel(field))”")
-                    : L10n.tr("显示“\(fieldLabel(field))”")
+                let revealed = isCredentialRevealed(field)
+                let revealLabel = revealed
+                    ? L10n.tr("隐藏“\(label)”")
+                    : L10n.tr("显示“\(label)”")
                 #if os(macOS)
-                ConfigurationFieldRow(fieldLabel(field), accessory: AnyView(
+                ConfigurationFieldRow(label, accessory: AnyView(
                     Button {
-                        credentialVisibility[field.id] = !isCredentialRevealed(field)
-                    } label: { Image(systemName: isCredentialRevealed(field) ? "eye.slash" : "eye") }
+                        credentialVisibility[field.id] = !revealed
+                    } label: { Image(systemName: revealed ? "eye.slash" : "eye") }
                         .buttonStyle(.borderless)
-                        .help(fieldHelp(field) ?? revealLabel)
+                        .help(help ?? revealLabel)
                         .accessibilityLabel(revealLabel)
-                        .accessibilityValue(isCredentialRevealed(field) ? L10n.tr("已显示") : L10n.tr("已隐藏"))
+                        .accessibilityValue(revealed ? L10n.tr("已显示") : L10n.tr("已隐藏"))
                         .accessibilityIdentifier("destination.reveal.\(field.id)")
                 )) {
-                    MacCredentialTextField(text: value(field.id), isRevealed: isCredentialRevealed(field),
-                                           label: fieldLabel(field), placeholder: fieldPlaceholder(field),
+                    MacCredentialTextField(text: value(field.id), isRevealed: revealed,
+                                           label: label, placeholder: fieldPlaceholder(field),
                                            identifier: "destination.field.\(field.id)")
                 }
                 #else
-                ConfigurationFieldRow(fieldLabel(field), help: inlineFieldHelp(field), longValue: true) {
+                ConfigurationFieldRow(label, help: inlineHelp, longValue: true) {
                     HStack(spacing: 8) {
-                        CredentialTextField(text: value(field.id), isRevealed: isCredentialRevealed(field),
-                                            isIdentifier: isCredentialIdentifier(field), label: fieldLabel(field),
+                        CredentialTextField(text: value(field.id), isRevealed: revealed,
+                                            isIdentifier: isCredentialIdentifier(field), label: label,
                                             placeholder: fieldPlaceholder(field),
                                             identifier: "destination.field.\(field.id)", session: credentialInputs)
                         if canRevealCredential(field) {
                             Button {
-                                credentialVisibility[field.id] = !isCredentialRevealed(field)
+                                credentialVisibility[field.id] = !revealed
                             } label: {
-                                Image(systemName: isCredentialRevealed(field) ? "eye.slash" : "eye")
+                                Image(systemName: revealed ? "eye.slash" : "eye")
                                     .foregroundStyle(Color.secondary)
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
                             }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel(revealLabel)
-                                .accessibilityValue(isCredentialRevealed(field) ? L10n.tr("已显示") : L10n.tr("已隐藏"))
+                                .accessibilityValue(revealed ? L10n.tr("已显示") : L10n.tr("已隐藏"))
                                 .accessibilityIdentifier("destination.reveal.\(field.id)")
                         }
                     }
                 }
                 #endif
             case .text:
-                ConfigurationFieldRow(fieldLabel(field), help: inlineFieldHelp(field),
+                ConfigurationFieldRow(label, help: inlineHelp,
                                       longValue: field.id == "endpoint" || field.id == "publicBaseURL") {
                     #if os(iOS)
                     TextField(
-                        fieldLabel(field),
+                        label,
                         text: value(field.id),
                         prompt: Text(verbatim: fieldPlaceholder(field))
                             .foregroundStyle(Color(uiColor: .placeholderText))
@@ -1197,37 +1237,38 @@ struct DestinationEditor: View {
                         .focused($focusedInput, equals: .pluginField(field.id))
                         .accessibilityIdentifier("destination.field.\(field.id)")
                     #else
-                    TextField(fieldLabel(field), text: value(field.id), prompt: Text(verbatim: fieldPlaceholder(field)))
+                    TextField(label, text: value(field.id), prompt: Text(verbatim: fieldPlaceholder(field)))
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("destination.field.\(field.id)")
                     #endif
                 }
             case .choice:
                 #if os(macOS)
-                ConfigurationFieldRow(fieldLabel(field), help: fieldHelp(field)) {
-                    Picker(fieldLabel(field), selection: value(field.id)) { ForEach(field.options ?? [], id: \.value) { Text($0.label).tag($0.value) } }
+                ConfigurationFieldRow(label, help: help) {
+                    Picker(label, selection: value(field.id)) { ForEach(field.options ?? [], id: \.value) { Text($0.label).tag($0.value) } }
                         .accessibilityIdentifier("destination.field.\(field.id)")
                 }
                 #else
-                Picker(fieldLabel(field), selection: value(field.id)) { ForEach(field.options ?? [], id: \.value) { Text($0.label).tag($0.value) } }
+                Picker(label, selection: value(field.id)) { ForEach(field.options ?? [], id: \.value) { Text($0.label).tag($0.value) } }
                     .accessibilityIdentifier("destination.field.\(field.id)")
                 #endif
             case .toggle:
                 #if os(macOS)
-                ConfigurationFieldRow("", help: fieldHelp(field), showsControlLabel: true) {
-                    Toggle(fieldLabel(field), isOn: Binding(get: { values[field.id] == "true" }, set: { values[field.id] = String($0) }))
+                ConfigurationFieldRow("", help: help, showsControlLabel: true) {
+                    Toggle(label, isOn: Binding(get: { values[field.id] == "true" }, set: { values[field.id] = String($0) }))
                         .accessibilityIdentifier("destination.field.\(field.id)")
                 }
                 #else
-                Toggle(fieldLabel(field), isOn: Binding(get: { values[field.id] == "true" }, set: { values[field.id] = String($0) }))
+                Toggle(label, isOn: Binding(get: { values[field.id] == "true" }, set: { values[field.id] = String($0) }))
                     .accessibilityIdentifier("destination.field.\(field.id)")
                 #endif
             }
         }
     }
 
-    private func multilineConfigurationField(_ field: PluginField) -> some View {
-        ConfigurationFieldRow(fieldLabel(field), help: inlineFieldHelp(field), longValue: true) {
+    private func multilineConfigurationField(_ field: PluginField, context: ResolvedContext) -> some View {
+        let label = fieldLabel(field, in: context.localizedFieldsByID)
+        return ConfigurationFieldRow(label, help: inlineFieldHelp(field, in: context.localizedFieldsByID), longValue: true) {
             HStack(spacing: 12) {
                 let text = values[field.id] ?? ""
                 Text(text.isEmpty ? fieldPlaceholder(field) : L10n.tr("已设置 · \(max(1, text.split(whereSeparator: \.isNewline).count)) 行"))
@@ -1252,7 +1293,7 @@ struct DestinationEditor: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     #endif
-                    .accessibilityLabel(L10n.tr("编辑\(fieldLabel(field))"))
+                    .accessibilityLabel(L10n.tr("编辑\(label)"))
                     .accessibilityIdentifier("destination.multiline.\(field.id)")
             }
         }
@@ -1275,49 +1316,49 @@ struct DestinationEditor: View {
         return draft.values[id] ?? ""
     }
 
-    private func fieldHelp(_ field: PluginField) -> String? {
-        let help = plugin?.localizedManifest().fields.first { $0.id == field.id }?.help ?? field.help
+    private func fieldHelp(_ field: PluginField, in localizedFieldsByID: [String: PluginField]) -> String? {
+        let help = localizedFieldsByID[field.id]?.help ?? field.help
         return help?.isEmpty == true ? nil : help
     }
 
-    private func inlineFieldHelp(_ field: PluginField) -> String? {
+    private func inlineFieldHelp(_ field: PluginField, in localizedFieldsByID: [String: PluginField]) -> String? {
         #if os(macOS)
-        fieldHelp(field)
+        fieldHelp(field, in: localizedFieldsByID)
         #else
         nil
         #endif
     }
 
-    private var bucketEndpointHelp: String {
+    private func bucketEndpointHelp(for service: StorageService?) -> String {
         service?.id == "r2" ? L10n.tr("从 R2 控制台复制 S3 API 地址，不需要附加存储桶名称。")
             : L10n.tr("填写 MinIO 的 S3 API 地址，通常与管理控制台地址不同。")
     }
 
-    private var inlineBucketHelp: String? {
+    private func inlineBucketHelp(for service: StorageService?) -> String? {
         #if os(macOS)
-        bucketEndpointHelp
+        bucketEndpointHelp(for: service)
         #else
         nil
         #endif
     }
 
-    private func configurationNotes(_ fields: [PluginField]) -> some View {
+    private func configurationNotes(_ fields: [PluginField], context: ResolvedContext) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(fields) { field in
                 if field.id == "endpoint" && splitEndpoint {
-                    Text(bucketEndpointHelp)
+                    Text(bucketEndpointHelp(for: context.service))
                         .accessibilityIdentifier("destination.help.\(field.id)")
-                } else if let help = fieldHelp(field) {
+                } else if let help = fieldHelp(field, in: context.localizedFieldsByID) {
                     Text(help)
-                        .accessibilityLabel(L10n.tr("\(fieldLabel(field))：\(help)"))
+                        .accessibilityLabel(L10n.tr("\(fieldLabel(field, in: context.localizedFieldsByID))：\(help)"))
                         .accessibilityIdentifier("destination.help.\(field.id)")
                 }
             }
         }.fixedSize(horizontal: false, vertical: true)
     }
 
-    private func fieldLabel(_ field: PluginField) -> String {
-        plugin?.localizedManifest().fields.first { $0.id == field.id }?.label ?? field.label
+    private func fieldLabel(_ field: PluginField, in localizedFieldsByID: [String: PluginField]) -> String {
+        localizedFieldsByID[field.id]?.label ?? field.label
     }
 
     private var isOfficialService: Bool { StorageService.presets.contains { $0.pluginID == pluginID } }
@@ -1401,12 +1442,17 @@ struct DestinationEditor: View {
             }
             submittedValues["endpoint"] = base.appendingPathComponent(bucket).absoluteString
         }
+        let localizedFields = plugin.localizedManifest().fields
+        let localizedFieldsByID = Dictionary(localizedFields.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let activeSecretIDs = Set(
+            DestinationFieldPolicy.visibleSecretFields(for: localizedFields, pluginID: pluginID, values: values).map(\.id)
+        )
         for field in plugin.manifest.fields {
-            if field.type == .secret && !secretFields.contains(where: { $0.id == field.id }) { continue }
+            if field.type == .secret && !activeSecretIDs.contains(field.id) { continue }
             let raw = submittedValues[field.id] ?? field.defaultValue ?? ""
             let text = field.type == .secret || field.multiline == true ? raw : raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if fieldIsRequired(field) && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw FieldValidation(fieldID: field.id, message: L10n.tr("请填写\(fieldLabel(field))。"))
+                throw FieldValidation(fieldID: field.id, message: L10n.tr("请填写\(fieldLabel(field, in: localizedFieldsByID))。"))
             }
             // Keep existing addresses byte-for-byte when unrelated fields are edited.
             // Third-party field semantics belong to their own plugin contract.
@@ -1414,7 +1460,7 @@ struct DestinationEditor: View {
                 && submittedValues["allowInsecureHTTP"] != "true"
                 && (field.id == "endpoint" || field.id == "publicBaseURL")
                 && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
-                _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field))
+                _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID))
             }
             configuration[field.id] = existing?.configuration[field.id] == raw ? raw : text
         }

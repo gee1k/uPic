@@ -27,6 +27,9 @@ public struct UploadCompletionTracker: Sendable {
     private var deliveredAttempts: Set<UUID> = []
     public init() {}
 
+    var trackedAttemptCount: Int { attempts.count }
+    var deliveredAttemptCount: Int { deliveredAttempts.count }
+
     public mutating func admit(_ ids: [UUID], generation: UUID) {
         selectGeneration(generation)
         admittedIDs.formUnion(ids)
@@ -52,6 +55,18 @@ public struct UploadCompletionTracker: Sendable {
             if result.contains(where: { $0.state != .cancelled }) {
                 completions.append(.init(batchID: batchID, jobs: result))
             }
+        }
+        if !attempts.isEmpty || !deliveredAttempts.isEmpty {
+            var liveJobIDs = Set<UUID>()
+            var liveAttemptIDs = Set<UUID>()
+            liveJobIDs.reserveCapacity(jobs.count)
+            liveAttemptIDs.reserveCapacity(jobs.count)
+            for job in jobs {
+                liveJobIDs.insert(job.id)
+                liveAttemptIDs.insert(job.executionAttemptID)
+            }
+            attempts = attempts.filter { liveJobIDs.contains($0.key) }
+            deliveredAttempts.formIntersection(liveAttemptIDs)
         }
         return completions.sorted { ($0.jobs.first?.createdAt ?? .distantPast) < ($1.jobs.first?.createdAt ?? .distantPast) }
     }

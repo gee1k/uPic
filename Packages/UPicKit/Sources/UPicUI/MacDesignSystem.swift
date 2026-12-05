@@ -105,6 +105,11 @@ private struct MacFlagshipCardModifier: ViewModifier {
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(colorScheme == .dark ? Color.white.opacity(0.045) : Color(nsColor: .controlBackgroundColor))
+                    .shadow(
+                        color: colorScheme == .dark ? .clear : .black.opacity(0.03),
+                        radius: 6,
+                        y: 2
+                    )
             )
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -114,11 +119,6 @@ private struct MacFlagshipCardModifier: ViewModifier {
                     )
                     .allowsHitTesting(false)
             }
-            .shadow(
-                color: colorScheme == .dark ? .clear : .black.opacity(0.03),
-                radius: 6,
-                y: 2
-            )
     }
 }
 

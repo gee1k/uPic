@@ -24,15 +24,54 @@ enum CompressionSavingsFormatter {
         var compactPercent: String { "-\(savedPercent)%" }
     }
 
-    static func summary(originalByteCount: Int64?, uploadedByteCount: Int64?) -> Summary? {
+    private final class LockedByteCountFormatter: @unchecked Sendable {
+        private let lock = NSLock()
+        private let formatter: ByteCountFormatter
+
+        init() {
+            let formatter = ByteCountFormatter()
+            formatter.countStyle = .file
+            self.formatter = formatter
+        }
+
+        func string(fromByteCount count: Int64) -> String {
+            lock.withLock {
+                formatter.string(fromByteCount: count)
+            }
+        }
+    }
+
+    private static let cachedByteCountFormatter = LockedByteCountFormatter()
+
+    static func formatByteCount(_ byteCount: Int64) -> String {
+        cachedByteCountFormatter.string(fromByteCount: byteCount)
+    }
+
+    static func savedPercent(originalByteCount: Int64?, uploadedByteCount: Int64?) -> Int? {
         guard let original = originalByteCount, let uploaded = uploadedByteCount,
               original > 0, uploaded > 0, uploaded < original else {
             return nil
         }
-        let savedPercent = Int(((Double(original - uploaded) / Double(original)) * 100.0).rounded())
-        guard savedPercent >= 1 else { return nil }
-        let originalText = ByteCountFormatter.string(fromByteCount: original, countStyle: .file)
-        let uploadedText = ByteCountFormatter.string(fromByteCount: uploaded, countStyle: .file)
+        let percent = Int(((Double(original - uploaded) / Double(original)) * 100.0).rounded())
+        return percent >= 1 ? percent : nil
+    }
+
+    static func savedPercent(for job: UploadJob) -> Int? {
+        savedPercent(originalByteCount: job.originalByteCount, uploadedByteCount: job.uploadedByteCount)
+    }
+
+    static func savedPercent(for record: UploadRecord) -> Int? {
+        let uploaded = record.uploadedByteCount ?? (record.byteCount > 0 ? record.byteCount : nil)
+        return savedPercent(originalByteCount: record.originalByteCount, uploadedByteCount: uploaded)
+    }
+
+    static func summary(originalByteCount: Int64?, uploadedByteCount: Int64?) -> Summary? {
+        guard let savedPercent = savedPercent(originalByteCount: originalByteCount, uploadedByteCount: uploadedByteCount),
+              let original = originalByteCount, let uploaded = uploadedByteCount else {
+            return nil
+        }
+        let originalText = formatByteCount(original)
+        let uploadedText = formatByteCount(uploaded)
         return Summary(originalText: originalText, uploadedText: uploadedText, savedPercent: savedPercent)
     }
 
@@ -77,27 +116,32 @@ enum CompressionSavingsFormatter {
     }
 
     static func formatCompact(originalByteCount: Int64?, uploadedByteCount: Int64?) -> String? {
-        summary(originalByteCount: originalByteCount, uploadedByteCount: uploadedByteCount)?.compactPercent
+        savedPercent(originalByteCount: originalByteCount, uploadedByteCount: uploadedByteCount).map { "-\($0)%" }
     }
 
     static func formatCompact(for job: UploadJob) -> String? {
-        summary(for: job)?.compactPercent
+        savedPercent(for: job).map { "-\($0)%" }
     }
 
     static func formatCompact(for record: UploadRecord) -> String? {
-        summary(for: record)?.compactPercent
+        savedPercent(for: record).map { "-\($0)%" }
     }
 
     static func formatShort(originalByteCount: Int64?, uploadedByteCount: Int64?) -> String? {
-        summary(originalByteCount: originalByteCount, uploadedByteCount: uploadedByteCount)?.short
+        guard let savedPercent = savedPercent(originalByteCount: originalByteCount, uploadedByteCount: uploadedByteCount),
+              let uploaded = uploadedByteCount else {
+            return nil
+        }
+        return "\(formatByteCount(uploaded)) (-\(savedPercent)%)"
     }
 
     static func formatShort(for job: UploadJob) -> String? {
-        summary(for: job)?.short
+        formatShort(originalByteCount: job.originalByteCount, uploadedByteCount: job.uploadedByteCount)
     }
 
     static func formatShort(for record: UploadRecord) -> String? {
-        summary(for: record)?.short
+        let uploaded = record.uploadedByteCount ?? (record.byteCount > 0 ? record.byteCount : nil)
+        return formatShort(originalByteCount: record.originalByteCount, uploadedByteCount: uploaded)
     }
 }
 

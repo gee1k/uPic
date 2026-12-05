@@ -10,28 +10,81 @@ public func storageServiceDisplayName(for destination: Destination, pluginName: 
 
 /// Presentation aliases identify brands that share one upload plugin. The
 /// plugin's language resources own its name, description, and configuration copy.
-struct StorageService: Identifiable, Hashable {
+struct StorageService: Identifiable, Hashable, Sendable {
     let id: String
     let pluginID: String
     let name: String
     let subtitle: String
     let brand: String?
     static let presentationKey = "_upic.storageService"
-    static var presets: [StorageService] { [
-        .init(id: "r2", pluginID: "app.upic.s3", name: "Cloudflare R2", subtitle: L10n.tr("连接 R2 存储桶与自定义域名"), brand: "cloudflare"),
-        .init(id: "amazon", pluginID: "app.upic.s3", name: "Amazon S3", subtitle: L10n.tr("AWS 对象存储"), brand: "amazon"),
-        .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
-        .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: "s3"),
-        .init(id: "oss", pluginID: "app.upic.oss", name: L10n.tr("阿里云 OSS"), subtitle: "", brand: "alibabacloud"),
-        .init(id: "cos", pluginID: "app.upic.cos", name: L10n.tr("腾讯云 COS"), subtitle: "", brand: "tencent"),
-        .init(id: "qiniu", pluginID: "app.upic.qiniu", name: L10n.tr("七牛云 Kodo"), subtitle: "", brand: "qiniu"),
-        .init(id: "github", pluginID: "app.upic.github", name: "GitHub", subtitle: "", brand: "github"),
-        .init(id: "imgur", pluginID: "app.upic.imgur", name: "Imgur", subtitle: "", brand: "imgur"),
-        .init(id: "lsky", pluginID: "app.upic.lsky", name: L10n.tr("兰空图床（Lsky Pro）"), subtitle: "", brand: "lsky"),
-        .init(id: "see", pluginID: "app.upic.see", name: "S.EE", subtitle: "", brand: "see"),
-        .init(id: "webdav", pluginID: "app.upic.webdav", name: "WebDAV", subtitle: "", brand: "webdav"),
-        .init(id: "custom-http", pluginID: "app.upic.custom-http", name: L10n.tr("自定义 HTTP"), subtitle: "", brand: "custom-http")
-    ] }
+
+    private struct PresetTable: Sendable {
+        let language: String
+        let presets: [StorageService]
+        let byID: [String: StorageService]
+        let firstByPluginID: [String: StorageService]
+        let groupedByPluginID: [String: [StorageService]]
+    }
+
+    private final class PresetCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cached: PresetTable?
+
+        func current() -> PresetTable {
+            let language = L10n.language
+            return lock.withLock {
+                if let cached, cached.language == language {
+                    return cached
+                }
+                let built = Self.build(for: language)
+                cached = built
+                return built
+            }
+        }
+
+        private static func build(for language: String) -> PresetTable {
+            let list: [StorageService] = [
+                .init(id: "r2", pluginID: "app.upic.s3", name: "Cloudflare R2", subtitle: L10n.tr("连接 R2 存储桶与自定义域名"), brand: "cloudflare"),
+                .init(id: "amazon", pluginID: "app.upic.s3", name: "Amazon S3", subtitle: L10n.tr("AWS 对象存储"), brand: "amazon"),
+                .init(id: "minio", pluginID: "app.upic.s3", name: "MinIO", subtitle: L10n.tr("连接自建对象存储"), brand: "minio"),
+                .init(id: "s3", pluginID: "app.upic.s3", name: L10n.tr("其他 S3 兼容服务"), subtitle: "", brand: "s3"),
+                .init(id: "oss", pluginID: "app.upic.oss", name: L10n.tr("阿里云 OSS"), subtitle: "", brand: "alibabacloud"),
+                .init(id: "cos", pluginID: "app.upic.cos", name: L10n.tr("腾讯云 COS"), subtitle: "", brand: "tencent"),
+                .init(id: "qiniu", pluginID: "app.upic.qiniu", name: L10n.tr("七牛云 Kodo"), subtitle: "", brand: "qiniu"),
+                .init(id: "github", pluginID: "app.upic.github", name: "GitHub", subtitle: "", brand: "github"),
+                .init(id: "imgur", pluginID: "app.upic.imgur", name: "Imgur", subtitle: "", brand: "imgur"),
+                .init(id: "lsky", pluginID: "app.upic.lsky", name: L10n.tr("兰空图床（Lsky Pro）"), subtitle: "", brand: "lsky"),
+                .init(id: "see", pluginID: "app.upic.see", name: "S.EE", subtitle: "", brand: "see"),
+                .init(id: "webdav", pluginID: "app.upic.webdav", name: "WebDAV", subtitle: "", brand: "webdav"),
+                .init(id: "custom-http", pluginID: "app.upic.custom-http", name: L10n.tr("自定义 HTTP"), subtitle: "", brand: "custom-http")
+            ]
+            var byID: [String: StorageService] = [:]
+            byID.reserveCapacity(list.count)
+            var firstByPluginID: [String: StorageService] = [:]
+            firstByPluginID.reserveCapacity(list.count)
+            var groupedByPluginID: [String: [StorageService]] = [:]
+            for preset in list {
+                byID[preset.id] = preset
+                if firstByPluginID[preset.pluginID] == nil {
+                    firstByPluginID[preset.pluginID] = preset
+                }
+                groupedByPluginID[preset.pluginID, default: []].append(preset)
+            }
+            return PresetTable(
+                language: language,
+                presets: list,
+                byID: byID,
+                firstByPluginID: firstByPluginID,
+                groupedByPluginID: groupedByPluginID
+            )
+        }
+    }
+
+    private static let presetCache = PresetCache()
+
+    static var presets: [StorageService] {
+        presetCache.current().presets
+    }
     var badgeVisual: StorageBrandAssets.BadgeVisual? {
         brand.flatMap { StorageBrandAssets.badges[$0] }
     }
@@ -45,17 +98,21 @@ struct StorageService: Identifiable, Hashable {
         if let badgeVisual { return badgeVisual.symbol }
         return pluginID == "app.upic.s3" ? "externaldrive.connected.to.line.below" : "puzzlepiece.extension"
     }
-    private func displayed(using plugin: PluginPackage?, fallbackName: String? = nil) -> StorageService {
+    private func displayed(using manifest: PluginManifest?, fallbackName: String? = nil) -> StorageService {
         // R2, Amazon S3 and MinIO are distinct product aliases for the S3 plugin.
         if pluginID == "app.upic.s3" && id != "s3" { return self }
-        guard let manifest = plugin?.localizedManifest() else {
+        guard let manifest else {
             return .init(id: id, pluginID: pluginID, name: fallbackName ?? name, subtitle: subtitle, brand: brand)
         }
         return .init(id: id, pluginID: pluginID, name: manifest.name, subtitle: manifest.description, brand: brand)
     }
+    private func displayed(using plugin: PluginPackage?, fallbackName: String? = nil) -> StorageService {
+        if pluginID == "app.upic.s3" && id != "s3" { return self }
+        return displayed(using: plugin?.localizedManifest(), fallbackName: fallbackName)
+    }
     static func available(in plugins: [PluginPackage]) -> [StorageService] {
         let orderedPlugins = PluginDisplayOrder.sorted(plugins)
-        let presetsByPluginID = Dictionary(grouping: presets, by: \.pluginID)
+        let presetsByPluginID = presetCache.current().groupedByPluginID
         var result: [StorageService] = []
         var seenPluginIDs = Set<String>()
         for plugin in orderedPlugins where seenPluginIDs.insert(plugin.manifest.id).inserted {
@@ -67,23 +124,36 @@ struct StorageService: Identifiable, Hashable {
         }
         return result
     }
-    static func identify(_ destination: Destination, pluginName: String? = nil, plugin: PluginPackage? = nil) -> StorageService {
+    private static func resolveBaseService(for destination: Destination, pluginName: String?, table: PresetTable) -> StorageService {
         if let saved = destination.configuration[presentationKey],
-           let preset = presets.first(where: { $0.id == saved && $0.pluginID == destination.pluginID }) {
-            return preset.displayed(using: plugin, fallbackName: pluginName)
+           let preset = table.byID[saved], preset.pluginID == destination.pluginID {
+            return preset
         }
         if destination.pluginID == "app.upic.s3" {
             let host = URL(string: destination.configuration["endpoint"] ?? "")?.host?.lowercased() ?? ""
             let id = host.hasSuffix(".r2.cloudflarestorage.com") ? "r2" : host.hasSuffix(".amazonaws.com") || host.hasSuffix(".amazonaws.com.cn") ? "amazon" : host.contains("minio") ? "minio" : "s3"
-            return presets.first { $0.id == id }!.displayed(using: plugin, fallbackName: pluginName)
+            return table.byID[id]!
         }
-        let service = presets.first { $0.pluginID == destination.pluginID } ?? .init(id: destination.pluginID,
-            pluginID: destination.pluginID, name: pluginName ?? L10n.tr("第三方存储服务"), subtitle: L10n.tr("通过插件连接"), brand: nil)
-        return service.displayed(using: plugin, fallbackName: pluginName)
+        return table.firstByPluginID[destination.pluginID] ?? .init(
+            id: destination.pluginID,
+            pluginID: destination.pluginID,
+            name: pluginName ?? L10n.tr("第三方存储服务"),
+            subtitle: L10n.tr("通过插件连接"),
+            brand: nil
+        )
+    }
+    static func identify(_ destination: Destination, pluginName: String? = nil, plugin: PluginPackage? = nil) -> StorageService {
+        resolveBaseService(for: destination, pluginName: pluginName, table: presetCache.current())
+            .displayed(using: plugin, fallbackName: pluginName)
+    }
+    static func identify(_ destination: Destination, pluginName: String? = nil, localizedManifest: PluginManifest?) -> StorageService {
+        resolveBaseService(for: destination, pluginName: pluginName, table: presetCache.current())
+            .displayed(using: localizedManifest, fallbackName: pluginName)
     }
     static func identify(_ plugin: PluginPackage) -> StorageService {
         let manifest = plugin.localizedManifest()
-        let brand = manifest.id == "app.upic.s3" ? "s3" : presets.first { $0.pluginID == manifest.id }?.brand
+        let table = presetCache.current()
+        let brand = manifest.id == "app.upic.s3" ? "s3" : table.firstByPluginID[manifest.id]?.brand
         return .init(id: manifest.id, pluginID: manifest.id, name: manifest.name, subtitle: manifest.description, brand: brand)
     }
 
@@ -108,16 +178,30 @@ struct StorageService: Identifiable, Hashable {
 }
 
 struct StorageServiceIcon: View {
+    private static var cachedBrandImages: [String: Image] = [:]
+
+    static func cachedBrandImage(for brand: String) -> Image? {
+        if let cached = cachedBrandImages[brand] {
+            return cached
+        }
+        guard let data = StorageBrandAssets.png[brand] else { return nil }
+        #if os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        let rendered = Image(nsImage: image)
+        #else
+        guard let image = UIImage(data: data) else { return nil }
+        let rendered = Image(uiImage: image)
+        #endif
+        cachedBrandImages[brand] = rendered
+        return rendered
+    }
+
     let service: StorageService
     var size: CGFloat = 40
     var body: some View {
         Group {
-            if let brand = service.brand, let data = StorageBrandAssets.png[brand] {
-                #if os(macOS)
-                if let image = NSImage(data: data) { Image(nsImage: image).resizable().scaledToFit() }
-                #else
-                if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit() }
-                #endif
+            if let brand = service.brand, let image = Self.cachedBrandImage(for: brand) {
+                image.resizable().scaledToFit()
             } else if let badge = service.badgeVisual {
                 ZStack {
                     RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
@@ -157,14 +241,24 @@ struct ServiceIdentity: View {
 enum DestinationFieldPolicy {
     static func visibleConnectionFields(for plugin: PluginPackage?, service: StorageService?,
                                         values: [String: String]) -> [PluginField] {
-        (plugin?.localizedManifest().fields ?? []).filter {
+        visibleConnectionFields(for: plugin?.localizedManifest().fields ?? [], service: service, values: values)
+    }
+
+    static func visibleConnectionFields(for fields: [PluginField], service: StorageService?,
+                                        values: [String: String]) -> [PluginField] {
+        fields.filter {
             $0.type != .secret && !($0.id == "region" && service?.id == "r2" && values["region"] == "auto")
         }
     }
 
     static func visibleSecretFields(for plugin: PluginPackage?, pluginID: String,
                                     values: [String: String]) -> [PluginField] {
-        (plugin?.localizedManifest().fields ?? []).filter { field in
+        visibleSecretFields(for: plugin?.localizedManifest().fields ?? [], pluginID: pluginID, values: values)
+    }
+
+    static func visibleSecretFields(for fields: [PluginField], pluginID: String,
+                                    values: [String: String]) -> [PluginField] {
+        fields.filter { field in
             isActiveSecretField(field, pluginID: pluginID, configuration: values)
         }
     }
