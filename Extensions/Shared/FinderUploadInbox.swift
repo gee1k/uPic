@@ -23,13 +23,20 @@ struct FinderUploadInbox: Sendable {
     func hasPendingReceipt(now: Date = Date()) -> Bool {
         guard let urls = try? FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]) else { return false }
-        return urls.contains { url in
+        var hasFresh = false
+        for url in urls {
             guard url.pathExtension == "json", UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
                   let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
                   values.isRegularFile == true, values.isSymbolicLink != true,
-                  let date = values.contentModificationDate else { return false }
-            return abs(now.timeIntervalSince(date)) <= Self.lifetime
+                  let date = values.contentModificationDate else { continue }
+            let age = now.timeIntervalSince(date)
+            if abs(age) <= Self.lifetime {
+                hasFresh = true
+            } else if age > Self.lifetime {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
+        return hasFresh
     }
 
     /// Writes an exclusive, owner-only record before returning its opaque receipt.
@@ -42,6 +49,7 @@ struct FinderUploadInbox: Sendable {
         guard data.count <= Self.maximumRecordBytes else { throw InboxError.invalidRecord }
         let directoryFD = try openDirectory()
         defer { close(directoryFD) }
+        pruneExpired(in: directoryFD, now: now)
         let temporary = ".\(request.id.uuidString).pending"
         let name = request.id.uuidString + ".json"
         let fd = openat(directoryFD, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -56,8 +64,7 @@ struct FinderUploadInbox: Sendable {
                 offset += count
             }
         }
-        guard fsync(fd) == 0,
-              renameat(directoryFD, temporary, directoryFD, name) == 0 else { throw InboxError.unavailable }
+        guard renameat(directoryFD, temporary, directoryFD, name) == 0 else { throw InboxError.unavailable }
         return FinderUploadRequest.receiptURL(id: request.id)
     }
 
@@ -98,6 +105,36 @@ struct FinderUploadInbox: Sendable {
             return URL(fileURLWithPath: path)
         }
         return try FinderUploadRequest(files: files, id: id)
+    }
+
+    private func pruneExpired(in directoryFD: Int32, now: Date) {
+        let scanFD = dup(directoryFD)
+        guard scanFD >= 0 else { return }
+        guard let dir = fdopendir(scanFD) else {
+            close(scanFD)
+            return
+        }
+        defer { closedir(dir) }
+        let nowSeconds = now.timeIntervalSince1970
+        while let entry = readdir(dir) {
+            let nameLength = Int(entry.pointee.d_namlen)
+            guard nameLength == 41 else { continue }
+            let name = withUnsafePointer(to: entry.pointee.d_name) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: nameLength + 1) { cString in
+                    String(cString: cString)
+                }
+            }
+            guard name.hasSuffix(".json") else { continue }
+            let stem = String(name.dropLast(5))
+            guard UUID(uuidString: stem) != nil else { continue }
+            var info = stat()
+            guard fstatat(directoryFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFREG else { continue }
+            let mtime = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000.0
+            if nowSeconds - mtime > Self.lifetime {
+                unlinkat(directoryFD, name, 0)
+            }
+        }
     }
 
     private func openDirectory() throws -> Int32 {

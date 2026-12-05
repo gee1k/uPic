@@ -8,6 +8,15 @@ import os
 final class FinderSync: FIFinderSync {
     private static let logger = Logger(subsystem: "com.svend.uPic.macos.FinderExtension", category: "Handoff")
     @MainActor private static let failurePresenter = FinderFailurePresenter()
+    @MainActor private static let menuIcon: NSImage = {
+        if let icon = Bundle(for: FinderSync.self).image(forResource: "FinderMenuIcon") {
+            let copy = icon.copy() as? NSImage ?? icon
+            copy.size = NSSize(width: 16, height: 16)
+            copy.isTemplate = false
+            return copy
+        }
+        return MacUploadGlyph.image(size: 16, template: false)
+    }()
     override init() {
         super.init()
         let principal = Bundle(for: FinderSync.self)
@@ -25,14 +34,7 @@ final class FinderSync: FIFinderSync {
         let menu = NSMenu(title: "uPic")
         let item = NSMenuItem(title: L10n.tr("通过 uPic 上传"), action: #selector(uploadSelection(_:)), keyEquivalent: "")
         item.target = self
-        if let icon = Bundle(for: FinderSync.self).image(forResource: "FinderMenuIcon") {
-            let copy = icon.copy() as? NSImage ?? icon
-            copy.size = NSSize(width: 16, height: 16)
-            copy.isTemplate = false
-            item.image = copy
-        } else {
-            item.image = MainActor.assumeIsolated { MacUploadGlyph.image(size: 16, template: false) }
-        }
+        item.image = MainActor.assumeIsolated { Self.menuIcon }
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }
         #endif

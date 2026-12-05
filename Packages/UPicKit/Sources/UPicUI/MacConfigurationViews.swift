@@ -303,6 +303,7 @@ struct MacPreferencesView: View {
     @State private var showingSyncDetails = false
     @State private var restoringShortcuts = false
     @State private var loginItem = MacLoginItemController.shared
+    @State private var isVisible = false
     private enum Pane: String, CaseIterable { case general = "通用", integrations = "集成", sync = "同步", data = "数据", about = "关于" }
     private var preferencesReady: Bool { state.isReady(for: model) }
     private var needsPreferences: Bool { pane != .about && pane != .integrations }
@@ -357,8 +358,16 @@ struct MacPreferencesView: View {
         }
         .background(MacCanvasBackground())
         .textFieldStyle(.roundedBorder)
-        .onAppear { loginItem.refresh() }
+        .onAppear {
+            isVisible = true
+            if pane == .general { loginItem.refresh() }
+        }
+        .onDisappear { isVisible = false }
+        .onChange(of: pane) { _, current in
+            if isVisible && current == .general { loginItem.refresh() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard isVisible, pane == .general else { return }
             loginItem.refresh()
         }
         .task(id: model.snapshotGeneration) { await state.load(from: model) }

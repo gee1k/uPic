@@ -117,7 +117,7 @@ import UPicUI
         }
     }
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
-        Task { await AppEnvironment.model?.refresh() }
+        Task { await AppEnvironment.model?.refresh(includePlugins: false) }
     }
     // Launch Services asks for an untitled window during URL-only launches.
     // Window presentation belongs to the explicit launch/reopen actions above.
@@ -507,10 +507,14 @@ import UPicUI
                     self.endScreenshotCapture(request: request)
                     return
                 }
-                let currentChangeCount = NSPasteboard.general.changeCount
+                let pasteboard = NSPasteboard.general
+                let currentChangeCount = pasteboard.changeCount
                 guard currentChangeCount != lastChangeCount else { continue }
                 lastChangeCount = currentChangeCount
-                if let payload = try? await ClipboardImagePayload.readMac(from: .general) {
+                let capabilities = Self.pasteboardCapabilities(for: pasteboard)
+                guard capabilities.hasImage || capabilities.hasFileURL else { continue }
+                if capabilities.hasImage,
+                   let payload = try? await ClipboardImagePayload.readMac(from: pasteboard) {
                     guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
                     self.screenshotState = .capturing
                     defer { self.endScreenshotCapture(request: request) }
@@ -518,20 +522,46 @@ import UPicUI
                     self.revealPendingInteraction()
                     return
                 }
-                let copiedImageFiles = Self.copiedImageFileURLs(from: .general)
-                if !copiedImageFiles.isEmpty {
-                    guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
-                    self.screenshotState = .capturing
-                    defer { self.endScreenshotCapture(request: request) }
-                    await model.upload(copiedImageFiles, to: selection.destination, expectedGeneration: selection.generation)
-                    self.revealPendingInteraction()
-                    return
+                if capabilities.hasFileURL {
+                    let copiedImageFiles = Self.copiedImageFileURLs(from: pasteboard)
+                    if !copiedImageFiles.isEmpty {
+                        guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
+                        self.screenshotState = .capturing
+                        defer { self.endScreenshotCapture(request: request) }
+                        await model.upload(copiedImageFiles, to: selection.destination, expectedGeneration: selection.generation)
+                        self.revealPendingInteraction()
+                        return
+                    }
                 }
             }
             if let self, self.screenshotRequestID == request, self.screenshotState == .awaitingExternal {
                 self.endScreenshotCapture(request: request)
             }
         }
+    }
+
+    private static let cachedImagePasteboardTypes: Set<NSPasteboard.PasteboardType> = {
+        var types = Set(NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) })
+        types.insert(.png)
+        types.insert(.tiff)
+        return types
+    }()
+
+    private static func pasteboardCapabilities(for pasteboard: NSPasteboard) -> (hasImage: Bool, hasFileURL: Bool) {
+        guard let types = pasteboard.types, !types.isEmpty else { return (false, false) }
+        var hasImage = false
+        var hasFileURL = false
+        for type in types {
+            if type == .fileURL {
+                hasFileURL = true
+            } else if !hasImage,
+                      cachedImagePasteboardTypes.contains(type)
+                        || UTType(type.rawValue)?.conforms(to: .image) == true {
+                hasImage = true
+            }
+            if hasImage && hasFileURL { break }
+        }
+        return (hasImage, hasFileURL)
     }
 
     private static func copiedImageFileURLs(from pasteboard: NSPasteboard) -> [URL] {
@@ -588,17 +618,36 @@ import UPicUI
         }
     }
 
+    private nonisolated static func writeCapturedPNG(_ image: CGImage, to directory: URL, filename: String) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent(filename)
+            guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                throw MacInteractionError.imageWriteFailed
+            }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw MacInteractionError.imageWriteFailed }
+            return file
+        }.value
+    }
+
+    private nonisolated static func writeImageData(_ data: Data, to directory: URL, filename: String) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent(filename)
+            try data.write(to: file, options: .atomic)
+            return file
+        }.value
+    }
+
     private func uploadCapturedImage(_ image: CGImage, using selection: UploadSelection, model: AppModel) async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("upic-capture-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent(L10n.tr("截图-\(AppModel.captureTimestampTag()).png"))
-        guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            throw MacInteractionError.imageWriteFailed
+        defer {
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: directory) }
         }
-        CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { throw MacInteractionError.imageWriteFailed }
+        let filename = L10n.tr("截图-\(AppModel.captureTimestampTag()).png")
+        let file = try await Self.writeCapturedPNG(image, to: directory, filename: filename)
         await model.upload([file], to: selection.destination, expectedGeneration: selection.generation)
     }
 
@@ -610,11 +659,11 @@ import UPicUI
             : L10n.tr("图片-\(timestamp).\(payload.fileExtension)")
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("upic-capture-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        defer {
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: directory) }
+        }
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let file = directory.appendingPathComponent(filename)
-            try payload.data.write(to: file, options: .atomic)
+            let file = try await Self.writeImageData(payload.data, to: directory, filename: filename)
             await model.upload([file], to: selection.destination, expectedGeneration: selection.generation)
         } catch {
             model.error = error.localizedDescription

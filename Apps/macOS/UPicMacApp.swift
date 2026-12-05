@@ -75,6 +75,21 @@ import Observation
         let updatedAt: Date
     }
 
+    private enum FeedbackTimerMode: Equatable {
+        case none
+        case indeterminateSpinner
+        case completionExpiration(Date)
+    }
+
+    private struct ButtonRenderState: Equatable {
+        let isDragHighlighted: Bool
+        let phase: UploadStatusSummary.Phase
+        let isActive: Bool
+        let progress: Double?
+        let percentage: Int?
+        let title: String
+    }
+
     private let statusItem: NSStatusItem
     private weak var appDelegate: MacAppDelegate?
     private var progressItem: NSMenuItem?
@@ -84,8 +99,23 @@ import Observation
     private var tracker = UploadStatusTracker()
     private var summary = UploadStatusSummary()
     private var feedbackTimer: Timer?
+    private var feedbackTimerMode: FeedbackTimerMode = .none
+    private var completionBannerDeadline: Date?
+    private var lastObservedGeneration: UUID?
+    private var lastObservedJobAttempts: [UUID: UUID] = [:]
+    private var lastRenderedButtonState: ButtonRenderState?
+    private var cachedDeterminateProgress: Double?
+    private var cachedDeterminateImage: NSImage?
+    private let idleStatusImage: NSImage = MacUploadGlyph.image(size: 19)
+    private let menuGlyphImage: NSImage = MacUploadGlyph.image(size: 16)
+    private let activeRingGlyphImage: NSImage = MacUploadGlyph.image(size: 12)
+    private lazy var dragHighlightImage: NSImage = MacMenuImages.symbol("arrow.up.circle.fill") ?? idleStatusImage
+    private lazy var succeededStatusImage: NSImage = MacMenuImages.symbol("checkmark.circle") ?? idleStatusImage
+    private lazy var failedStatusImage: NSImage = MacMenuImages.symbol("exclamationmark.circle") ?? idleStatusImage
+    private lazy var cancelledStatusImage: NSImage = MacMenuImages.symbol("xmark.circle") ?? idleStatusImage
     private var thumbnailCache: [ThumbnailCacheKey: NSImage] = [:]
     private var thumbnailCacheGeneration: UUID?
+    private var lastPrewarmedKeys: [ThumbnailCacheKey] = []
     private var pendingThumbnailTasks: [ThumbnailCacheKey: Task<Void, Never>] = [:]
     private var activeRecentMenuItems: [ThumbnailCacheKey: [NSMenuItem]] = [:]
 
@@ -94,7 +124,8 @@ import Observation
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         if let button = statusItem.button {
-            button.image = MacUploadGlyph.image(size: 19)
+            button.image = idleStatusImage
+            button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
             button.imagePosition = .imageOnly
             button.toolTip = "uPic"
             button.setAccessibilityLabel("uPic")
@@ -128,11 +159,10 @@ import Observation
     private func setDragHighlighted(_ highlighted: Bool) {
         guard isDragHighlighted != highlighted else { return }
         isDragHighlighted = highlighted
+        lastRenderedButtonState = nil
         if let button = statusItem.button {
             button.highlight(highlighted)
-            button.image = highlighted
-                ? (MacMenuImages.symbol("arrow.up.circle.fill") ?? MacUploadGlyph.image(size: 19))
-                : statusImage()
+            button.image = highlighted ? dragHighlightImage : statusImage()
         }
     }
 
@@ -152,6 +182,7 @@ import Observation
 
     private func resetThumbnailCache(for generation: UUID?) {
         thumbnailCacheGeneration = generation
+        lastPrewarmedKeys.removeAll()
         for task in pendingThumbnailTasks.values { task.cancel() }
         pendingThumbnailTasks.removeAll()
         thumbnailCache.removeAll()
@@ -172,18 +203,26 @@ import Observation
     /// status menu displays crisp 28×28 @2x previews immediately without network I/O.
     private func prewarmRecentThumbnails() {
         guard let model = AppEnvironment.model, let generation = model.snapshotGeneration else {
-            resetThumbnailCache(for: nil)
+            if thumbnailCacheGeneration != nil || !thumbnailCache.isEmpty || !pendingThumbnailTasks.isEmpty {
+                resetThumbnailCache(for: nil)
+            }
             return
         }
         if thumbnailCacheGeneration != generation {
             resetThumbnailCache(for: generation)
         }
         let recentRecords = Array(model.records.prefix(MacRecentUploadMenuSupport.recentLimit))
-        var validKeys = Set<ThumbnailCacheKey>()
-        for record in recentRecords {
-            guard let key = thumbnailCacheKey(for: record, generation: generation) else { continue }
-            validKeys.insert(key)
-            loadThumbnailIfNeeded(for: record, key: key, model: model)
+        let desiredEntries: [(record: UploadRecord, key: ThumbnailCacheKey)] = recentRecords.compactMap { record in
+            guard let key = thumbnailCacheKey(for: record, generation: generation) else { return nil }
+            return (record, key)
+        }
+        let desiredKeys = desiredEntries.map(\.key)
+        guard desiredKeys != lastPrewarmedKeys else { return }
+        lastPrewarmedKeys = desiredKeys
+
+        let validKeys = Set(desiredKeys)
+        for entry in desiredEntries {
+            loadThumbnailIfNeeded(for: entry.record, key: entry.key, model: model)
         }
         thumbnailCache = thumbnailCache.filter { validKeys.contains($0.key) }
         for (key, task) in pendingThumbnailTasks where !validKeys.contains(key) {
@@ -192,23 +231,9 @@ import Observation
         }
     }
 
-    private func resolveCachedThumbnail(for record: UploadRecord, key: ThumbnailCacheKey?, model: AppModel) -> NSImage? {
+    private func resolveCachedThumbnail(for key: ThumbnailCacheKey?) -> NSImage? {
         guard let key else { return nil }
-        if let cached = thumbnailCache[key] { return cached }
-        // Fast local-disk cache hit: never touches the network or blocks on SwiftData.
-        guard let fileURL = try? model.store.thumbnailURL(named: key.thumbnailName, expectedGeneration: key.generation),
-              let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-              values.isRegularFile == true,
-              values.isSymbolicLink != true,
-              let fileSize = values.fileSize,
-              fileSize > 0, fileSize <= MacRecentUploadMenuSupport.maximumThumbnailBytes,
-              let data = try? Data(contentsOf: fileURL, options: [.mappedIfSafe]),
-              let rendered = MacRecentUploadMenuSupport.renderThumbnailCGImage(from: data) else {
-            return nil
-        }
-        let image = MacRecentUploadMenuSupport.makeNSImage(from: rendered.cgImage)
-        thumbnailCache[key] = image
-        return image
+        return thumbnailCache[key]
     }
 
     private func loadThumbnailIfNeeded(for record: UploadRecord, key: ThumbnailCacheKey, model: AppModel) {
@@ -234,34 +259,143 @@ import Observation
         }
     }
 
-    private func refreshProgress() {
+    private func refreshProgress(fromTimer: Bool = false) {
         let model = AppEnvironment.model
-        summary = tracker.observe(jobs: model?.snapshot.jobs ?? [], generation: model?.snapshotGeneration)
+        let jobs = model?.snapshot.jobs ?? []
+        let generation = model?.snapshotGeneration
+        let now = Date.now
+
+        let currentAttempts = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0.executionAttemptID) })
+        let hasNewAttempt = generation == lastObservedGeneration
+            && currentAttempts.contains { id, attempt in lastObservedJobAttempts[id] != attempt }
+        let generationChanged = generation != lastObservedGeneration
+        lastObservedGeneration = generation
+        lastObservedJobAttempts = currentAttempts
+
+        let previousSummary = summary
+        summary = tracker.observe(jobs: jobs, generation: generation, now: now)
         let idle = summary.phase == .idle
-        if let button = statusItem.button {
-            button.image = isDragHighlighted
-                ? (MacMenuImages.symbol("arrow.up.circle.fill") ?? MacUploadGlyph.image(size: 19))
-                : statusImage()
-            button.title = summary.isActive ? (summary.percentage.map { "\($0)%" } ?? "") : ""
-            button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            button.imagePosition = button.title.isEmpty ? .imageOnly : .imageLeading
+        if idle {
+            cachedDeterminateProgress = nil
+            cachedDeterminateImage = nil
+        }
+
+        let renderState = ButtonRenderState(
+            isDragHighlighted: isDragHighlighted,
+            phase: summary.phase,
+            isActive: summary.isActive,
+            progress: summary.progress,
+            percentage: summary.percentage,
+            title: summary.title
+        )
+        let needsSpinnerFrame = summary.isActive && summary.progress == nil && !isDragHighlighted
+        if renderState != lastRenderedButtonState || (fromTimer && needsSpinnerFrame) {
+            lastRenderedButtonState = renderState
+            updateStatusButton()
+        }
+
+        if progressItem?.title != summary.title {
+            progressItem?.title = summary.title
+        }
+        if progressItem?.isHidden != idle {
+            progressItem?.isHidden = idle
+        }
+        if progressSeparator?.isHidden != idle {
+            progressSeparator?.isHidden = idle
+        }
+
+        updateFeedbackTimer(
+            now: now,
+            previousSummary: previousSummary,
+            hasNewAttempt: hasNewAttempt,
+            generationChanged: generationChanged
+        )
+    }
+
+    private func updateStatusButton() {
+        guard let button = statusItem.button else { return }
+        button.image = isDragHighlighted ? dragHighlightImage : statusImage()
+        let titleText = summary.isActive ? (summary.percentage.map { "\($0)%" } ?? "") : ""
+        if button.title != titleText {
+            button.title = titleText
+        }
+        let imagePosition: NSControl.ImagePosition = titleText.isEmpty ? .imageOnly : .imageLeading
+        if button.imagePosition != imagePosition {
+            button.imagePosition = imagePosition
+        }
+        if button.toolTip != summary.title {
             button.toolTip = summary.title
             dropOverlay?.toolTip = summary.title
-            button.setAccessibilityLabel("uPic")
             button.setAccessibilityValue(summary.title)
-            statusItem.length = button.title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
         }
-        progressItem?.title = summary.title
-        progressItem?.isHidden = idle
-        progressSeparator?.isHidden = idle
-        // Common modes keep feedback moving while AppKit tracks the menu.
-        // There is no idle timer. Determinate values follow real job progress.
-        if idle { feedbackTimer?.invalidate(); feedbackTimer = nil }
-        else if feedbackTimer == nil {
-            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshProgress() }
+        let targetLength = titleText.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        if statusItem.length != targetLength {
+            statusItem.length = targetLength
+        }
+    }
+
+    private func invalidateFeedbackTimer() {
+        feedbackTimer?.invalidate()
+        feedbackTimer = nil
+        feedbackTimerMode = .none
+    }
+
+    private func updateFeedbackTimer(
+        now: Date,
+        previousSummary: UploadStatusSummary,
+        hasNewAttempt: Bool,
+        generationChanged: Bool
+    ) {
+        if summary.phase == .idle {
+            completionBannerDeadline = nil
+            invalidateFeedbackTimer()
+            return
+        }
+
+        if summary.isActive {
+            completionBannerDeadline = nil
+            if summary.progress == nil {
+                // Common modes keep the indeterminate spinner moving while AppKit tracks the menu.
+                if feedbackTimerMode != .indeterminateSpinner {
+                    invalidateFeedbackTimer()
+                    let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] timer in
+                        guard let self else { timer.invalidate(); return }
+                        MainActor.assumeIsolated { self.refreshProgress(fromTimer: true) }
+                    }
+                    feedbackTimer = timer
+                    feedbackTimerMode = .indeterminateSpinner
+                    RunLoop.main.add(timer, forMode: .common)
+                }
+            } else {
+                // Determinate progress redraws only on real observation updates.
+                invalidateFeedbackTimer()
+            }
+            return
+        }
+
+        // Schedule a single one-shot timer at the 6-second post-completion expiration instant.
+        let enteredNewTerminalBanner = generationChanged
+            || completionBannerDeadline == nil
+            || previousSummary.isActive
+            || previousSummary.phase == .idle
+            || hasNewAttempt
+        if enteredNewTerminalBanner {
+            completionBannerDeadline = now.addingTimeInterval(6.05)
+        }
+        let targetDate = completionBannerDeadline ?? now.addingTimeInterval(6.05)
+        if feedbackTimerMode != .completionExpiration(targetDate) || feedbackTimer == nil {
+            invalidateFeedbackTimer()
+            let delay = max(0.05, targetDate.timeIntervalSince(now))
+            let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.feedbackTimer = nil
+                    self.feedbackTimerMode = .none
+                    self.refreshProgress(fromTimer: true)
+                }
             }
             feedbackTimer = timer
+            feedbackTimerMode = .completionExpiration(targetDate)
             RunLoop.main.add(timer, forMode: .common)
         }
     }
@@ -269,22 +403,27 @@ import Observation
     private func statusImage() -> NSImage {
         guard summary.isActive else {
             switch summary.phase {
-            case .succeeded: return MacMenuImages.symbol("checkmark.circle") ?? MacUploadGlyph.image(size: 19)
-            case .failed, .uncertain: return MacMenuImages.symbol("exclamationmark.circle") ?? MacUploadGlyph.image(size: 19)
-            case .cancelled: return MacMenuImages.symbol("xmark.circle") ?? MacUploadGlyph.image(size: 19)
-            default: return MacUploadGlyph.image(size: 19)
+            case .succeeded: return succeededStatusImage
+            case .failed, .uncertain: return failedStatusImage
+            case .cancelled: return cancelledStatusImage
+            default: return idleStatusImage
             }
         }
-        let glyph = MacUploadGlyph.image(size: 12)
         let progress = summary.progress
-        let rotation = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8 * 2 * Double.pi
+        if let progress, cachedDeterminateProgress == progress, let cached = cachedDeterminateImage {
+            return cached
+        }
+        let glyph = activeRingGlyphImage
+        let rotation = progress == nil
+            ? Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8 * 2 * Double.pi
+            : 0
         let image = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.setLineWidth(1.4)
             context.setLineCap(.round)
             context.setStrokeColor(NSColor.black.withAlphaComponent(0.22).cgColor)
             context.strokeEllipse(in: CGRect(x: 1, y: 1, width: 18, height: 18))
-            let start = Double.pi / 2 - (progress == nil ? rotation : 0)
+            let start = Double.pi / 2 - rotation
             let length = (progress ?? 0.24) * 2 * Double.pi
             if length > 0 {
                 context.setStrokeColor(NSColor.black.cgColor)
@@ -296,6 +435,10 @@ import Observation
             return true
         }
         image.isTemplate = true
+        if let progress {
+            cachedDeterminateProgress = progress
+            cachedDeterminateImage = image
+        }
         return image
     }
 
@@ -315,7 +458,7 @@ import Observation
             AppEnvironment.model?.showUploadTasks = true
             self?.appDelegate?.showMainWindow()
         }
-        progress.image = MacUploadGlyph.image(size: 16)
+        progress.image = menuGlyphImage
         progress.isHidden = summary.phase == .idle
         progress.toolTip = L10n.tr("查看上传任务")
         progressItem = progress
@@ -395,7 +538,7 @@ import Observation
             let now = Date.now
             for record in model.records.prefix(MacRecentUploadMenuSupport.recentLimit) {
                 let key = generation.flatMap { thumbnailCacheKey(for: record, generation: $0) }
-                let resolvedThumbnail = resolveCachedThumbnail(for: record, key: key, model: model)
+                let resolvedThumbnail = resolveCachedThumbnail(for: key)
                 let itemImage = resolvedThumbnail ?? MacRecentUploadMenuSupport.placeholderImage(for: record)
                 let title = MacRecentUploadMenuSupport.displayFilename(record.filename)
                 let relativeTime = MacRecentUploadMenuSupport.relativeTimeString(for: record.createdAt, relativeTo: now)
@@ -468,7 +611,7 @@ import Observation
         }
 
         let open = item(L10n.tr("打开 uPic"), symbol: "macwindow") { [weak self] in self?.appDelegate?.showMainWindow() }
-        open.image = MacUploadGlyph.image(size: 16)
+        open.image = menuGlyphImage
         menu.addItem(open)
         let settings = item(L10n.tr("设置…"), symbol: "gearshape", key: ",") { [weak self] in
             AppEnvironment.model?.showSettings = true
@@ -576,12 +719,36 @@ enum MacRecentUploadMenuSupport {
         return "\(filename.prefix(prefixCount))…\(filename.suffix(suffixCount))"
     }
 
+    private final class RelativeFormatterCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var formatters: [String: RelativeDateTimeFormatter] = [:]
+
+        func string(for date: Date, relativeTo now: Date, locale: Locale) -> String {
+            let key = locale.identifier
+            lock.lock()
+            defer { lock.unlock() }
+            let formatter: RelativeDateTimeFormatter
+            if let cached = formatters[key] {
+                formatter = cached
+            } else {
+                let created = RelativeDateTimeFormatter()
+                created.locale = locale
+                created.unitsStyle = .short
+                created.dateTimeStyle = .named
+                if formatters.count >= 16 {
+                    formatters.removeAll(keepingCapacity: true)
+                }
+                formatters[key] = created
+                formatter = created
+            }
+            return formatter.localizedString(for: min(date, now), relativeTo: now)
+        }
+    }
+
+    private static let relativeFormatterCache = RelativeFormatterCache()
+
     static func relativeTimeString(for date: Date, relativeTo now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = locale
-        formatter.unitsStyle = .short
-        formatter.dateTimeStyle = .named
-        return formatter.localizedString(for: min(date, now), relativeTo: now)
+        relativeFormatterCache.string(for: date, relativeTo: now, locale: locale)
     }
 
     static func primarySubtitle(destinationName: String, relativeTime: String) -> String {
@@ -717,8 +884,13 @@ enum MacRecentUploadMenuSupport {
         return image
     }
 
+    @MainActor private static var placeholderImages: [String: NSImage] = [:]
+
     @MainActor static func placeholderImage(for record: UploadRecord) -> NSImage {
         let symbolName = placeholderSymbolName(for: record)
+        if let cached = placeholderImages[symbolName] {
+            return cached
+        }
         let size = NSSize(width: thumbnailPointSize, height: thumbnailPointSize)
         let image = NSImage(size: size, flipped: false) { rect in
             let badgeRect = rect.insetBy(dx: 0.5, dy: 0.5)
@@ -745,6 +917,7 @@ enum MacRecentUploadMenuSupport {
             return true
         }
         image.isTemplate = true
+        placeholderImages[symbolName] = image
         return image
     }
 

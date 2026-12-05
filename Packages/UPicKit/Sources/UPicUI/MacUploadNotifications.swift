@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Darwin
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -309,6 +310,19 @@ enum MacUploadNotificationFormatter {
 /// The main app owns notification consent and completion presentation. Merely
 /// opening a library never asks for permission or replays historical uploads.
 @MainActor @Observable public final class MacUploadNotifications: NSObject, UNUserNotificationCenterDelegate {
+    private struct DirectoryStamp: Equatable, Sendable {
+        let exists: Bool
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let ctimeSec: Int
+        let ctimeNsec: Int
+    }
+
+    private struct BuiltThumbnailAttachment: @unchecked Sendable {
+        let attachment: UNNotificationAttachment
+        let tempURL: URL
+    }
+
     public static let shared = MacUploadNotifications()
     public private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
     public private(set) var bannersEnabled = false
@@ -317,9 +331,17 @@ enum MacUploadNotificationFormatter {
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var revealUploads: (() -> Void)?
     @ObservationIgnored private var authorizationTask: Task<Bool, Never>?
+    @ObservationIgnored private var hasPromptedForAuthorizationInSession = false
+    @ObservationIgnored private var observedActiveGeneration: UUID?
+    @ObservationIgnored private var observedActiveBatchIDs: Set<UUID> = []
     @ObservationIgnored private var tracker = UploadCompletionTracker()
     @ObservationIgnored private var observing = false
+    @ObservationIgnored private var allShareReceipts: [ShareNotificationReceipt] = []
     @ObservationIgnored private var shareReceipts: [ShareNotificationReceipt] = []
+    @ObservationIgnored private var lastScannedInboxStamp: DirectoryStamp?
+    @ObservationIgnored private var inboxScanTask: Task<Void, Never>?
+    @ObservationIgnored private var needsRescanInbox = false
+    @ObservationIgnored private var pendingRescanForce = false
     @ObservationIgnored private var deliveringAttempts: Set<UUID> = []
     private let center = UNUserNotificationCenter.current()
     private let inbox = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic")
@@ -339,16 +361,22 @@ enum MacUploadNotificationFormatter {
             previous?(ids, generation)
             guard let self, self.observing, !ids.isEmpty else { return }
             self.tracker.admit(ids, generation: generation)
-            Task { _ = await self.requestAuthorizationIfNeeded() }
+            self.requestAuthorizationForNewBatchIfNeeded()
         }
-        observeModel()
+        observeModel(checkInboxDirectory: false)
+        scheduleInboxScan(force: true)
         Task { await refreshSettings() }
     }
 
     public func refreshSettings() async {
         let settings = await center.notificationSettings()
-        authorizationStatus = settings.authorizationStatus
-        bannersEnabled = settings.alertSetting == .enabled
+        if authorizationStatus != settings.authorizationStatus {
+            authorizationStatus = settings.authorizationStatus
+        }
+        let alertsEnabled = settings.alertSetting == .enabled
+        if bannersEnabled != alertsEnabled {
+            bannersEnabled = alertsEnabled
+        }
     }
 
     /// Reuses one in-flight request, so a quick upload cannot finish before the
@@ -356,10 +384,12 @@ enum MacUploadNotificationFormatter {
     @discardableResult public func requestAuthorizationIfNeeded() async -> Bool {
         if let authorizationTask { return await authorizationTask.value }
         let task = Task { @MainActor in
-            requestingAuthorization = true
-            defer { requestingAuthorization = false; authorizationTask = nil }
+            defer { authorizationTask = nil }
             await refreshSettings()
             if authorizationStatus == .notDetermined {
+                requestingAuthorization = true
+                defer { requestingAuthorization = false }
+                hasPromptedForAuthorizationInSession = true
                 do {
                     _ = try await center.requestAuthorization(options: [.alert, .sound])
                     errorMessage = nil
@@ -374,6 +404,13 @@ enum MacUploadNotificationFormatter {
         return await task.value
     }
 
+    private func requestAuthorizationForNewBatchIfNeeded() {
+        guard !hasPromptedForAuthorizationInSession,
+              authorizationStatus == .notDetermined,
+              authorizationTask == nil else { return }
+        Task { _ = await self.requestAuthorizationIfNeeded() }
+    }
+
     public func openSystemSettings() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
         NSWorkspace.shared.open(url)
@@ -383,13 +420,13 @@ enum MacUploadNotificationFormatter {
     /// existing queue observer to load durable share admission metadata.
     public func receive(_ urls: [URL]) {
         guard urls.contains(where: { ShareNotificationInbox.receiptID(from: $0) != nil }) else { return }
-        processSnapshot()
-        Task { await model?.refresh() }
+        scheduleInboxScan(force: true)
+        Task { await model?.refresh(includePlugins: false) }
     }
 
     /// Exactly one observation chain is registered at start. Wake requests only
     /// process existing state; registering here again would multiply observers.
-    private func observeModel() {
+    private func observeModel(checkInboxDirectory: Bool = true) {
         guard observing, let model else { return }
         withObservationTracking {
             _ = model.snapshot
@@ -397,23 +434,85 @@ enum MacUploadNotificationFormatter {
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeModel() }
         }
-        processSnapshot()
+        processSnapshot(checkInboxDirectory: checkInboxDirectory)
     }
 
-    private func processSnapshot() {
+    private nonisolated static func directoryStamp(at path: String) -> DirectoryStamp {
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            return DirectoryStamp(exists: false, mtimeSec: 0, mtimeNsec: 0, ctimeSec: 0, ctimeNsec: 0)
+        }
+        return DirectoryStamp(
+            exists: true,
+            mtimeSec: info.st_mtimespec.tv_sec,
+            mtimeNsec: info.st_mtimespec.tv_nsec,
+            ctimeSec: info.st_ctimespec.tv_sec,
+            ctimeNsec: info.st_ctimespec.tv_nsec
+        )
+    }
+
+    private func scheduleInboxScan(force: Bool) {
+        guard observing, let inbox else { return }
+        if inboxScanTask != nil {
+            needsRescanInbox = true
+            if force { pendingRescanForce = true }
+            return
+        }
+        let previousStamp = lastScannedInboxStamp
+        let directoryPath = inbox.directory.path
+        inboxScanTask = Task { @MainActor [weak self] in
+            let scanned: (stamp: DirectoryStamp, receipts: [ShareNotificationReceipt])? = await Task.detached(priority: .utility) {
+                let stamp = Self.directoryStamp(at: directoryPath)
+                if !force, let previousStamp, stamp == previousStamp {
+                    return nil
+                }
+                let pending = (try? inbox.pending()) ?? []
+                return (stamp, pending)
+            }.value
+            guard let self else { return }
+            self.inboxScanTask = nil
+            if let scanned, self.observing {
+                self.lastScannedInboxStamp = scanned.stamp
+                self.allShareReceipts = scanned.receipts
+                self.processSnapshot(checkInboxDirectory: false)
+            }
+            if self.needsRescanInbox {
+                let nextForce = self.pendingRescanForce
+                self.needsRescanInbox = false
+                self.pendingRescanForce = false
+                self.scheduleInboxScan(force: nextForce)
+            }
+        }
+    }
+
+    private func processSnapshot(checkInboxDirectory: Bool) {
         guard observing, let model else { return }
-        if let generation = model.snapshotGeneration, let inbox, let pending = try? inbox.pending() {
-            shareReceipts = pending.filter { $0.generation == generation }
+        let generation = model.snapshotGeneration
+        if let generation {
+            shareReceipts = allShareReceipts.filter { $0.generation == generation }
             for receipt in shareReceipts { tracker.admit(receipt.jobIDs, generation: generation) }
+        } else {
+            shareReceipts = []
         }
-        let completions = tracker.observe(jobs: model.snapshot.jobs, generation: model.snapshotGeneration)
+        let completions = tracker.observe(jobs: model.snapshot.jobs, generation: generation)
         consumeCancelledReceipts(jobs: model.snapshot.jobs)
-        if model.snapshot.jobs.contains(where: { !$0.state.isTerminal }) {
-            Task { _ = await requestAuthorizationIfNeeded() }
+
+        if observedActiveGeneration != generation {
+            observedActiveGeneration = generation
+            observedActiveBatchIDs.removeAll()
         }
+        let activeBatchIDs = Set(model.snapshot.jobs.lazy.filter { !$0.state.isTerminal }.map(\.batchID))
+        let hasNewActiveBatch = !activeBatchIDs.isSubset(of: observedActiveBatchIDs)
+        observedActiveBatchIDs = activeBatchIDs
+        if hasNewActiveBatch {
+            requestAuthorizationForNewBatchIfNeeded()
+        }
+
         for completion in completions {
-            let generation = model.snapshotGeneration
             Task { await deliver(completion, generation: generation) }
+        }
+        if checkInboxDirectory {
+            scheduleInboxScan(force: false)
         }
     }
 
@@ -493,23 +592,28 @@ enum MacUploadNotificationFormatter {
               !data.isEmpty else {
             return nil
         }
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("upic-notif-\(UUID().uuidString).jpg")
-        do {
-            try data.write(to: tempURL, options: .atomic)
-            let options: [AnyHashable: Any] = [
-                UNNotificationAttachmentOptionsTypeHintKey: UTType.jpeg.identifier
-            ]
-            let attachment = try UNNotificationAttachment(
-                identifier: "thumbnail.\(record.id.uuidString)",
-                url: tempURL,
-                options: options
-            )
-            return (attachment, tempURL)
-        } catch {
-            try? FileManager.default.removeItem(at: tempURL)
-            return nil
-        }
+        let recordID = record.id.uuidString
+        let built = await Task.detached(priority: .utility) { () -> BuiltThumbnailAttachment? in
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("upic-notif-\(UUID().uuidString).jpg")
+            do {
+                try data.write(to: tempURL, options: .atomic)
+                let options: [AnyHashable: Any] = [
+                    UNNotificationAttachmentOptionsTypeHintKey: UTType.jpeg.identifier
+                ]
+                let attachment = try UNNotificationAttachment(
+                    identifier: "thumbnail.\(recordID)",
+                    url: tempURL,
+                    options: options
+                )
+                return BuiltThumbnailAttachment(attachment: attachment, tempURL: tempURL)
+            } catch {
+                try? FileManager.default.removeItem(at: tempURL)
+                return nil
+            }
+        }.value
+        guard let built else { return nil }
+        return (built.attachment, built.tempURL)
     }
 
     private func handleResponse(actionIdentifier: String, rawRecordIDs: [String]) async {
@@ -525,7 +629,7 @@ enum MacUploadNotificationFormatter {
         let ids = rawRecordIDs.compactMap(UUID.init(uuidString:))
         var records = resolveRecords(ids: ids, in: model.snapshot.records)
         if records.isEmpty, !ids.isEmpty {
-            await model.refresh()
+            await model.refresh(includePlugins: false)
             records = resolveRecords(ids: ids, in: model.snapshot.records)
         }
         guard !records.isEmpty else {
@@ -566,15 +670,26 @@ enum MacUploadNotificationFormatter {
 
     private func consumeShareReceipts(for completion: UploadCompletion) {
         let ids = Set(completion.jobs.map(\.id))
-        for receipt in shareReceipts where Set(receipt.jobIDs).isSubset(of: ids) {
-            try? inbox?.remove(receipt.id)
-        }
+        let removedIDs = shareReceipts.filter { Set($0.jobIDs).isSubset(of: ids) }.map(\.id)
+        removeReceipts(ids: removedIDs)
     }
 
     private func consumeCancelledReceipts(jobs: [UPicDomain.UploadJob]) {
         let states = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0.state) })
-        for receipt in shareReceipts where receipt.jobIDs.allSatisfy({ states[$0] == .cancelled }) {
-            try? inbox?.remove(receipt.id)
+        let removedIDs = shareReceipts.filter { $0.jobIDs.allSatisfy { states[$0] == .cancelled } }.map(\.id)
+        removeReceipts(ids: removedIDs)
+    }
+
+    private func removeReceipts(ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        let idSet = Set(ids)
+        shareReceipts.removeAll { idSet.contains($0.id) }
+        allShareReceipts.removeAll { idSet.contains($0.id) }
+        guard let inbox else { return }
+        Task.detached(priority: .utility) {
+            for id in ids {
+                try? inbox.remove(id)
+            }
         }
     }
 
@@ -595,6 +710,7 @@ enum MacUploadNotificationFormatter {
 /// notifications are enabled. Denied users can recover without reinstalling.
 struct MacUploadNotificationControl: View {
     @State private var notifications = MacUploadNotifications.shared
+    @State private var isVisible = false
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
@@ -614,8 +730,11 @@ struct MacUploadNotificationControl: View {
             }.controlSize(.small).fixedSize().disabled(notifications.requestingAuthorization)
                 .accessibilityIdentifier("settings.manageUploadNotifications")
         }
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .task { await notifications.refreshSettings() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard isVisible else { return }
             Task { await notifications.refreshSettings() }
         }
     }

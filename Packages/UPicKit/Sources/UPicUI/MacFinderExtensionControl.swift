@@ -8,6 +8,7 @@ import AppKit
 /// System Settings instead of storing a switch that could falsely claim enablement.
 struct MacFinderExtensionControl: View {
     @State private var isEnabled = FIFinderSyncController.isExtensionEnabled
+    @State private var isVisible = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -26,10 +27,22 @@ struct MacFinderExtensionControl: View {
                 .fixedSize()
                 .accessibilityIdentifier("settings.manageFinderExtension")
         }
-        .onAppear { refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onAppear {
+            isVisible = true
+            refresh()
+        }
+        .onDisappear { isVisible = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard isVisible else { return }
+            refresh()
+        }
     }
 
-    private func refresh() { isEnabled = FIFinderSyncController.isExtensionEnabled }
+    private func refresh() {
+        let enabled = FIFinderSyncController.isExtensionEnabled
+        if isEnabled != enabled {
+            isEnabled = enabled
+        }
+    }
 }
 #endif

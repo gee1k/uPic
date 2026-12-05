@@ -28,14 +28,31 @@ import AppKit
 
     private func authorizeNext(_ folders: [URL], files: [URL]) {
         guard let folder = folders.first else {
-            do {
-                // Check the complete batch after permission is available and
-                // before any document is delivered. No file contents are read.
-                try FinderFolderAuthorization.validateRegularFiles(files)
-                let held = leases
-                leases = []
-                finish(.success(FinderAccessLease { held.forEach { $0.release() } }))
-            } catch { finish(.failure(error)) }
+            let held = leases
+            leases = []
+            // Check the complete batch off MainActor after permission is available and
+            // before any document is delivered. No file contents are read.
+            Task.detached(priority: .userInitiated) { [weak self, files, held] in
+                let validationError: (any Error)?
+                do {
+                    try FinderFolderAuthorization.validateRegularFiles(files)
+                    validationError = nil
+                } catch {
+                    validationError = error
+                }
+                await MainActor.run {
+                    guard let self else {
+                        held.forEach { $0.release() }
+                        return
+                    }
+                    if let validationError {
+                        held.forEach { $0.release() }
+                        self.finish(.failure(validationError))
+                    } else {
+                        self.finish(.success(FinderAccessLease { held.forEach { $0.release() } }))
+                    }
+                }
+            }
             return
         }
         let remaining = Array(folders.dropFirst())

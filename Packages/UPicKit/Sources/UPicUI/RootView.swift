@@ -256,6 +256,11 @@ private struct MacWorkspace: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ controller: WorkspaceTabController, context: Context) {
+        controller.updateTabFactory { page in
+            let host = NSHostingController(rootView: content(page))
+            host.sizingOptions = []
+            return host
+        }
         controller.selectionChanged = { selection = $0 }
         controller.configureWindow()
         let target = selection ?? .upload
@@ -328,11 +333,54 @@ struct MacWorkspaceTabBar: View {
 }
 
 final class WorkspaceTabController: NSTabViewController {
+    private final class LazyTabContainerViewController: NSViewController {
+        private var factory: (() -> NSViewController)?
+        private var hostedController: NSViewController?
+
+        init(factory: @escaping () -> NSViewController) {
+            self.factory = factory
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("Lazy tab containers are created in code.")
+        }
+
+        override func loadView() {
+            view = NSView()
+        }
+
+        override func viewWillAppear() {
+            super.viewWillAppear()
+            materializeIfNeeded()
+        }
+
+        func materializeIfNeeded() {
+            guard hostedController == nil, let factory else { return }
+            self.factory = nil
+            loadViewIfNeeded()
+            let child = factory()
+            hostedController = child
+            addChild(child)
+            let childView = child.view
+            childView.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(childView)
+            NSLayoutConstraint.activate([
+                childView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                childView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                childView.topAnchor.constraint(equalTo: view.topAnchor),
+                childView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+        }
+    }
+
     private static let toolbarIdentifier = NSToolbar.Identifier("com.svend.uPic.workspaceToolbar")
     private static let tabsItemIdentifier = NSToolbarItem.Identifier("com.svend.uPic.workspaceTabs")
     let tabBarState = WorkspaceTabBarState()
     private var lastAppliedSwiftUISelection: WorkspacePage = .upload
     private var isApplyingSwiftUISelection = false
+    private var isInstallingTabs = false
+    private var makeTabViewController: ((WorkspacePage) -> NSViewController)?
     private lazy var workspaceToolbar: NSToolbar = {
         let toolbar = NSToolbar(identifier: Self.toolbarIdentifier)
         toolbar.delegate = self
@@ -349,15 +397,32 @@ final class WorkspaceTabController: NSTabViewController {
         configureWindow()
     }
 
-    func installTabs(initialSelection: WorkspacePage, makeViewController: (WorkspacePage) -> NSViewController) {
+    func updateTabFactory(_ factory: @escaping (WorkspacePage) -> NSViewController) {
+        makeTabViewController = factory
+    }
+
+    func installTabs(initialSelection: WorkspacePage, makeViewController: @escaping (WorkspacePage) -> NSViewController) {
+        isInstallingTabs = true
         isApplyingSwiftUISelection = true
-        defer { isApplyingSwiftUISelection = false }
+        defer {
+            isInstallingTabs = false
+            isApplyingSwiftUISelection = false
+        }
+        makeTabViewController = makeViewController
         tabStyle = .unspecified
         title = "uPic"
         canPropagateSelectedChildViewControllerTitle = false
         transitionOptions = []
         for page in WorkspacePage.allCases {
-            let item = NSTabViewItem(viewController: makeViewController(page))
+            let controller: NSViewController
+            if page == initialSelection {
+                controller = makeViewController(page)
+            } else {
+                controller = LazyTabContainerViewController { [weak self] in
+                    self?.makeTabViewController?(page) ?? NSViewController()
+                }
+            }
+            let item = NSTabViewItem(viewController: controller)
             item.identifier = page.rawValue
             item.label = page.title
             item.image = NSImage(systemSymbolName: page.icon, accessibilityDescription: page.title)
@@ -370,14 +435,22 @@ final class WorkspaceTabController: NSTabViewController {
         }
     }
 
+    private func materializeTabIfNeeded(at index: Int) {
+        guard tabViewItems.indices.contains(index) else { return }
+        (tabViewItems[index].viewController as? LazyTabContainerViewController)?.materializeIfNeeded()
+    }
+
     func applySwiftUISelectionIfNeeded(_ page: WorkspacePage) {
         guard page != lastAppliedSwiftUISelection else { return }
         lastAppliedSwiftUISelection = page
         tabBarState.selected = page
-        if let index = WorkspacePage.allCases.firstIndex(of: page), selectedTabViewItemIndex != index {
-            isApplyingSwiftUISelection = true
-            defer { isApplyingSwiftUISelection = false }
-            selectedTabViewItemIndex = index
+        if let index = WorkspacePage.allCases.firstIndex(of: page) {
+            materializeTabIfNeeded(at: index)
+            if selectedTabViewItemIndex != index {
+                isApplyingSwiftUISelection = true
+                defer { isApplyingSwiftUISelection = false }
+                selectedTabViewItemIndex = index
+            }
         }
     }
 
@@ -403,12 +476,19 @@ final class WorkspaceTabController: NSTabViewController {
         guard let index = WorkspacePage.allCases.firstIndex(of: page) else { return }
         lastAppliedSwiftUISelection = page
         tabBarState.selected = page
+        materializeTabIfNeeded(at: index)
         if selectedTabViewItemIndex != index {
             isApplyingSwiftUISelection = true
             defer { isApplyingSwiftUISelection = false }
             selectedTabViewItemIndex = index
         }
         selectionChanged?(page)
+    }
+
+    override func tabView(_ tabView: NSTabView, willSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, willSelect: tabViewItem)
+        guard !isInstallingTabs else { return }
+        (tabViewItem?.viewController as? LazyTabContainerViewController)?.materializeIfNeeded()
     }
 
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {

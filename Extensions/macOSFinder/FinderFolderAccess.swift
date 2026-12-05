@@ -1,4 +1,5 @@
 import UPicLocalization
+import Darwin
 import Foundation
 
 /// Grants cover only the immediate folders of the current native selection.
@@ -85,8 +86,18 @@ final class FinderFolderAccess {
             return Bookmark(url: url, stale: stale)
         }, start: { $0.startAccessingSecurityScopedResource() }, stop: { $0.stopAccessingSecurityScopedResource() }) }
     }
+    private struct FileStamp: Equatable {
+        let inode: UInt64
+        let size: Int64
+        let mtimeSec: Int
+        let mtimeNsec: Int
+    }
+
     private let storage: URL
     private let operations: Operations
+    private let lock = NSLock()
+    private var cachedStamp: FileStamp?
+    private var cachedGrants: [String: Data]?
 
     init(storage: URL, operations: Operations = .native) {
         self.storage = storage; self.operations = operations
@@ -94,8 +105,13 @@ final class FinderFolderAccess {
 
     func acquire(folder: URL) -> FinderAccessLease? {
         let expected = FinderFolderAuthorization.canonical(folder)
-        guard FinderFolderAuthorization.accepts(folder, expected: expected), let data = read()[expected.path],
-              let bookmark = try? operations.resolve(data),
+        guard FinderFolderAuthorization.accepts(folder, expected: expected),
+              let data = read()[expected.path] else { return nil }
+        return acquire(expected: expected, bookmarkData: data)
+    }
+
+    private func acquire(expected: URL, bookmarkData: Data) -> FinderAccessLease? {
+        guard let bookmark = try? operations.resolve(bookmarkData),
               FinderFolderAuthorization.accepts(bookmark.url, expected: expected),
               operations.start(bookmark.url) else { return nil }
         let lease = FinderAccessLease { [operations] in operations.stop(bookmark.url) }
@@ -112,19 +128,58 @@ final class FinderFolderAccess {
         guard FinderFolderAuthorization.accepts(chosen, expected: expected) else {
             throw FinderFolderAuthorization.AccessError.wrongFolder
         }
+        let canonicalExpected = FinderFolderAuthorization.canonical(expected)
         let scope = operations.start(chosen)
         defer { if scope { operations.stop(chosen) } }
-        try persist(operations.create(chosen), folder: expected)
-        guard let lease = acquire(folder: expected) else { throw FinderFolderAuthorization.AccessError.unavailable }
+        let bookmarkData = try operations.create(chosen)
+        try persist(bookmarkData, folder: canonicalExpected)
+        guard let lease = acquire(expected: canonicalExpected, bookmarkData: bookmarkData) else {
+            throw FinderFolderAuthorization.AccessError.unavailable
+        }
         return lease
     }
 
-    private func read() -> [String: Data] {
-        guard let data = try? Data(contentsOf: storage) else { return [:] }
-        return (try? JSONDecoder().decode([String: Data].self, from: data)) ?? [:]
+    private func currentFileStamp() -> FileStamp? {
+        var info = stat()
+        guard stat(storage.path, &info) == 0 else { return nil }
+        return FileStamp(
+            inode: info.st_ino,
+            size: info.st_size,
+            mtimeSec: info.st_mtimespec.tv_sec,
+            mtimeNsec: info.st_mtimespec.tv_nsec
+        )
     }
+
+    private func read() -> [String: Data] {
+        lock.lock()
+        defer { lock.unlock() }
+        return readLocked()
+    }
+
+    private func readLocked() -> [String: Data] {
+        guard let stamp = currentFileStamp() else {
+            cachedStamp = nil
+            cachedGrants = nil
+            return [:]
+        }
+        if let cachedGrants, cachedStamp == stamp {
+            return cachedGrants
+        }
+        guard let data = try? Data(contentsOf: storage),
+              let decoded = try? JSONDecoder().decode([String: Data].self, from: data) else {
+            cachedStamp = nil
+            cachedGrants = nil
+            return [:]
+        }
+        cachedStamp = stamp
+        cachedGrants = decoded
+        return decoded
+    }
+
     private func persist(_ data: Data, folder: URL) throws {
-        var grants = read()
+        lock.lock()
+        defer { lock.unlock() }
+        var grants = readLocked()
         // Bound the stored permission index; no automatic grants are created.
         let key = FinderFolderAuthorization.canonical(folder).path
         if grants[key] == nil && grants.count >= 256, let evictedKey = grants.keys.sorted().first {
@@ -135,5 +190,7 @@ final class FinderFolderAccess {
                                                 attributes: [.posixPermissions: 0o700])
         try JSONEncoder().encode(grants).write(to: storage, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storage.path)
+        cachedGrants = grants
+        cachedStamp = currentFileStamp()
     }
 }

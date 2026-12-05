@@ -227,6 +227,7 @@ public enum MacScreenshotGeometry {
     }
 
     public private(set) var installedExternalTools: Set<MacScreenshotTool> = []
+    @ObservationIgnored private var installedToolsRefreshTask: Task<Void, Never>?
 
     public init(defaults: UserDefaults = .standard,
                 toolKey: String = "uPic.mac.screenshotTool",
@@ -240,10 +241,9 @@ public enum MacScreenshotGeometry {
             self.tool = .area
         }
         self.customURLTemplate = defaults.string(forKey: customURLKey) ?? ""
-        refreshInstalledTools()
     }
 
-    public func refreshInstalledTools() {
+    private nonisolated static func detectInstalledExternalTools() -> Set<MacScreenshotTool> {
         var found: Set<MacScreenshotTool> = []
         for candidate in MacScreenshotTool.allCases {
             guard let probe = candidate.installationProbeURL else { continue }
@@ -251,7 +251,28 @@ public enum MacScreenshotGeometry {
                 found.insert(candidate)
             }
         }
-        installedExternalTools = found
+        return found
+    }
+
+    public func refreshInstalledTools() {
+        let found = Self.detectInstalledExternalTools()
+        if installedExternalTools != found {
+            installedExternalTools = found
+        }
+    }
+
+    public func refreshInstalledToolsAsync() {
+        installedToolsRefreshTask?.cancel()
+        installedToolsRefreshTask = Task { @MainActor [weak self] in
+            let found = await Task.detached(priority: .utility) {
+                Self.detectInstalledExternalTools()
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.installedToolsRefreshTask = nil
+            if self.installedExternalTools != found {
+                self.installedExternalTools = found
+            }
+        }
     }
 
     public func isInstalled(_ tool: MacScreenshotTool) -> Bool {
@@ -290,6 +311,7 @@ struct MacScreenshotSettingsControl: View {
     @State private var hasScreenPermission = MacScreenshotPreferences.hasScreenRecordingPermission()
     @State private var copiedCallback = false
     @State private var copiedCallbackRevision = UUID()
+    @State private var isVisible = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -401,8 +423,13 @@ struct MacScreenshotSettingsControl: View {
                 .padding(.vertical, 12)
             }
         }
-        .onAppear { refreshRuntimeState() }
+        .onAppear {
+            isVisible = true
+            refreshRuntimeState()
+        }
+        .onDisappear { isVisible = false }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard isVisible else { return }
             refreshRuntimeState()
         }
     }
@@ -425,8 +452,11 @@ struct MacScreenshotSettingsControl: View {
     }
 
     private func refreshRuntimeState() {
-        preferences.refreshInstalledTools()
-        hasScreenPermission = MacScreenshotPreferences.hasScreenRecordingPermission()
+        preferences.refreshInstalledToolsAsync()
+        let permitted = MacScreenshotPreferences.hasScreenRecordingPermission()
+        if hasScreenPermission != permitted {
+            hasScreenPermission = permitted
+        }
     }
 }
 #endif

@@ -126,6 +126,7 @@ private final class AreaSelectionOverlayView: NSView {
     private weak var session: MacAreaSelectionSession?
     private var dragStartGlobal: CGPoint?
     private var selectionLocalRect: CGRect?
+    private var isShowingInstructionPill = false
     private var trackingAreaRef: NSTrackingArea?
 
     init(screen: NSScreen, session: MacAreaSelectionSession) {
@@ -174,7 +175,11 @@ private final class AreaSelectionOverlayView: NSView {
             height: globalRect.height
         )
         let clipped = local.intersection(bounds)
-        selectionLocalRect = clipped.isNull || clipped.isEmpty ? nil : clipped
+        let nextSelection: CGRect? = clipped.isNull || clipped.isEmpty ? nil : clipped
+        if nextSelection == selectionLocalRect {
+            guard isShowingInstructionPill && !screenFrame.contains(NSEvent.mouseLocation) else { return }
+        }
+        selectionLocalRect = nextSelection
         needsDisplay = true
     }
 
@@ -225,6 +230,7 @@ private final class AreaSelectionOverlayView: NSView {
         context.restoreGState()
 
         if let rect = selectionLocalRect {
+            isShowingInstructionPill = false
             // Crisp dark outer hairline + bright white inner hairline for contrast on any wallpaper.
             context.saveGState()
             context.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
@@ -237,7 +243,10 @@ private final class AreaSelectionOverlayView: NSView {
 
             drawDimensionsBadge(for: rect)
         } else if screenFrame.contains(NSEvent.mouseLocation) {
+            isShowingInstructionPill = true
             drawInstructionPill()
+        } else {
+            isShowingInstructionPill = false
         }
     }
 
