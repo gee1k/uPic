@@ -463,6 +463,7 @@ enum MacIntegrationTools {
 
 struct MacIntegrationsView: View {
     @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
     @State private var copiedID: String?
     @State private var shortcutStatus: (message: String, isError: Bool)?
     @State private var exportStatus: (message: String, isError: Bool)?
@@ -755,24 +756,30 @@ struct MacIntegrationsView: View {
     }
 
     private var guideLinkCard: some View {
-        Link(destination: UPicWebsite.support(for: locale)) {
+        Button {
+            openURL(UPicWebsite.support(for: locale))
+        } label: {
             HStack(spacing: 12) {
                 MacSettingsBadge(symbol: "book.closed.fill", color: .teal, size: 24)
                 Text(L10n.tr("查看完整集成指南"))
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             .frame(minHeight: 44)
-            .padding(.horizontal, 12)
-            .macRowHover(radius: 8)
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 16)
+            .macFlagshipCard(radius: MacTheme.cardRadius)
         }
-        .buttonStyle(.plain)
-        .macFlagshipCard(radius: MacTheme.cardRadius)
+        .buttonStyle(
+            MacCardButtonStyle(
+                .surfaceBar,
+                cornerRadius: MacTheme.cardRadius,
+                hoverTint: UPicTheme.brandAzure
+            )
+        )
         .accessibilityIdentifier("integrations.onlineGuide")
     }
 

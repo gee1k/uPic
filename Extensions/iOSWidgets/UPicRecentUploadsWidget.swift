@@ -208,8 +208,10 @@ private struct UPicRecentUploadsWidgetView: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(isCopied ? AnyShapeStyle(Color.green.opacity(0.18)) : AnyShapeStyle(UPicWidgetPalette.brandGradient))
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .invalidatableContent()
             } else {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 4) {
@@ -304,10 +306,11 @@ private struct UPicRecentUploadsWidgetView: View {
                                     Capsule(style: .continuous)
                                         .fill(isCopied ? Color.green.opacity(0.16) : UPicWidgetPalette.brandAzure.opacity(0.12))
                                 )
+                                .invalidatableContent()
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
                     }
                 }
                 Spacer(minLength: 0)

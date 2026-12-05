@@ -7,6 +7,9 @@ public struct ShareUploadView: View {
     @State private var session: ShareUploadSession
     @State private var modelStarted = false
     @State private var showingMultiRename = false
+    #if os(iOS)
+    @State private var submitHapticRevision = 0
+    #endif
 
     public init(model: AppModel, context: NSExtensionContext) {
         self.model = model
@@ -146,12 +149,17 @@ public struct ShareUploadView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         if session.phase == .closing { ProgressView().accessibilityLabel(L10n.tr("正在关闭")) }
                         else if showsUpload {
-                            Button(L10n.tr("上传")) { session.submit() }.disabled(!session.canSubmit)
-                                .accessibilityIdentifier("share.upload")
+                            Button(L10n.tr("上传")) {
+                                submitHapticRevision &+= 1
+                                session.submit()
+                            }
+                            .disabled(!session.canSubmit)
+                            .accessibilityIdentifier("share.upload")
                         }
                     }
                 }
         }
+        .upicSensoryFeedback(.lightImpact, trigger: submitHapticRevision)
         #endif
     }
 
@@ -940,9 +948,9 @@ private struct ShareBoundCopyButton: View {
         else {
             #if os(iOS)
             if isFormRow { button.buttonStyle(.automatic) }
-            else { button.buttonStyle(.borderless) }
+            else { button.buttonStyle(.bordered).controlSize(.small).tint(accent) }
             #else
-            button.buttonStyle(.borderless)
+            button.buttonStyle(.bordered).controlSize(.small)
             #endif
         }
     }
@@ -963,16 +971,29 @@ private struct ShareBoundCopyButton: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
-            } else {
+            } else if isFormRow {
                 FormActionLabel(title: feedback.isCopied ? L10n.tr("已复制") : title,
                                 symbol: feedback.isCopied ? "checkmark" : "doc.on.doc")
-                    .frame(minHeight: isFormRow ? nil : 44)
+            } else {
+                HStack(spacing: 4) {
+                    Image(systemName: feedback.isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(feedback.isCopied ? L10n.tr("已复制") : title)
+                        .lineLimit(1)
+                }
+                .frame(minWidth: 44, minHeight: 36)
             }
             #else
-            Label(feedback.isCopied ? L10n.tr("已复制") : title,
-                  systemImage: feedback.isCopied ? "checkmark" : "doc.on.doc")
+            let label = Label(feedback.isCopied ? L10n.tr("已复制") : title,
+                              systemImage: feedback.isCopied ? "checkmark" : "doc.on.doc")
                 .fixedSize(horizontal: false, vertical: true)
                 .contentShape(Rectangle())
+            if !prominent && feedback.isCopied {
+                label.foregroundStyle(.green)
+            } else {
+                label
+            }
             #endif
         }
         .accessibilityLabel(feedback.isCopied ? L10n.tr("已复制") : title)
@@ -1038,7 +1059,8 @@ private struct ShareBoundCopyAsMenu: View {
     @ViewBuilder private var iosBody: some View {
         if isFormRow {
             // Avoid SwiftUI's Form + default Menu vertical expansion (~250pt) by
-            // using button menu style with plain row chrome matching FormActionLabel.
+            // keeping `.menuStyle(.button)` while using `UPicPassivePressButtonStyle(.formRow)`
+            // for native-feeling row press highlight with zero layout height growth.
             Menu {
                 CopyAsMenuItems(customTemplates: customTemplates) { format, template, label in
                     feedback.record(success: action(format, template), label: label)
@@ -1066,7 +1088,7 @@ private struct ShareBoundCopyAsMenu: View {
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(UPicPassivePressButtonStyle(.formRow))
             .accessibilityLabel(feedback.isCopied ? copiedTitle : title)
             .accessibilityHint(hint)
             .accessibilityIdentifier(identifier)
@@ -1090,6 +1112,7 @@ private struct ShareBoundCopyAsMenu: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .frame(minHeight: 36)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -1142,10 +1165,11 @@ private struct ShareBoundCopyAsMenu: View {
                 Label(feedback.isCopied ? L10n.tr("已复制") : title,
                       systemImage: feedback.isCopied ? "checkmark" : "doc.on.clipboard")
                     .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(feedback.isCopied ? AnyShapeStyle(Color.green) : AnyShapeStyle(.primary))
                     .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .foregroundStyle(feedback.isCopied ? Color.green : .secondary)
+            .menuStyle(.borderedButton)
+            .controlSize(.small)
             .fixedSize()
             .help(feedback.isCopied ? copiedTitle : title)
             .accessibilityLabel(feedback.isCopied ? copiedTitle : title)
@@ -1162,11 +1186,15 @@ struct ShareCopyFeedback {
     private(set) var isCopied = false
     private(set) var copiedLabel: String?
     private(set) var revision = UUID()
+    private(set) var successRevision: UInt64 = 0
 
     mutating func record(success: Bool, label: String? = nil) {
         revision = UUID()
         isCopied = success
         copiedLabel = success ? label : nil
+        if success {
+            successRevision &+= 1
+        }
     }
 
     mutating func clear(revision expected: UUID) {
@@ -1177,12 +1205,16 @@ struct ShareCopyFeedback {
 }
 
 private extension View {
+    /// Drives both the 2-second confirmation reset and iOS `.success` copy haptic
+    /// above `ViewThatFits` so `ShareCopyButton`, `ShareCopyAsMenu`, and per-job
+    /// bound controls never drop or duplicate feedback across layout switches.
     func shareCopyFeedbackReset(_ feedback: Binding<ShareCopyFeedback>) -> some View {
-        task(id: feedback.wrappedValue.revision) {
-            guard feedback.wrappedValue.isCopied else { return }
-            let revision = feedback.wrappedValue.revision
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            feedback.wrappedValue.clear(revision: revision)
-        }
+        upicSensoryFeedback(.success, trigger: feedback.wrappedValue.successRevision)
+            .task(id: feedback.wrappedValue.revision) {
+                guard feedback.wrappedValue.isCopied else { return }
+                let revision = feedback.wrappedValue.revision
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                feedback.wrappedValue.clear(revision: revision)
+            }
     }
 }

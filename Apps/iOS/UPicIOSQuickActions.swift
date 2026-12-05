@@ -156,6 +156,9 @@ import UPicUI
             guard !formatted.isEmpty, model.copy(formatted) else { return false }
             didCopy = true
             model.uploadNotice = L10n.tr("已复制 \(ordered.count) 个链接")
+            if UIApplication.shared.applicationState != .background {
+                UPicImperativeHaptics.play(.success)
+            }
             return true
         }
 
