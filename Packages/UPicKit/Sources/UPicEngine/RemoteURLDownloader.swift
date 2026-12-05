@@ -307,7 +307,9 @@ public enum RemoteURLDownloader {
                     return true
                 }
                 do {
-                    try handle.write(contentsOf: data)
+                    try autoreleasepool {
+                        try handle.write(contentsOf: data)
+                    }
                     bytesWritten += Int64(data.count)
                     return false
                 } catch {
@@ -332,9 +334,6 @@ public enum RemoteURLDownloader {
                 var closeError: (any Error)?
                 if let handle {
                     do {
-                        if !cancelled && terminalError == nil && error == nil {
-                            try handle.synchronize()
-                        }
                         try handle.close()
                     } catch {
                         closeError = error

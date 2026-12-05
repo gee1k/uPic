@@ -165,10 +165,12 @@ enum SharedFileCopy {
         defer { try? writer.close() }
         var offset = data.startIndex
         while offset < data.endIndex {
-            try checkCancellation()
-            let end = min(offset + 256 * 1024, data.endIndex)
-            try writer.write(contentsOf: data[offset..<end])
-            offset = end
+            try autoreleasepool {
+                try checkCancellation()
+                let end = min(offset + 256 * 1024, data.endIndex)
+                try writer.write(contentsOf: data[offset..<end])
+                offset = end
+            }
         }
         try checkCancellation()
         try writer.close()
@@ -209,11 +211,13 @@ enum SharedFileCopy {
         defer { try? writer.close() }
         var remaining = attributes.st_size
         while remaining > 0 {
-            try checkCancellation()
-            let block = try reader.read(upToCount: Int(min(remaining, 256 * 1024))) ?? Data()
-            guard !block.isEmpty else { throw UPicError.message(L10n.tr("分享的文件在读取时发生变化，请重新选择。")) }
-            try writer.write(contentsOf: block)
-            remaining -= Int64(block.count)
+            try autoreleasepool {
+                try checkCancellation()
+                let block = try reader.read(upToCount: Int(min(remaining, 256 * 1024))) ?? Data()
+                guard !block.isEmpty else { throw UPicError.message(L10n.tr("分享的文件在读取时发生变化，请重新选择。")) }
+                try writer.write(contentsOf: block)
+                remaining -= Int64(block.count)
+            }
         }
         try checkCancellation()
         var finalAttributes = stat()

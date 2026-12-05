@@ -1,6 +1,7 @@
 import Foundation
 import StoreKit
 import Testing
+import UPicData
 @testable import UPicEngine
 
 @Test func legacyMacOwnershipUsesMarketingVersionBeforeFreeTransition() {
@@ -74,4 +75,116 @@ import Testing
         #expect(!EntitlementPolicy.grantsLegacyMacPro(originalVersion: "1.0", environment: environment))
     }
     #expect(EntitlementPolicy.grantsLegacyMacPro(originalVersion: "1.0", environment: .production))
+}
+
+@Test func sharedSnapshotPolicySkipsFreshIdenticalSnapshotsAndRepublishesOnChangesOrExpiry() {
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
+    func makeSnapshot(isPro: Bool = true, trialStartedAt: Date? = nil,
+                      hasActiveTrial: Bool = false, verifiedAt: Date, latestSeen: Date? = nil) -> SharedCommerceSnapshot {
+        SharedCommerceSnapshot(
+            platform: .macOS,
+            productID: "com.svend.uPic.macos.pro",
+            trialProductID: "com.svend.uPic.macos.trial7",
+            isPro: isPro,
+            trialStartedAt: trialStartedAt,
+            hasActiveTrialTransaction: hasActiveTrial,
+            latestSeen: latestSeen ?? verifiedAt,
+            verifiedAt: verifiedAt
+        )
+    }
+
+    let first = makeSnapshot(verifiedAt: base)
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: first, previous: nil))
+
+    // Identical state within 1 hour skips redundant Keychain write.
+    let sameSoon = makeSnapshot(verifiedAt: base.addingTimeInterval(59 * 60))
+    #expect(!EntitlementPolicy.shouldPublishSharedSnapshot(candidate: sameSoon, previous: first))
+
+    // At or past 1 hour threshold, republishes to keep extension snapshot fresh.
+    let sameStale = makeSnapshot(verifiedAt: base.addingTimeInterval(60 * 60))
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: sameStale, previous: first))
+
+    // Any entitlement state change (e.g. refund or trial start) publishes immediately.
+    let revoked = makeSnapshot(isPro: false, verifiedAt: base.addingTimeInterval(5))
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: revoked, previous: first))
+
+    let trialAdded = makeSnapshot(isPro: true, trialStartedAt: base, hasActiveTrial: true, verifiedAt: base.addingTimeInterval(5))
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: trialAdded, previous: first))
+
+    // Clock rollback forces republish.
+    let rollback = makeSnapshot(verifiedAt: base.addingTimeInterval(-10))
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: rollback, previous: first))
+}
+
+@Test @MainActor func entitlementsSkipsRedundantKeychainWritesAndDeduplicatesCooldownRefreshes() async {
+    let vault = CredentialVault(synchronizable: false, service: "test.entitlements.\(UUID())")
+    let productID = "com.svend.uPic.macos.pro"
+    let trialID = "com.svend.uPic.macos.trial7"
+    var stored: SharedCommerceSnapshot?
+    var publishCount = 0
+    var failNextPublish = false
+    var scanCount = 0
+
+    let entitlements = Entitlements(
+        vault: vault,
+        productID: productID,
+        trialProductID: trialID,
+        source: .appStore,
+        publishSnapshot: { snapshot in
+            if failNextPublish {
+                failNextPublish = false
+                throw SharedCommerceError.keychain(-25308)
+            }
+            publishCount += 1
+            stored = snapshot
+        },
+        loadSnapshot: { _ in stored },
+        scanOverride: {
+            scanCount += 1
+            return true
+        }
+    )
+
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    // First publish writes to Keychain.
+    entitlements.publishSharedSnapshot(now: t0)
+    #expect(publishCount == 1)
+
+    // Back-to-back identical publish within 1 hour skips Keychain write.
+    entitlements.publishSharedSnapshot(now: t0.addingTimeInterval(15 * 60))
+    #expect(publishCount == 1)
+
+    // Cold-start instance reading an already-fresh identical snapshot skips write too.
+    let secondInstance = Entitlements(
+        vault: vault,
+        productID: productID,
+        trialProductID: trialID,
+        source: .appStore,
+        publishSnapshot: { snapshot in
+            publishCount += 1
+            stored = snapshot
+        },
+        loadSnapshot: { _ in stored },
+        scanOverride: { true }
+    )
+    secondInstance.publishSharedSnapshot(now: t0.addingTimeInterval(20 * 60))
+    #expect(publishCount == 1)
+
+    // Failed publish does not suppress the subsequent retry.
+    failNextPublish = true
+    entitlements.publishSharedSnapshot(now: t0.addingTimeInterval(65 * 60))
+    #expect(publishCount == 1)
+    entitlements.publishSharedSnapshot(now: t0.addingTimeInterval(66 * 60))
+    #expect(publishCount == 2)
+
+    // Cooldown skips back-to-back non-forced StoreKit scans; forced refresh always scans.
+    await entitlements.refreshIfNeeded(cooldown: 30)
+    #expect(scanCount == 1)
+    await entitlements.refreshIfNeeded(cooldown: 30)
+    #expect(scanCount == 1)
+    await entitlements.refresh()
+    #expect(scanCount == 2)
+    await entitlements.performRefresh(appTransaction: nil, force: false, cooldown: 30,
+                                      now: ContinuousClock.now.advanced(by: .seconds(31)))
+    #expect(scanCount == 3)
 }

@@ -293,7 +293,7 @@ struct UPicShortcuts: AppShortcutsProvider {
         guard configuration == .ready else {
             throw UPicError.message(configuration.uploadIssue)
         }
-        await model.entitlements.refresh()
+        await model.entitlements.refreshIfNeeded()
         try Task.checkCancellation()
         guard try await model.store.accountGeneration() == generation else {
             throw UPicError.message(L10n.tr("资料库正在切换，请稍后重试。"))
@@ -436,18 +436,14 @@ enum UPicIntentContentLoader {
         guard isPublicHTTPURL(url) else {
             throw UPicError.message(String(localized: "请提供有效的 HTTP 或 HTTPS 链接。"))
         }
-        let stagingDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("uPicRemote-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: stagingDir,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        defer { try? FileManager.default.removeItem(at: stagingDir) }
+        let ownedDir = try TemporaryUploadFiles.makeStagingDirectory()
+        var completed = false
+        defer { if !completed { try? FileManager.default.removeItem(at: ownedDir) } }
 
-        let downloaded = try await RemoteURLDownloader.download(from: url, into: stagingDir)
+        let downloaded = try await RemoteURLDownloader.download(from: url, into: ownedDir)
         try Task.checkCancellation()
-        return try await TemporaryUploadFiles.copy(downloaded, filename: downloaded.lastPathComponent)
+        completed = true
+        return downloaded
     }
 
     static func loadLatestScreenshotFile() async throws -> URL {

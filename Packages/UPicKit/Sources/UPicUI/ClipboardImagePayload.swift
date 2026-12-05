@@ -92,6 +92,17 @@ public struct ClipboardImagePayload: Sendable, Equatable {
     private static func isImageType(_ identifier: String) -> Bool {
         UTType(identifier)?.conforms(to: .image) == true
     }
+
+    /// Formats that may carry multi-frame animation and are not routinely
+    /// synthesized as static preview fallbacks by AppKit/UIKit alongside JPEG/HEIC.
+    private static let dedicatedAnimatedTypes: Set<String> = [
+        UTType.gif.identifier,
+        "public.heics",
+        "public.heifs",
+        UTType.webP.identifier,
+        "public.avis",
+    ]
+
     private static func priority(for identifier: String) -> Int {
         switch identifier {
         case UTType.gif.identifier: 0
@@ -99,8 +110,40 @@ public struct ClipboardImagePayload: Sendable, Equatable {
         case UTType.jpeg.identifier: 20
         case UTType.png.identifier: 40
         case UTType.tiff.identifier: 50
+        case UTType.image.identifier: 60
         default: 30
         }
+    }
+
+    /// Ranks advertised pasteboard image UTIs by `priority(for:)` first and
+    /// materializes only the highest-priority representation (plus any
+    /// dedicated animation-capable alternative so multi-frame GIF/WebP/HEICS
+    /// still beats a static poster frame) without eagerly realizing bulky
+    /// uncompressed TIFF or synthesized PNG previews on the main actor.
+    static func captureRepresentations(
+        advertisedTypes: [String],
+        checkCancellation: () throws -> Void = {},
+        fetchData: (String) -> Data?
+    ) throws -> [Representation] {
+        let ranked = advertisedTypes.enumerated()
+            .filter { isImageType($0.element) }
+            .sorted { lhs, rhs in
+                let lp = priority(for: lhs.element)
+                let rp = priority(for: rhs.element)
+                return lp == rp ? lhs.offset < rhs.offset : lp < rp
+            }
+        guard let primary = ranked.first else { return [] }
+        var captured: [Representation] = []
+        try checkCancellation()
+        captured.append(Representation(declaredType: primary.element, data: fetchData(primary.element)))
+        var seenTypes: Set<String> = [primary.element]
+        for candidate in ranked.dropFirst() {
+            guard dedicatedAnimatedTypes.contains(candidate.element),
+                  seenTypes.insert(candidate.element).inserted else { continue }
+            try checkCancellation()
+            captured.append(Representation(declaredType: candidate.element, data: fetchData(candidate.element)))
+        }
+        return captured
     }
 
     #if os(macOS)
@@ -114,9 +157,10 @@ public struct ClipboardImagePayload: Sendable, Equatable {
 
     @MainActor public static func captureMacSnapshot(from pasteboard: NSPasteboard) -> MacImageSnapshot? {
         for item in pasteboard.pasteboardItems ?? [] {
-            let representations = item.types.filter { isImageType($0.rawValue) }.map {
-                Representation(declaredType: $0.rawValue, data: item.data(forType: $0))
-            }
+            let advertised = item.types.map(\.rawValue)
+            let representations = (try? captureRepresentations(advertisedTypes: advertised) { identifier in
+                item.data(forType: .init(identifier))
+            }) ?? []
             if !representations.isEmpty {
                 return MacImageSnapshot(representations: representations, fallbackTIFF: nil)
             }
@@ -153,13 +197,13 @@ public struct ClipboardImagePayload: Sendable, Equatable {
             let itemSet = IndexSet(integer: index)
             let identifiers = (pasteboard.types(forItemSet: itemSet)?.first ?? []).sorted()
             // The items/value getters can decode encoded GIF/JPEG into UIImage.
-            // Request the original Data for this one item before suspending;
+            // Request the highest-priority original Data lazily before suspending;
             // otherwise converting that UIImage loses animation and encoding.
-            var representations: [Representation] = []
-            for identifier in identifiers where isImageType(identifier) {
-                try Task.checkCancellation()
-                let data = pasteboard.data(forPasteboardType: identifier, inItemSet: itemSet)?.first
-                representations.append(Representation(declaredType: identifier, data: data))
+            let representations = try captureRepresentations(
+                advertisedTypes: identifiers,
+                checkCancellation: Task.checkCancellation
+            ) { identifier in
+                pasteboard.data(forPasteboardType: identifier, inItemSet: itemSet)?.first
             }
             if !representations.isEmpty { return try await select(from: representations) }
             // Only an image object without an advertised image representation

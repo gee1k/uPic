@@ -19,6 +19,13 @@ public enum TemporaryUploadFiles {
         try writeData(data, filename: filename, checkCancellation: Task.checkCancellation)
     }
 
+    /// Creates a new private `uPicImport-<UUID>` directory managed by `cleanUp(_:)`.
+    public static func makeStagingDirectory() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        return root
+    }
+
     public static func cleanUp(_ files: [URL]) {
         for root in Set(files.compactMap(ownedRoot)) { try? FileManager.default.removeItem(at: root) }
     }
@@ -40,12 +47,14 @@ public enum TemporaryUploadFiles {
         return try createFile(filename: name, checkCancellation: checkCancellation) { writer in
             var remaining = initial.st_size
             while remaining > 0 {
-                try checkCancellation()
-                let block = try reader.read(upToCount: Int(min(remaining, Int64(blockSize)))) ?? Data()
-                guard !block.isEmpty else { throw UPicError.message(L10n.tr("文件在读取时发生变化，请重新选择。")) }
-                try checkCancellation()
-                try writer.write(contentsOf: block)
-                remaining -= Int64(block.count)
+                try autoreleasepool {
+                    try checkCancellation()
+                    let block = try reader.read(upToCount: Int(min(remaining, Int64(blockSize)))) ?? Data()
+                    guard !block.isEmpty else { throw UPicError.message(L10n.tr("文件在读取时发生变化，请重新选择。")) }
+                    try checkCancellation()
+                    try writer.write(contentsOf: block)
+                    remaining -= Int64(block.count)
+                }
             }
             var final = stat()
             guard fstat(descriptor, &final) == 0, final.st_size == initial.st_size,
@@ -62,10 +71,12 @@ public enum TemporaryUploadFiles {
         return try createFile(filename: name, checkCancellation: checkCancellation) { writer in
             var offset = data.startIndex
             while offset < data.endIndex {
-                try checkCancellation()
-                let end = min(offset + blockSize, data.endIndex)
-                try writer.write(contentsOf: data[offset..<end])
-                offset = end
+                try autoreleasepool {
+                    try checkCancellation()
+                    let end = min(offset + blockSize, data.endIndex)
+                    try writer.write(contentsOf: data[offset..<end])
+                    offset = end
+                }
             }
         }
     }

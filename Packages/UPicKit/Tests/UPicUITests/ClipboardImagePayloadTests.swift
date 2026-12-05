@@ -75,6 +75,38 @@ struct ClipboardImagePayloadTests {
         }
     }
 
+    @Test func lazyCaptureRanksUTIsFirstAndAvoidsEagerTIFFOrPNGMaterialization() throws {
+        var fetched: [String] = []
+        let heicResult = try ClipboardImagePayload.captureRepresentations(
+            advertisedTypes: [UTType.tiff.identifier, UTType.png.identifier, UTType.heic.identifier]
+        ) { type in
+            fetched.append(type)
+            return Data([1, 2, 3])
+        }
+        #expect(fetched == [UTType.heic.identifier])
+        #expect(heicResult.map(\.declaredType) == [UTType.heic.identifier])
+
+        fetched.removeAll()
+        let pngResult = try ClipboardImagePayload.captureRepresentations(
+            advertisedTypes: [UTType.tiff.identifier, UTType.png.identifier, UTType.image.identifier]
+        ) { type in
+            fetched.append(type)
+            return Data([4, 5, 6])
+        }
+        #expect(fetched == [UTType.png.identifier])
+        #expect(pngResult.map(\.declaredType) == [UTType.png.identifier])
+
+        fetched.removeAll()
+        let webpAndJPEG = try ClipboardImagePayload.captureRepresentations(
+            advertisedTypes: [UTType.tiff.identifier, UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier]
+        ) { type in
+            fetched.append(type)
+            return Data([7, 8, 9])
+        }
+        #expect(fetched == [UTType.jpeg.identifier, UTType.webP.identifier])
+        #expect(webpAndJPEG.map(\.declaredType) == [UTType.jpeg.identifier, UTType.webP.identifier])
+    }
+
     #if os(macOS)
     @Test @MainActor func nativePrivatePasteboardUsesFirstImageItemAndPreservesItsJPEG() async throws {
         let board = NSPasteboard(name: .init("uPic.ClipboardImagePayloadTests.\(UUID())"))
@@ -101,6 +133,49 @@ struct ClipboardImagePayloadTests {
         second.setData(try encoded(.jpeg), forType: .init(UTType.jpeg.identifier))
         #expect(board.writeObjects([first, second]))
         await #expect(throws: ClipboardImagePayload.ReadError.self) { try await ClipboardImagePayload.readMac(from: board) }
+    }
+
+    @Test @MainActor func macPasteboardCaptureLazilyMaterializesOnlyHighestPriorityUTI() async throws {
+        final class TrackingDataProvider: NSObject, NSPasteboardItemDataProvider {
+            let payloads: [NSPasteboard.PasteboardType: Data]
+            var requestedTypes: [String] = []
+            init(payloads: [NSPasteboard.PasteboardType: Data]) { self.payloads = payloads }
+            func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+                requestedTypes.append(type.rawValue)
+                if let data = payloads[type] {
+                    item.setData(data, forType: type)
+                }
+            }
+        }
+
+        let heicBytes = try encoded(.heic)
+        let pngBytes = try encoded(.png)
+        let tiffBytes = try encoded(.tiff)
+        let heicType = NSPasteboard.PasteboardType(UTType.heic.identifier)
+
+        let board1 = NSPasteboard(name: .init("uPic.ClipboardLazyHEIC.\(UUID())"))
+        defer { board1.releaseGlobally() }
+        let provider1 = TrackingDataProvider(payloads: [.tiff: tiffBytes, .png: pngBytes, heicType: heicBytes])
+        let item1 = NSPasteboardItem()
+        #expect(item1.setDataProvider(provider1, forTypes: [.tiff, .png, heicType]))
+        #expect(board1.writeObjects([item1]))
+
+        let result1 = try #require(try await ClipboardImagePayload.readMac(from: board1))
+        #expect(result1.typeIdentifier == UTType.heic.identifier)
+        #expect(result1.data == heicBytes)
+        #expect(provider1.requestedTypes == [UTType.heic.identifier])
+
+        let board2 = NSPasteboard(name: .init("uPic.ClipboardLazyPNG.\(UUID())"))
+        defer { board2.releaseGlobally() }
+        let provider2 = TrackingDataProvider(payloads: [.tiff: tiffBytes, .png: pngBytes])
+        let item2 = NSPasteboardItem()
+        #expect(item2.setDataProvider(provider2, forTypes: [.tiff, .png]))
+        #expect(board2.writeObjects([item2]))
+
+        let result2 = try #require(try await ClipboardImagePayload.readMac(from: board2))
+        #expect(result2.typeIdentifier == UTType.png.identifier)
+        #expect(result2.data == pngBytes)
+        #expect(provider2.requestedTypes == [UTType.png.identifier])
     }
     #else
     @Test(arguments: [UTType.jpeg, .heic, .gif, .png])

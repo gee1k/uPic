@@ -48,14 +48,49 @@ enum EntitlementPolicy {
         // Bound the floating-point input before Int conversion, including a moved-back clock.
         return Int(ceil(min(trialDuration, seconds) / 86_400))
     }
+
+    static let sharedSnapshotRepublishInterval: TimeInterval = 60 * 60
+
+    /// Returns `false` when the candidate snapshot has identical authorization
+    /// fields and the previously published `verifiedAt` is still fresh (within
+    /// `minRepublishInterval`, well inside 24h trial / 30d permanent windows).
+    static func shouldPublishSharedSnapshot(candidate: SharedCommerceSnapshot,
+                                            previous: SharedCommerceSnapshot?,
+                                            minRepublishInterval: TimeInterval = sharedSnapshotRepublishInterval) -> Bool {
+        guard let previous else { return true }
+        guard previous.platform == candidate.platform,
+              previous.productID == candidate.productID,
+              previous.trialProductID == candidate.trialProductID,
+              previous.isPro == candidate.isPro,
+              previous.trialStartedAt == candidate.trialStartedAt,
+              previous.hasActiveTrialTransaction == candidate.hasActiveTrialTransaction else {
+            return true
+        }
+        let elapsedSinceVerified = candidate.verifiedAt.timeIntervalSince(previous.verifiedAt)
+        guard elapsedSinceVerified.isFinite, elapsedSinceVerified >= 0,
+              elapsedSinceVerified < minRepublishInterval else {
+            return true
+        }
+        let latestAge = candidate.latestSeen.timeIntervalSince(previous.verifiedAt)
+        guard latestAge.isFinite, latestAge >= 0, latestAge < minRepublishInterval else {
+            return true
+        }
+        return false
+    }
 }
 
 @MainActor @Observable public final class Entitlements {
     /// Ordinary extensions cannot use StoreKit. They read only state published
     /// by their containing application after Apple transaction verification.
     public enum Source: Sendable { case appStore, sharedSnapshot }
+    public static let defaultRefreshCooldown: TimeInterval = 30
     private let source: Source
     private let sharedCommerceStore: SharedCommerceStore
+    private let publishSnapshotHandler: (SharedCommerceSnapshot) throws -> Void
+    private let loadSnapshotHandler: (Date) throws -> SharedCommerceSnapshot?
+    private let scanOverride: (() async -> Bool)?
+    private var lastPublishedSnapshot: SharedCommerceSnapshot?
+    private var lastCompletedScanAt: ContinuousClock.Instant?
     private var extensionSnapshot: SharedCommerceSnapshot?
     public var isExtensionReader: Bool { source == .sharedSnapshot }
     public private(set) var isPro = false
@@ -91,7 +126,15 @@ enum EntitlementPolicy {
         if trialStartedAt == nil { return L10n.tr("尚未开始体验") }
         return remainingDays > 0 ? L10n.tr("体验还剩 \(remainingDays) 天") : L10n.tr("体验已结束")
     }
-    public init(vault: CredentialVault, productID: String, trialProductID: String, source: Source = .appStore) {
+    public convenience init(vault: CredentialVault, productID: String, trialProductID: String, source: Source = .appStore) {
+        self.init(vault: vault, productID: productID, trialProductID: trialProductID, source: source,
+                  publishSnapshot: nil, loadSnapshot: nil, scanOverride: nil)
+    }
+
+    init(vault: CredentialVault, productID: String, trialProductID: String, source: Source = .appStore,
+         publishSnapshot: ((SharedCommerceSnapshot) throws -> Void)?,
+         loadSnapshot: ((Date) throws -> SharedCommerceSnapshot?)?,
+         scanOverride: (() async -> Bool)?) {
         self.productID = productID; self.trialProductID = trialProductID
         self.source = source
         #if os(macOS)
@@ -99,9 +142,13 @@ enum EntitlementPolicy {
         #else
         let platform = SharedCommerceSnapshot.Platform.iOS
         #endif
-        sharedCommerceStore = SharedCommerceStore(vault: vault, platform: platform,
+        let store = SharedCommerceStore(vault: vault, platform: platform,
             productID: productID, trialProductID: trialProductID,
             role: source == .appStore ? .publisher : .reader)
+        sharedCommerceStore = store
+        self.publishSnapshotHandler = publishSnapshot ?? { try store.publish($0) }
+        self.loadSnapshotHandler = loadSnapshot ?? { try store.load(now: $0) }
+        self.scanOverride = scanOverride
         // This is a local clock-rollback guard, never evidence of ownership.
         // The old development Keychain trial is deliberately not consulted.
         clockDefaultsKey = vault.service + "." + trialProductID + ".lastSeen"
@@ -121,6 +168,7 @@ enum EntitlementPolicy {
     public func cancelTransactionObservation() {
         refreshTask?.cancel()
         if !isExtensionReader { StoreKitTransactionHub.shared.unsubscribe(self) }
+        lastCompletedScanAt = nil
         entitlementRevision &+= 1
     }
     /// Wait for an already-delivered event to finish before releasing its
@@ -133,19 +181,38 @@ enum EntitlementPolicy {
         if !isExtensionReader { await StoreKitTransactionHub.shared.drainFinishingTransactions() }
     }
     public func refresh() async {
-        await performRefresh(appTransaction: nil)
+        await performRefresh(appTransaction: nil, force: true, cooldown: 0)
     }
-    private func performRefresh(appTransaction: VerificationResult<AppTransaction>?) async {
+
+    public func refresh(force: Bool, cooldown: TimeInterval = Entitlements.defaultRefreshCooldown) async {
+        await performRefresh(appTransaction: nil, force: force, cooldown: cooldown)
+    }
+
+    public func refreshIfNeeded(cooldown: TimeInterval = Entitlements.defaultRefreshCooldown) async {
+        await performRefresh(appTransaction: nil, force: false, cooldown: cooldown)
+    }
+
+    func performRefresh(appTransaction: VerificationResult<AppTransaction>?,
+                        force: Bool = true,
+                        cooldown: TimeInterval = 0,
+                        now: ContinuousClock.Instant = .now) async {
         guard !Task.isCancelled else { return }
         if isExtensionReader { refreshSharedSnapshot(); return }
-        // Every caller awaits a committed snapshot. A refresh requested during
+        if !force, appTransaction == nil, refreshTask == nil, cooldown > 0,
+           let lastCompletedScanAt,
+           lastCompletedScanAt.duration(to: now) < .seconds(cooldown) {
+            return
+        }
+        // Every caller awaits a committed snapshot. A forced refresh requested during
         // a StoreKit scan schedules another scan before any waiter returns;
         // callers must not proceed with stale Pro after a concurrent refund.
         if let refreshTask {
-            refreshRequested = true
+            if force { refreshRequested = true }
             await refreshTask.value
             // A new caller must not inherit a previous owner's cancelled scan.
-            if refreshTask.isCancelled, !Task.isCancelled { await performRefresh(appTransaction: appTransaction) }
+            if refreshTask.isCancelled, !Task.isCancelled {
+                await performRefresh(appTransaction: appTransaction, force: force, cooldown: cooldown)
+            }
             return
         }
         let task = Task { [weak self] in
@@ -157,7 +224,14 @@ enum EntitlementPolicy {
                 // Do not immediately rescan an older receipt over that event.
                 let override = oneShotAppTransaction
                 oneShotAppTransaction = nil
-                guard await scanEntitlements(appTransactionOverride: override) else { break }
+                let completed: Bool
+                if let scanOverride {
+                    completed = await scanOverride()
+                } else {
+                    completed = await scanEntitlements(appTransactionOverride: override)
+                }
+                guard completed else { break }
+                lastCompletedScanAt = .now
             } while refreshRequested && !Task.isCancelled
             refreshTask = nil
         }
@@ -257,15 +331,23 @@ enum EntitlementPolicy {
         publishSharedSnapshot()
         return true
     }
-    private func publishSharedSnapshot() {
+    func publishSharedSnapshot(now: Date = .now) {
         guard !isExtensionReader else { return }
-        let verifiedAt = Date.now
+        let verifiedAt = now
         let snapshot = SharedCommerceSnapshot(platform: sharedCommerceStore.platform,
             productID: productID, trialProductID: trialProductID, isPro: isPro,
             trialStartedAt: trialStartedAt, hasActiveTrialTransaction: hasActiveTrialTransaction,
             latestSeen: max(latestSeen, verifiedAt), verifiedAt: verifiedAt)
-        do { try sharedCommerceStore.publish(snapshot) }
-        catch {
+        if lastPublishedSnapshot == nil {
+            lastPublishedSnapshot = try? loadSnapshotHandler(verifiedAt)
+        }
+        guard EntitlementPolicy.shouldPublishSharedSnapshot(candidate: snapshot, previous: lastPublishedSnapshot) else {
+            return
+        }
+        do {
+            try publishSnapshotHandler(snapshot)
+            lastPublishedSnapshot = snapshot
+        } catch {
             Logger(subsystem: "com.svend.uPic", category: "Commerce")
                 .error("Unable to publish verified purchase state to shared Keychain")
         }
@@ -275,7 +357,7 @@ enum EntitlementPolicy {
         isPro = false; hasPermanentTransaction = false; hasLegacyMacPro = false
         trialStartedAt = nil; hasActiveTrialTransaction = false
         do {
-            guard let snapshot = try sharedCommerceStore.load(now: .now) else { return }
+            guard let snapshot = try loadSnapshotHandler(.now) else { return }
             extensionSnapshot = snapshot
             message = nil
             isPro = snapshot.isPro
@@ -299,7 +381,7 @@ enum EntitlementPolicy {
         guard !isExtensionReader else { refreshSharedSnapshot(); return }
         guard !busy, !productsLoading else { return }
         busy = true; message = nil; defer { busy = false }
-        await refresh()
+        await refresh(force: true)
         guard !isPro, trialStartedAt == nil else { return }
         if trialProduct == nil || proProduct == nil { await loadProducts() }
         guard proProduct != nil else {
@@ -339,7 +421,7 @@ enum EntitlementPolicy {
         guard !isExtensionReader else { refreshSharedSnapshot(); return }
         guard !busy, !productsLoading else { return }
         busy = true; message = nil; defer { busy = false }
-        await refresh()
+        await refresh(force: true)
         guard !isPro else { return }
         if proProduct == nil { await loadProducts() }
         guard let product = proProduct else {
@@ -375,13 +457,13 @@ enum EntitlementPolicy {
         busy = true; message = nil; defer { busy = false }
         do {
             try await AppStore.sync()
-            await refresh()
+            await refresh(force: true)
             #if os(macOS)
             // On a freshly set up Mac, AppTransaction.shared may not yet hold a
             // current signed app receipt for legacy 1.x paid buyers. Request a
             // fresh app transaction only when sync + cached state did not unlock Pro.
             if !isPro, let refreshed = try? await AppTransaction.refresh() {
-                await performRefresh(appTransaction: refreshed)
+                await performRefresh(appTransaction: refreshed, force: true)
             }
             #endif
             if !canUpload {

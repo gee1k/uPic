@@ -480,6 +480,221 @@ struct UploadFilesTests {
         #expect(px[0] > 240 && px[1] > 240 && px[2] > 240)
     }
 
+    @Test func passThroughJPEGQualityRecompressionSkipsBitmapDecodeAndPreservesMetadata() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let staging = root.appendingPathComponent("staging")
+        let source = root.appendingPathComponent("photo.jpg")
+        try writeImage(image(width: 160, height: 120, textured: true), type: .jpeg, to: source, properties: [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: "keep-in-passthrough"],
+            kCGImagePropertyOrientation: 6
+        ])
+
+        let passthroughTarget = try UploadFiles.resolveOutputTarget(
+            options: .init(jpegQuality: 0.4),
+            sourceType: UTType.jpeg.identifier,
+            sourceExtension: "jpg",
+            isHEIC: false,
+            hasAlpha: { false },
+            resizing: false,
+            supportedDestinations: [UTType.jpeg.identifier]
+        )
+        #expect(!UploadFiles.requiresBitmapDecode(options: .init(jpegQuality: 0.4), target: passthroughTarget, resizing: false))
+        #expect(UploadFiles.requiresBitmapDecode(options: .init(jpegQuality: 0.4, removeLocation: true), target: passthroughTarget, resizing: false))
+        #expect(UploadFiles.requiresBitmapDecode(options: .init(maximumDimension: 80, jpegQuality: 0.4), target: passthroughTarget, resizing: true))
+
+        let staged = try UploadFiles.stageWithMetadata(source, directory: staging, id: UUID(), options: .init(jpegQuality: 0.3))
+        let afterProps = try properties(staged.url)
+        #expect((afterProps[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifUserComment] as? String == "keep-in-passthrough")
+        #expect((afterProps[kCGImagePropertyOrientation] as? NSNumber)?.intValue == 6)
+        let described = try UploadFiles.describe(staged.url, name: staged.url.lastPathComponent)
+        #expect(staged.md5 == described.md5)
+        #expect(staged.sha256 == described.sha256)
+        #expect(staged.stagedByteCount == described.size)
+
+        // Inspecting alpha reuses metadata when present and returns the decoded CGImage when absent.
+        let alphaPNG = root.appendingPathComponent("inspect-alpha.png")
+        try writeImage(image(width: 16, height: 16, alpha: true), type: .png, to: alphaPNG)
+        let imgSrc = try #require(CGImageSourceCreateWithURL(alphaPNG as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary))
+        let fullProps = try properties(alphaPNG)
+        let withMetadata = try UploadFiles.inspectSourceAlpha(imgSrc, properties: fullProps)
+        #expect(withMetadata.hasAlpha == true)
+        #expect(withMetadata.decodedImage == nil)
+        var strippedProps = fullProps
+        strippedProps.removeValue(forKey: kCGImagePropertyHasAlpha)
+        let withoutMetadata = try UploadFiles.inspectSourceAlpha(imgSrc, properties: strippedProps)
+        #expect(withoutMetadata.hasAlpha == true)
+        #expect(withoutMetadata.decodedImage != nil)
+    }
+
+    @Test func stageWithMetadataComputesSinglePassHashesAndClonesOwnedTempFiles() async throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let staging = root.appendingPathComponent("staging")
+
+        // 1. External binary file (streaming copy + single-pass sha256 & md5)
+        let payload = Data((0..<128_000).map { UInt8(truncatingIfNeeded: $0 &* 17 &+ 3) })
+        let external = root.appendingPathComponent("external.bin")
+        try payload.write(to: external)
+        let expectedInfo = try UploadFiles.describe(external, name: "external.bin")
+        let stagedExternal = try UploadFiles.stageWithMetadata(external, directory: staging, id: UUID(), options: .init())
+        #expect(stagedExternal.originalByteCount == Int64(payload.count))
+        #expect(stagedExternal.stagedByteCount == Int64(payload.count))
+        #expect(stagedExternal.md5 == expectedInfo.md5)
+        #expect(stagedExternal.sha256 == expectedInfo.sha256)
+
+        // 2. uPic-owned temporary file (APFS clonefile fast path on same volume)
+        let owned = try await TemporaryUploadFiles.write(payload, filename: "owned.bin")
+        defer { TemporaryUploadFiles.cleanUp([owned]) }
+        let cloneID = UUID()
+        let stagedOwned = try UploadFiles.stageWithMetadata(owned, directory: staging, id: cloneID, options: .init())
+        #expect(try Data(contentsOf: stagedOwned.url) == payload)
+        #expect(stagedOwned.originalByteCount == Int64(payload.count))
+        #expect(stagedOwned.stagedByteCount == Int64(payload.count))
+        #expect(stagedOwned.md5 == expectedInfo.md5)
+        #expect(stagedOwned.sha256 == expectedInfo.sha256)
+        let attrs = try FileManager.default.attributesOfItem(atPath: stagedOwned.url.path)
+        #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+
+        // Collision on owned file must not overwrite existing staged file
+        #expect(throws: (any Error).self) {
+            try UploadFiles.stageWithMetadata(owned, directory: staging, id: cloneID, options: .init())
+        }
+        #expect(try Data(contentsOf: stagedOwned.url) == payload)
+    }
+
+    @Test func bandedAlphaFlatteningPreservesExactDimensionsRowOrderAndWhiteBackground() throws {
+        let width = 64, height = 150
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let srcCtx = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        srcCtx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        // CGContext origin is bottom-left:
+        // Top band (pixel rows 0..<50 -> CG y 100..<150): right half opaque red
+        srcCtx.setFillColor(CGColor(colorSpace: space, components: [1, 0, 0, 1])!)
+        srcCtx.fill(CGRect(x: width / 2, y: 100, width: width / 2, height: 50))
+        // Middle band (pixel rows 50..<100 -> CG y 50..<100): right half 50% alpha green
+        srcCtx.setFillColor(CGColor(colorSpace: space, components: [0, 1, 0, 0.5])!)
+        srcCtx.fill(CGRect(x: width / 2, y: 50, width: width / 2, height: 50))
+        // Bottom band (pixel rows 100..<150 -> CG y 0..<50): right half opaque blue
+        srcCtx.setFillColor(CGColor(colorSpace: space, components: [0, 0, 1, 1])!)
+        srcCtx.fill(CGRect(x: width / 2, y: 0, width: width / 2, height: 50))
+        let srcImage = try #require(srcCtx.makeImage())
+
+        // Force 5 horizontal bands across a height not divisible by maxBandRows.
+        let flattened = try UploadFiles.flattenAlphaOntoWhite(srcImage, maxBandRows: 32)
+        #expect(flattened.width == width)
+        #expect(flattened.height == height)
+        #expect(flattened.alphaInfo == .noneSkipLast)
+
+        let inspectCtx = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        inspectCtx.draw(flattened, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let px = try #require(inspectCtx.data).assumingMemoryBound(to: UInt8.self)
+
+        func rgb(x: Int, row: Int) -> (UInt8, UInt8, UInt8) {
+            let i = (row * width + x) * 4
+            return (px[i], px[i + 1], px[i + 2])
+        }
+
+        // Check left transparent half -> pure white across top, band seams (31/32, 63/64, 95/96, 127/128), and bottom.
+        for row in [0, 2, 31, 32, 63, 64, 95, 96, 127, 128, 149] {
+            let left = rgb(x: 4, row: row)
+            #expect(left == (255, 255, 255), "Row \(row) transparent pixel must composite to pure white")
+        }
+        // Top rows (0..<50): right half opaque red
+        let topRight = rgb(x: width - 4, row: 10)
+        #expect(topRight.0 > 250 && topRight.1 < 5 && topRight.2 < 5)
+        let topSeam = rgb(x: width - 4, row: 32)
+        #expect(topSeam.0 > 250 && topSeam.1 < 5 && topSeam.2 < 5)
+        // Middle rows (50..<100): right half 50% green over white -> ~(128, 255, 128)
+        let midRight = rgb(x: width - 4, row: 64)
+        #expect((120...136).contains(midRight.0) && midRight.1 > 250 && (120...136).contains(midRight.2))
+        // Bottom rows (100..<150): right half opaque blue
+        let bottomRight = rgb(x: width - 4, row: 140)
+        #expect(bottomRight.0 < 5 && bottomRight.1 < 5 && bottomRight.2 > 250)
+    }
+
+    @Test func bandedAlphaFlatteningStreams48MPImageWithinBoundedMemory() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let width = 8000, height = 6000
+        let rowBytes = width * 4
+        var row = [UInt8](repeating: 0, count: rowBytes)
+        for x in (width / 2)..<width {
+            let i = x * 4
+            row[i] = 102; row[i + 1] = 25; row[i + 2] = 51; row[i + 3] = 128
+        }
+        final class StreamingAlphaRowSource {
+            let row: [UInt8]
+            let total: Int
+            var offset = 0
+            init(row: [UInt8], height: Int) { self.row = row; self.total = row.count * height }
+        }
+        let rowSource = StreamingAlphaRowSource(row: row, height: height)
+        let info = Unmanaged.passRetained(rowSource).toOpaque()
+        var callbacks = CGDataProviderSequentialCallbacks(
+            version: 0,
+            getBytes: { info, dst, count in
+                guard let info else { return 0 }
+                let src = Unmanaged<StreamingAlphaRowSource>.fromOpaque(info).takeUnretainedValue()
+                let avail = min(count, src.total - src.offset)
+                guard avail > 0 else { return 0 }
+                let out = dst.assumingMemoryBound(to: UInt8.self)
+                var copied = 0
+                let rowLen = src.row.count
+                src.row.withUnsafeBytes { ptr in
+                    let base = ptr.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                    while copied < avail {
+                        let rowOff = (src.offset + copied) % rowLen
+                        let chunk = min(avail - copied, rowLen - rowOff)
+                        memcpy(out.advanced(by: copied), base.advanced(by: rowOff), chunk)
+                        copied += chunk
+                    }
+                }
+                src.offset += avail
+                return avail
+            },
+            skipForward: { info, count in
+                guard let info else { return 0 }
+                let src = Unmanaged<StreamingAlphaRowSource>.fromOpaque(info).takeUnretainedValue()
+                let step = min(Int(count), src.total - src.offset)
+                src.offset += step
+                return off_t(step)
+            },
+            rewind: { info in
+                guard let info else { return }
+                Unmanaged<StreamingAlphaRowSource>.fromOpaque(info).takeUnretainedValue().offset = 0
+            },
+            releaseInfo: { info in
+                guard let info else { return }
+                Unmanaged<StreamingAlphaRowSource>.fromOpaque(info).release()
+            }
+        )
+        let provider = try #require(CGDataProvider(sequentialInfo: info, callbacks: &callbacks))
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let sourceImage = try #require(CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        ))
+
+        let output = root.appendingPathComponent("flattened-48mp.jpg")
+        try autoreleasepool {
+            let flattened = try UploadFiles.flattenAlphaOntoWhite(sourceImage)
+            #expect(flattened.width == width)
+            #expect(flattened.height == height)
+            let writer = try #require(CGImageDestinationCreateWithURL(output as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(writer, flattened, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
+            #expect(CGImageDestinationFinalize(writer))
+        }
+
+        let outProps = try properties(output)
+        #expect((outProps[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue == width)
+        #expect((outProps[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue == height)
+    }
+
     private static let sparseFileSize: Int64 = 1024 * 1024 * 1024
     private static let sparseMarker = Data("uPic-cancellation-fixture".utf8)
 
