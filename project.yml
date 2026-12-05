@@ -276,6 +276,7 @@ targets:
       - Packages/UPicKit/Tests/UPicUITests/MultilineConfigurationTests.swift
       - Packages/UPicKit/Tests/UPicUITests/CredentialInputSessionTests.swift
       - Packages/UPicKit/Tests/UPicUITests/NativeOutputClipboardTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/IOSDropInteractionTests.swift
       - Packages/UPicKit/Tests/UPicUITests/ShareCopyFeedbackTests.swift
     dependencies:
       - target: uPic-iOS

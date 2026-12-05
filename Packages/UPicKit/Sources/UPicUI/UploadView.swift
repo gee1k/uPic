@@ -1509,23 +1509,15 @@ private struct IOSLocalDropTargetModifier: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content
-                .onDrop(
-                    of: IOSDropFiles.acceptedTypes,
-                    delegate: IOSAppDropDelegate(
+                .modifier(
+                    IOSNativeDropTargetModifier(
+                        enabled: true,
                         model: model,
                         coordinator: coordinator,
                         hasBlockingModal: hasBlockingModal,
                         switchToUpload: {}
                     )
                 )
-                .overlay {
-                    if let intent = coordinator.targetedIntent, !hasBlockingModal() {
-                        IOSAppDropOverlay(
-                            intent: intent,
-                            destinationName: model.selectedDestination?.name
-                        )
-                    }
-                }
                 .onDisappear { coordinator.cancel() }
         } else {
             content

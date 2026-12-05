@@ -204,6 +204,7 @@ struct PluginsView: View {
         #else
         List { listSections }
             .listStyle(.insetGrouped)
+            .iosAllowAppDropThroughList()
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color(uiColor: .systemGroupedBackground))

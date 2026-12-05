@@ -436,6 +436,68 @@ import UPicPlugins
         #expect(model.uploadNotice == L10n.tr("上传目标已更改，请重新拖入文件。"))
     }
 
+    @Test func appDropCoordinatorTracksSessionsAndClearsHoverOnDeactivationWithoutCancellingInFlightDrop() async throws {
+        let fixture = try DropFixture(); defer { fixture.clean() }
+        let libraryRoot = fixture.sources.appendingPathComponent("Library", isDirectory: true)
+        let model = try AppModel(directory: libraryRoot, preparationAccessCheck: { true })
+
+        let pluginDir = fixture.sources.appendingPathComponent("synthetic.upicplugin", isDirectory: true)
+        try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
+        let manifest = PluginManifest(id: "test.upic.session", name: "Session Test", version: "1.0.0",
+                                      publisher: "Local tests", description: "No network")
+        try JSONEncoder().encode(manifest).write(to: pluginDir.appendingPathComponent("manifest.json"))
+        try Data("function prepareUpload(){throw new Error('NO_NET');} function finishUpload(){throw new Error('NO_NET');}".utf8)
+            .write(to: pluginDir.appendingPathComponent("plugin.js"))
+        let installed = try await model.catalog.install(from: pluginDir)
+        try await model.catalog.setTrusted(installed, trusted: true)
+        let generation = try await model.store.accountGeneration()
+        let destination = try await model.store.saveDestination(
+            Destination(name: "Session Target", pluginID: manifest.id),
+            intent: .create,
+            expectedGeneration: generation
+        )
+        await model.refresh()
+        model.selectedDestinationID = destination.id
+
+        let coordinator = IOSAppDropCoordinator()
+        let imageFile = try fixture.file("photo.png", bytes: [1, 2, 3, 4])
+        final class SessionToken {}
+        let tokenA = SessionToken()
+        let tokenB = SessionToken()
+        let idA = ObjectIdentifier(tokenA)
+        let idB = ObjectIdentifier(tokenB)
+
+        // 1. Overlapping session A ending late must not wipe out active session B's overlay.
+        #expect(coordinator.updateTarget(providers: [fileProvider(imageFile)], model: model, hasBlockingModal: false, sessionID: idA))
+        #expect(coordinator.targetedIntent == .upload)
+        #expect(coordinator.updateTarget(providers: [fileProvider(imageFile)], model: model, hasBlockingModal: false, sessionID: idB))
+        #expect(coordinator.targetedIntent == .upload)
+        coordinator.clearTarget(sessionID: idA)
+        #expect(coordinator.targetedIntent == .upload)
+        coordinator.clearTarget(sessionID: idB)
+        #expect(coordinator.targetedIntent == nil)
+
+        // 2. Scene deactivation clears active hover overlay immediately.
+        #expect(coordinator.updateTarget(providers: [fileProvider(imageFile)], model: model, hasBlockingModal: false, sessionID: idB))
+        #expect(coordinator.targetedIntent == .upload)
+        coordinator.handleSceneDeactivated()
+        #expect(coordinator.targetedIntent == nil)
+
+        // 3. Scene deactivation must NOT cancel an already-dropped in-flight preparation task.
+        let slowProvider = DropProvider(types: [UTType.png.identifier])
+        slowProvider.suggestedName = "inflight.png"
+        let acceptedSlow = coordinator.performDrop(providers: [slowProvider], model: model, hasBlockingModal: false, switchToUpload: {})
+        #expect(acceptedSlow)
+        await slowProvider.fileStarted.wait()
+        #expect(coordinator.isPreparing)
+        coordinator.handleSceneDeactivated()
+        #expect(coordinator.targetedIntent == nil)
+        #expect(coordinator.isPreparing)
+        coordinator.cancel()
+        await coordinator.waitForCurrentDrop()
+        #expect(!coordinator.isPreparing)
+    }
+
     private func fileProvider(_ url: URL) -> NSItemProvider {
         NSItemProvider(item: url as NSURL, typeIdentifier: UTType.fileURL.identifier)
     }

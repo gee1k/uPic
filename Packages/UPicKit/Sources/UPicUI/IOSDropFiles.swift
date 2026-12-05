@@ -11,9 +11,9 @@ import UPicPlugins
 /// upload selection before awaiting, authorizes through AppModel, and passes
 /// that same selection to the normal upload queue. It never fetches a web URL.
 @MainActor public enum IOSDropFiles {
-    /// Use with SwiftUI `onDrop(of:delegate:)`. A broad data type lets
-    /// Files provide arbitrary documents; `classify` and `canReceive` then
-    /// reject URL-only providers rather than treating their serialized URL as a file.
+    /// Broad data types let Files and Photos advertise arbitrary documents;
+    /// `classify` and `canReceive` then reject URL-only providers rather than
+    /// treating their serialized URL as a file.
     public static let acceptedTypes: [UTType] = [
         .upicPlugin, .fileURL, .image, .movie, .audio, .data
     ]
@@ -322,6 +322,7 @@ final class IOSAppDropCoordinator {
     @ObservationIgnored var pluginInboxDirectory: URL?
     @ObservationIgnored private var preparationTask: Task<Void, Never>?
     @ObservationIgnored private var revision = UUID()
+    @ObservationIgnored private var activeSessionID: ObjectIdentifier?
 
     func canAccept(
         intent: IOSDropFiles.DropIntent,
@@ -340,19 +341,34 @@ final class IOSAppDropCoordinator {
     func updateTarget(
         providers: [NSItemProvider],
         model: AppModel,
-        hasBlockingModal: Bool
+        hasBlockingModal: Bool,
+        sessionID: ObjectIdentifier? = nil
     ) -> Bool {
         let intent = IOSDropFiles.classify(providers)
         if canAccept(intent: intent, model: model, hasBlockingModal: hasBlockingModal) {
+            activeSessionID = sessionID
             targetedIntent = intent
             return true
         }
-        targetedIntent = nil
+        if sessionID == nil || activeSessionID == nil || activeSessionID == sessionID {
+            activeSessionID = nil
+            targetedIntent = nil
+        }
         return false
     }
 
-    func clearTarget() {
+    func clearTarget(sessionID: ObjectIdentifier? = nil) {
+        guard sessionID == nil || activeSessionID == nil || activeSessionID == sessionID else {
+            return
+        }
+        activeSessionID = nil
         targetedIntent = nil
+    }
+
+    /// Clears only transient drag-hover state when the scene leaves active foreground.
+    /// In-flight post-drop preparation continues unaffected.
+    func handleSceneDeactivated() {
+        clearTarget()
     }
 
     @discardableResult
@@ -362,7 +378,7 @@ final class IOSAppDropCoordinator {
         hasBlockingModal: Bool,
         switchToUpload: @escaping @MainActor () -> Void
     ) -> Bool {
-        targetedIntent = nil
+        clearTarget()
         let intent = IOSDropFiles.classify(providers)
         guard canAccept(intent: intent, model: model, hasBlockingModal: hasBlockingModal) else {
             return false
@@ -478,7 +494,7 @@ final class IOSAppDropCoordinator {
         isPreparing = false
         activeSelection = nil
         destinationName = nil
-        targetedIntent = nil
+        clearTarget()
     }
 
     func handleDestinationsChanged(_ destinations: [Destination], model: AppModel) {

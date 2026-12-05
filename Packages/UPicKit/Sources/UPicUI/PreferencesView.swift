@@ -409,6 +409,7 @@ struct PreferencesView: View {
                 }
             }
         }.formStyle(.grouped)
+        .iosAllowAppDropThroughList()
         .frame(maxWidth: UPicTheme.readableContentMaxWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(UPicTheme.canvasBackground)

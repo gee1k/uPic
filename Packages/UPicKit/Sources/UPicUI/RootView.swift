@@ -192,23 +192,15 @@ public struct RootView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .background(IOSWindowModalProbe(observer: windowModalObserver).allowsHitTesting(false))
-        .onDrop(
-            of: IOSDropFiles.acceptedTypes,
-            delegate: IOSAppDropDelegate(
+        .modifier(
+            IOSNativeDropTargetModifier(
+                enabled: true,
                 model: model,
                 coordinator: dropCoordinator,
                 hasBlockingModal: { hasBlockingModalForDrop },
                 switchToUpload: { page = .upload }
             )
         )
-        .overlay {
-            if let intent = dropCoordinator.targetedIntent, !hasBlockingModalForDrop {
-                IOSAppDropOverlay(
-                    intent: intent,
-                    destinationName: model.selectedDestination?.name
-                )
-            }
-        }
         #endif
     }
 
@@ -598,136 +590,6 @@ struct MacSearchField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSSearchField else { return }
             text.wrappedValue = field.stringValue
-        }
-    }
-}
-#else
-@MainActor
-struct IOSAppDropDelegate: DropDelegate {
-    let model: AppModel
-    let coordinator: IOSAppDropCoordinator
-    let hasBlockingModal: @MainActor () -> Bool
-    let switchToUpload: @MainActor () -> Void
-
-    func validateDrop(info: DropInfo) -> Bool {
-        let providers = info.itemProviders(for: IOSDropFiles.acceptedTypes)
-        let intent = IOSDropFiles.classify(providers)
-        return coordinator.canAccept(intent: intent, model: model, hasBlockingModal: hasBlockingModal())
-    }
-
-    func dropEntered(info: DropInfo) {
-        let providers = info.itemProviders(for: IOSDropFiles.acceptedTypes)
-        _ = coordinator.updateTarget(providers: providers, model: model, hasBlockingModal: hasBlockingModal())
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        let providers = info.itemProviders(for: IOSDropFiles.acceptedTypes)
-        let accepted = coordinator.updateTarget(providers: providers, model: model, hasBlockingModal: hasBlockingModal())
-        return DropProposal(operation: accepted ? .copy : .forbidden)
-    }
-
-    func dropExited(info: DropInfo) {
-        coordinator.clearTarget()
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        let providers = info.itemProviders(for: IOSDropFiles.acceptedTypes)
-        return coordinator.performDrop(
-            providers: providers,
-            model: model,
-            hasBlockingModal: hasBlockingModal(),
-            switchToUpload: switchToUpload
-        )
-    }
-}
-
-struct IOSAppDropOverlay: View {
-    let intent: IOSDropFiles.DropIntent
-    let destinationName: String?
-
-    var body: some View {
-        ZStack {
-            UPicTheme.brandAzure.opacity(0.14).ignoresSafeArea()
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(
-                    UPicTheme.brandAzure.opacity(0.45),
-                    style: StrokeStyle(lineWidth: 2, dash: [8, 6])
-                )
-                .padding(12)
-            VStack(spacing: 10) {
-                UPicCloudMark(size: 56)
-                Text(intent == .pluginInstall ? L10n.tr("安装插件") : L10n.tr("松开即可上传"))
-                    .font(.headline)
-                if intent != .pluginInstall, let destinationName, !destinationName.isEmpty {
-                    Text(L10n.tr("上传到 \(destinationName)"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 22)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(UPicTheme.brandAzure.opacity(0.35), lineWidth: 1.5)
-            }
-            .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
-        }
-        .allowsHitTesting(false)
-        .accessibilityIdentifier("app.dropOverlay")
-    }
-}
-
-@MainActor
-final class IOSWindowModalObserver {
-    weak var window: UIWindow?
-
-    var hasPresentedModal: Bool {
-        guard let root = window?.rootViewController else { return false }
-        return containsPresentedModal(in: root)
-    }
-
-    private func containsPresentedModal(in controller: UIViewController) -> Bool {
-        var current = controller.presentedViewController
-        while let presented = current {
-            if !(presented is UISearchController) && !presented.isBeingDismissed {
-                return true
-            }
-            current = presented.presentedViewController
-        }
-        for child in controller.children where !(child is UISearchController) {
-            if containsPresentedModal(in: child) {
-                return true
-            }
-        }
-        return false
-    }
-}
-
-private struct IOSWindowModalProbe: UIViewRepresentable {
-    let observer: IOSWindowModalObserver
-
-    func makeUIView(context: Context) -> ProbeView {
-        let view = ProbeView()
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
-        view.onWindowChange = { [observer] window in
-            observer.window = window
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: ProbeView, context: Context) {
-        observer.window = uiView.window
-    }
-
-    final class ProbeView: UIView {
-        var onWindowChange: ((UIWindow?) -> Void)?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            onWindowChange?(window)
         }
     }
 }
