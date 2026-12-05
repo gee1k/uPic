@@ -347,8 +347,72 @@ final class HistoryAccessibilityUITests: XCTestCase {
         }
     }
 
+    @MainActor func testHistoryContextMenuStaysStableAcrossPollIntervals() async throws {
+        continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+        let group = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic"))
+        let directory = group.appendingPathComponent("HistoryContextMenuFixtures", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = try LibraryStore(directory: directory, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 180)).pngData { context in
+            UIColor.systemBlue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 240, height: 180))
+            UIColor.white.setFill(); context.fill(CGRect(x: 60, y: 50, width: 120, height: 80))
+        }
+        let id = UUID()
+        let thumbnail = try await store.writeThumbnail(bytes, for: id)
+        let record = UploadRecord(
+            id: id,
+            destinationID: UUID(),
+            destinationName: "Cloudflare R2",
+            pluginID: "test.upic.history-context-menu",
+            filename: "IMG_2589.png",
+            mimeType: "image/png",
+            byteCount: 8_192,
+            url: "https://history-context-menu-fixture.invalid/IMG_2589.png",
+            thumbnailName: thumbnail
+        )
+        try await store.saveRecord(record, expectedGeneration: generation)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["UPIC_TEST_DATA_DIR"] = directory.path
+        app.launchEnvironment.removeValue(forKey: "UPIC_TEST_STORAGE_NAME")
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        defer { app.terminate() }
+        app.launch()
+
+        let history = app.tabBars.buttons["历史"].firstMatch
+        guard require(history.waitForExistence(timeout: 20), "History tab must be available", in: app) else { return }
+        history.tap()
+
+        let card = app.descendants(matching: .any)["history.record.\(record.id.uuidString)"].firstMatch
+        guard require(card.waitForExistence(timeout: 10), "History card must appear", in: app) else { return }
+        card.press(forDuration: 1.2)
+
+        let openInBrowser = app.buttons["在浏览器中打开"].firstMatch
+        let copyAction = app.buttons["复制链接"].firstMatch
+        let shareAction = app.buttons["分享链接"].firstMatch
+        let deleteAction = app.buttons["删除历史记录"].firstMatch
+        guard require(openInBrowser.waitForExistence(timeout: 5), "Context menu must show Open in Browser", in: app),
+              require(copyAction.exists && shareAction.exists && deleteAction.exists, "Context menu actions must all appear", in: app) else { return }
+        capture("history-context-menu-open", app)
+
+        let initialFrame = openInBrowser.frame
+        // Hold the context menu open across >3 poll cycles (AppModel polls every 1s).
+        // Unchanged polls must not invalidate SwiftUI state or recreate the menu.
+        for sample in 1...6 {
+            try await Task.sleep(for: .milliseconds(500))
+            guard require(openInBrowser.exists && openInBrowser.isHittable,
+                          "Context menu must remain open and hittable on sample \(sample)", in: app) else { return }
+            XCTAssertEqual(openInBrowser.frame.minY, initialFrame.minY, accuracy: 2,
+                           "Context menu row geometry must stay stable across poll intervals")
+        }
+        capture("history-context-menu-after-3s", app)
+    }
+
     @MainActor func testAX5HistoryShowsFullNamesCopyControlsAndReadableDetails() async throws {
         continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
         let previousPasteboardItems = UIPasteboard.general.items
         defer { UIPasteboard.general.items = previousPasteboardItems }
         let group = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.svend.uPic"))

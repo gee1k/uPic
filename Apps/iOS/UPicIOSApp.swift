@@ -16,15 +16,22 @@ import UPicEngine
                 LibraryStartupFailureView(error: error)
             }
         }.onChange(of: scenePhase) { _, value in
-            if value == .active {
-                Task {
-                    await AppEnvironment.model?.prepareAutomaticSync()
-                    if let model = AppEnvironment.model {
-                        UPicWidgetSnapshotPublisher.shared.publish(from: model)
-                    }
+            switch value {
+            case .active:
+                delegate.cancelBackgroundDrain()
+                AppEnvironment.model?.setForegroundActive(true)
+                if let model = AppEnvironment.model {
+                    delegate.beginForegroundActivation(model: model)
                 }
-            } else if value == .background, let model = AppEnvironment.model {
-                UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
+            case .inactive:
+                AppEnvironment.model?.setForegroundActive(false)
+            case .background:
+                AppEnvironment.model?.setForegroundActive(false)
+                if let model = AppEnvironment.model {
+                    delegate.beginBackgroundDrain(model: model)
+                }
+            @unknown default:
+                break
             }
         }
     }
@@ -72,6 +79,56 @@ private struct IOSAppRootContainer: View {
         init(ids: [UUID], generation: UUID) { jobIDs = Set(ids); self.generation = generation }
     }
     private var continuedScope: ContinuedScope?
+    private var foregroundActivationTask: Task<Void, Never>?
+    private var backgroundDrainTask: Task<Void, Never>?
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+
+    func beginForegroundActivation(model: AppModel) {
+        foregroundActivationTask?.cancel()
+        foregroundActivationTask = Task { @MainActor [weak self] in
+            await model.prepareAutomaticSync()
+            guard !Task.isCancelled else { return }
+            UPicWidgetSnapshotPublisher.shared.publish(from: model)
+            self?.foregroundActivationTask = nil
+        }
+    }
+
+    func cancelBackgroundDrain() {
+        backgroundDrainTask?.cancel()
+        backgroundDrainTask = nil
+        endBackgroundDrainTask()
+    }
+
+    func beginBackgroundDrain(model: AppModel) {
+        foregroundActivationTask?.cancel()
+        foregroundActivationTask = nil
+        cancelBackgroundDrain()
+        let taskID = UIApplication.shared.beginBackgroundTask(withName: "uPic Background Drain") { [weak self] in
+            Task { @MainActor in
+                model.cancelActiveRefresh()
+                self?.backgroundDrainTask?.cancel()
+                self?.backgroundDrainTask = nil
+                UPicWidgetSnapshotPublisher.shared.cancelPending()
+                self?.endBackgroundDrainTask()
+            }
+        }
+        backgroundTaskID = taskID
+        backgroundDrainTask = Task { @MainActor [weak self] in
+            await model.drainActiveRefresh()
+            if !Task.isCancelled {
+                await UPicWidgetSnapshotPublisher.shared.publishAndWait(from: model, force: true)
+            }
+            self?.backgroundDrainTask = nil
+            self?.endBackgroundDrainTask()
+        }
+    }
+
+    private func endBackgroundDrainTask() {
+        guard backgroundTaskID != .invalid else { return }
+        let id = backgroundTaskID
+        backgroundTaskID = .invalid
+        UIApplication.shared.endBackgroundTask(id)
+    }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         application.registerForRemoteNotifications()
         UPicUploadActivityManager.shared.cleanupStaleActivities()
@@ -138,8 +195,9 @@ private struct IOSAppRootContainer: View {
             } else { continued.update(completed: tracked.reduce(0) { $0 + ($1.state.isTerminal ? 1 : $1.progress) }, total: Double(scope.jobIDs.count)) }
         }
         Task {
+            AppEnvironment.model?.setForegroundActive(application.applicationState != .background)
             await AppEnvironment.model?.start()
-            if let model = AppEnvironment.model {
+            if let model = AppEnvironment.model, application.applicationState != .background {
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
         }
@@ -150,9 +208,9 @@ private struct IOSAppRootContainer: View {
         // NSPersistentCloudKitContainer owns import scheduling. Refresh only the
         // locally available state; receipt of a push does not prove new data.
         Task { @MainActor in
-            await AppEnvironment.model?.refresh()
             if let model = AppEnvironment.model {
-                UPicWidgetSnapshotPublisher.shared.publish(from: model)
+                await model.refresh(includePlugins: false)
+                await UPicWidgetSnapshotPublisher.shared.publishAndWait(from: model)
             }
             completion(.noData)
         }

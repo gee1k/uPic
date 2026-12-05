@@ -85,8 +85,11 @@ import UPicUI
         case .custom: "TPL"
         }
 
-        publishTask?.cancel()
-        publishTask = Task {
+        let previous = publishTask
+        previous?.cancel()
+        let task = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
             await Self.writeSnapshot(
                 records: formattedPairs,
                 totalCount: snapshot.records.count,
@@ -96,6 +99,23 @@ import UPicUI
                 generation: generation
             )
         }
+        publishTask = task
+    }
+
+    func publishAndWait(from model: AppModel, force: Bool = false) async {
+        publish(from: model, force: force)
+        if let task = publishTask {
+            await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        }
+    }
+
+    func cancelPending() {
+        publishTask?.cancel()
+        publishTask = nil
     }
 
     private static func writeSnapshot(

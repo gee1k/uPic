@@ -166,6 +166,11 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var preparationTask: Task<Void, Never>?
     @ObservationIgnored private var preferenceUpdateTask: Task<Void, Never>?
     @ObservationIgnored private var preferenceUpdateRevision: UUID?
+    @ObservationIgnored private var isForegroundActive = true
+    @ObservationIgnored private var foregroundWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored private var activeRefreshTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastCatalogFingerprint: PluginCatalogFingerprint?
+    @ObservationIgnored private var lastPluginInventoryRefresh: Date = .distantPast
     private var preparationRequested = false
     private var didPrepareStore = false
     private let usesICloud: Bool
@@ -254,10 +259,73 @@ public struct ExternalOpenResult {
     }
     public func stopMonitoring() {
         monitoringTask?.cancel(); monitoringTask = nil
+        resumeForegroundWaiters()
         entitlements.cancelTransactionObservation()
         if let accountObservation { NotificationCenter.default.removeObserver(accountObservation) }
         accountObservation = nil
     }
+
+    /// iOS pauses foreground polling while inactive/backgrounded so App Group file
+    /// locks (`NativePersistence` / `PluginCatalog`) are never acquired mid-suspension
+    /// (`RUNNINGBOARD 0xdead10cc`). macOS and extensions stay active by default.
+    public func setForegroundActive(_ active: Bool) {
+        guard isForegroundActive != active else { return }
+        isForegroundActive = active
+        if active {
+            resumeForegroundWaiters()
+        }
+    }
+
+    /// Waits for any in-flight `prepareAutomaticSync()` or `refresh()` calls to
+    /// finish and release their file locks before iOS completes a background
+    /// transition assertion.
+    public func drainActiveRefresh() async {
+        while !Task.isCancelled {
+            let prep = preparationTask
+            let pending = Array(activeRefreshTasks.values)
+            if prep == nil && pending.isEmpty { break }
+            if let prep { await prep.value }
+            for task in pending {
+                await task.value
+            }
+        }
+    }
+
+    /// Cancels in-flight sync preparation and refresh work when iOS signals
+    /// background task expiration so locks unwind before process suspension.
+    public func cancelActiveRefresh() {
+        preparationTask?.cancel()
+        for task in activeRefreshTasks.values {
+            task.cancel()
+        }
+    }
+
+    private func resumeForegroundWaiters() {
+        let waiters = foregroundWaiters
+        foregroundWaiters.removeAll()
+        for continuation in waiters.values {
+            continuation.resume()
+        }
+    }
+
+    private func waitUntilForegroundActive() async {
+        guard !isForegroundActive, !Task.isCancelled else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if isForegroundActive || Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    foregroundWaiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.foregroundWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
+    }
+
     private func accountDidChange() async {
         invalidateFileSelection()
         // Sign-out may make CloudKit unavailable before it can identify a new
@@ -269,6 +337,10 @@ public struct ExternalOpenResult {
         await prepareAutomaticSync()
     }
     private func monitorChanges() async {
+        if !isForegroundActive {
+            await waitUntilForegroundActive()
+            guard !Task.isCancelled else { return }
+        }
         await prepareAutomaticSync()
         await entitlements.refresh()
         guard !Task.isCancelled else { return }
@@ -278,8 +350,32 @@ public struct ExternalOpenResult {
         var lastQueueCheck = Date.distantPast
         var lastCommerceCheck = Date.now
         while !Task.isCancelled {
+            if !isForegroundActive {
+                let hasActiveJobs = snapshot.jobs.contains { !$0.state.isTerminal }
+                if !hasActiveJobs {
+                    await waitUntilForegroundActive()
+                    guard !Task.isCancelled else { break }
+                    await refresh(includePlugins: true)
+                    continue
+                }
+                do { try await Task.sleep(for: .seconds(1)) } catch { break }
+                guard !Task.isCancelled else { break }
+                if isForegroundActive {
+                    await refresh(includePlugins: true)
+                } else if snapshot.jobs.contains(where: { !$0.state.isTerminal }) {
+                    // Track active background uploads without touching PluginCatalog locks.
+                    await refresh(includePlugins: false)
+                }
+                continue
+            }
             do { try await Task.sleep(for: .seconds(1)) } catch { break }
-            await refresh()
+            guard !Task.isCancelled else { break }
+            if !isForegroundActive { continue }
+            let catalogChanged = await catalog.catalogFingerprint() != lastCatalogFingerprint
+            let shouldRefreshPlugins = catalogChanged
+                || Date.now.timeIntervalSince(lastPluginInventoryRefresh) >= 30
+            await refresh(includePlugins: shouldRefreshPlugins)
+            if !isForegroundActive { continue }
             if Date.now.timeIntervalSince(lastCommerceCheck) >= 60 * 60 {
                 lastCommerceCheck = .now
                 await entitlements.refresh()
@@ -292,23 +388,49 @@ public struct ExternalOpenResult {
             }
         }
     }
-    public func refresh() async {
+    public func refresh(includePlugins: Bool = true) async {
+        let token = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performRefresh(includePlugins: includePlugins)
+        }
+        activeRefreshTasks[token] = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        activeRefreshTasks.removeValue(forKey: token)
+    }
+
+    private func performRefresh(includePlugins: Bool) async {
         do {
             let generation = try await store.accountGeneration()
-            snapshot = try await store.snapshot(expectedGeneration: generation)
+            let latestSnapshot = try await store.snapshot(expectedGeneration: generation)
+            let jobsChanged = snapshot.jobs != latestSnapshot.jobs
+            if snapshot != latestSnapshot {
+                snapshot = latestSnapshot
+            }
             let isInitialSelection = snapshotGeneration != generation
             if snapshotGeneration != nil && snapshotGeneration != generation {
                 invalidateFileSelection()
             }
-            snapshotGeneration = generation
+            if snapshotGeneration != generation {
+                snapshotGeneration = generation
+            }
             // Resolve initial/account selections and deleted targets here, so
             // every entry point uses the same visible selection. A nil selection
             // in an already loaded account is the user's explicit choice.
             if isInitialSelection || (selectedDestinationID != nil && selectedDestination == nil) {
-                selectedDestinationID = destinations.first(where: { $0.id == snapshot.preferences.defaultDestinationID })?.id
+                let resolvedID = destinations.first(where: { $0.id == snapshot.preferences.defaultDestinationID })?.id
                     ?? destinations.first?.id
+                if selectedDestinationID != resolvedID {
+                    selectedDestinationID = resolvedID
+                }
             }
-            updateContinuedUpload?(snapshot.jobs)
+            if jobsChanged || isInitialSelection || snapshot.jobs.contains(where: { !$0.state.isTerminal }) {
+                updateContinuedUpload?(snapshot.jobs)
+            }
             #if os(macOS)
             let copyScopeIDs: Set<UUID>
             if uploader.executionScope == .library {
@@ -340,51 +462,30 @@ public struct ExternalOpenResult {
                 }
             }
             #endif
-            try await refreshPluginInventory()
-        } catch { self.error = error.localizedDescription }
+            if includePlugins || isInitialSelection {
+                try await refreshPluginInventory()
+            }
+        } catch is CancellationError {
+            // Runtime expiry during iOS background suspension is expected;
+            // avoid surfacing a spurious alert when the user returns.
+        } catch {
+            self.error = error.localizedDescription
+        }
         await refreshSyncStatus()
     }
     private func refreshPluginInventory() async throws {
-        let inventory = try await catalog.inventory()
-        let versions = Dictionary(grouping: inventory.packages, by: \.manifest.id)
-        var current: [PluginPackage] = [], pending: [PluginPackage] = [], disabled: [PluginPackage] = []
-        var untrusted: Set<String> = [], issues = inventory.issues
-        let ids = Set(inventory.packages.map(\.manifest.id) + inventory.issues.compactMap(\.pluginID))
-        for id in ids.sorted() {
-            var selectedVersion: String?
-            do {
-                selectedVersion = try await catalog.selectedVersion(for: id)
-                if try await !catalog.isEnabled(for: id) {
-                    let selected: PluginPackage?
-                    if let selectedVersion {
-                        selected = try await catalog.package(id: id, version: selectedVersion)
-                    } else { selected = versions[id]?.first }
-                    if let selected { disabled.append(selected) }
-                    continue
-                }
-                // Inventory never chooses a fallback for a broken selection.
-                // The resolver and trust check still validate the exact bytes.
-                let selected = try await catalog.package(id: id)
-                let trusted = try await catalog.isTrusted(selected)
-                current.append(selected)
-                if !trusted { untrusted.insert(id) }
-                selectedVersion = selected.manifest.version
-            } catch {
-                let issue = PluginCatalogIssue(pluginID: id, version: selectedVersion, origin: .selection, error: error)
-                if !issues.contains(where: { $0.pluginID == id && $0.reason == issue.reason }) { issues.append(issue) }
-            }
-            for candidate in versions[id] ?? [] where candidate.manifest.version != selectedVersion {
-                do { if try await !catalog.isTrusted(candidate) { pending.append(candidate) } }
-                catch {
-                    issues.append(PluginCatalogIssue(pluginID: id, version: candidate.manifest.version, error: error))
-                }
-            }
-        }
-        plugins = PluginDisplayOrder.sorted(current)
-        pendingPlugins = PluginDisplayOrder.sorted(pending)
-        disabledPlugins = PluginDisplayOrder.sorted(disabled)
-        installedPluginVersions = versions; untrustedPluginIDs = untrusted
-        pluginIssues = issues
+        let overview = try await catalog.overview()
+        lastCatalogFingerprint = await catalog.catalogFingerprint()
+        lastPluginInventoryRefresh = .now
+        let sortedCurrent = PluginDisplayOrder.sorted(overview.current)
+        let sortedPending = PluginDisplayOrder.sorted(overview.pending)
+        let sortedDisabled = PluginDisplayOrder.sorted(overview.disabled)
+        if plugins != sortedCurrent { plugins = sortedCurrent }
+        if pendingPlugins != sortedPending { pendingPlugins = sortedPending }
+        if disabledPlugins != sortedDisabled { disabledPlugins = sortedDisabled }
+        if installedPluginVersions != overview.installedVersions { installedPluginVersions = overview.installedVersions }
+        if untrustedPluginIDs != overview.untrustedIDs { untrustedPluginIDs = overview.untrustedIDs }
+        if pluginIssues != overview.issues { pluginIssues = overview.issues }
     }
     /// Checks account identity and prepares the system-managed store. This does
     /// not schedule record uploads or wait for another device to receive data.
@@ -394,12 +495,15 @@ public struct ExternalOpenResult {
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { preparationTask = nil }
-            while preparationRequested {
+            while preparationRequested && !Task.isCancelled {
                 preparationRequested = false
                 let oldGeneration = try? await store.accountGeneration()
                 do { try await store.prepareAutomaticSync(); didPrepareStore = true }
+                catch is CancellationError { break }
                 catch { self.error = error.localizedDescription }
+                guard !Task.isCancelled else { break }
                 if oldGeneration != (try? await store.accountGeneration()) { await uploader.stopForAccountChange() }
+                guard !Task.isCancelled else { break }
                 await refresh()
             }
         }
@@ -408,10 +512,10 @@ public struct ExternalOpenResult {
     }
     private func refreshSyncStatus() async {
         let status = await store.syncStatus()
-        syncPhase = status.phase
-        syncMessage = status.message
-        lastExport = status.lastExport
-        lastImport = status.lastImport
+        if syncPhase != status.phase { syncPhase = status.phase }
+        if syncMessage != status.message { syncMessage = status.message }
+        if lastExport != status.lastExport { lastExport = status.lastExport }
+        if lastImport != status.lastImport { lastImport = status.lastImport }
     }
     /// Capture synchronously at button press, then authorize before presenting an
     /// external picker. A request remains reserved until its completion consumes it.

@@ -922,7 +922,9 @@ struct HistoryView: View {
         }
         ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
-            Link(L10n.tr("在浏览器中打开"), destination: url)
+            Link(destination: url) {
+                Label(L10n.tr("在浏览器中打开"), systemImage: "safari")
+            }
         }
         reuploadMenu(for: record, generation: generation)
         if !batchSelection.isActive {
@@ -930,7 +932,8 @@ struct HistoryView: View {
                 batchSelection.enter(selecting: record.id)
             }
         }
-        Button(L10n.tr("删除历史记录"), role: .destructive) { requestRecordDeletion(record, generation: generation) }
+        Divider()
+        Button(L10n.tr("删除历史记录"), systemImage: "trash", role: .destructive) { requestRecordDeletion(record, generation: generation) }
     }
 
     @ViewBuilder private func historyRow(_ record: UploadRecord) -> some View {
@@ -1541,7 +1544,9 @@ struct HistoryView: View {
         }
         ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
         if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
-            Link(L10n.tr("在浏览器中打开"), destination: url)
+            Link(destination: url) {
+                Label(L10n.tr("在浏览器中打开"), systemImage: "safari")
+            }
         }
         reuploadMenu(for: record, generation: generation)
         if !batchSelection.isActive {
@@ -1550,7 +1555,7 @@ struct HistoryView: View {
             }
         }
         Divider()
-        Button(L10n.tr("删除历史记录"), role: .destructive) { requestRecordDeletion(record, generation: generation) }
+        Button(L10n.tr("删除历史记录"), systemImage: "trash", role: .destructive) { requestRecordDeletion(record, generation: generation) }
     }
 
     private func macTable(records: [UploadRecord], generation: UUID?) -> some View {

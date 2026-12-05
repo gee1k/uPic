@@ -48,6 +48,26 @@ public struct PluginCatalogInventory: Equatable, Sendable {
     public var issues: [PluginCatalogIssue]
 }
 
+/// Complete UI-facing snapshot resolved under a single cross-process catalog lock.
+public struct PluginCatalogOverview: Equatable, Sendable {
+    public var current: [PluginPackage]
+    public var pending: [PluginPackage]
+    public var disabled: [PluginPackage]
+    public var installedVersions: [String: [PluginPackage]]
+    public var untrustedIDs: Set<String>
+    public var issues: [PluginCatalogIssue]
+}
+
+/// Lightweight lock-free metadata stamp of `catalog.json` used by foreground
+/// polling to avoid taking cross-process file locks when nothing changed.
+public struct PluginCatalogFingerprint: Equatable, Sendable {
+    let exists: Bool
+    let inode: UInt64
+    let size: Int64
+    let mtimeSec: Int
+    let mtimeNsec: Int
+}
+
 /// Store packages and trust in a device-local App Group directory. Every read
 /// refreshes under the same cross-process lock used by installs and trust edits.
 public actor PluginCatalog {
@@ -114,6 +134,119 @@ public actor PluginCatalog {
                 !result.issues.contains { $0.pluginID == initial.pluginID && $0.version == initial.version && $0.reason == initial.reason }
             }
             return result
+        }
+    }
+
+    /// Lock-free `stat` check of `catalog.json` so periodic foreground polling can
+    /// skip acquiring cross-process `flock` locks when the catalog file is unchanged.
+    public func catalogFingerprint() -> PluginCatalogFingerprint {
+        let stateURL = root.appendingPathComponent("catalog.json")
+        var info = stat()
+        guard lstat(stateURL.path, &info) == 0 else {
+            return PluginCatalogFingerprint(exists: false, inode: 0, size: 0, mtimeSec: 0, mtimeNsec: 0)
+        }
+        return PluginCatalogFingerprint(
+            exists: true,
+            inode: info.st_ino,
+            size: info.st_size,
+            mtimeSec: info.st_mtimespec.tv_sec,
+            mtimeNsec: info.st_mtimespec.tv_nsec
+        )
+    }
+
+    /// Resolve the full plugin inventory, active/disabled/pending selections,
+    /// trust status, and issues under a single cross-process catalog lock.
+    public func overview() throws -> PluginCatalogOverview {
+        try Self.withStore(root: root) { state in
+            var inventory = try Self.inventory(root: root, records: state.packages)
+            inventory.issues += bootstrapIssues.filter { initial in
+                !inventory.issues.contains { $0.pluginID == initial.pluginID && $0.version == initial.version && $0.reason == initial.reason }
+            }
+            let versions = Dictionary(grouping: inventory.packages, by: \.manifest.id)
+            var current: [PluginPackage] = []
+            var pending: [PluginPackage] = []
+            var disabled: [PluginPackage] = []
+            var untrusted: Set<String> = []
+            var issues = inventory.issues
+            let packagesByKey = Dictionary(
+                inventory.packages.map { ("\($0.manifest.id)@\($0.manifest.version)", $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let recordsByKey = Dictionary(
+                state.packages.map { ("\($0.id)@\($0.version)", $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let ids = Set(inventory.packages.map(\.manifest.id) + inventory.issues.compactMap(\.pluginID))
+            for id in ids.sorted() {
+                try Task.checkCancellation()
+                try FileRuntimeActivity.checkCurrent()
+                var selectedVersion = state.selectedVersions?[id]
+                let isInstalled = state.packages.contains { $0.id == id }
+                if !isInstalled {
+                    let issue = PluginCatalogIssue(pluginID: id, version: selectedVersion, origin: .selection, error: PluginFailure.notInstalled)
+                    if !issues.contains(where: { $0.pluginID == id && $0.reason == issue.reason }) { issues.append(issue) }
+                    continue
+                }
+                if state.disabledPlugins?.contains(id) == true {
+                    if let selectedVersion {
+                        if let cached = packagesByKey["\(id)@\(selectedVersion)"] {
+                            disabled.append(cached)
+                        } else {
+                            do {
+                                let resolved = try Self.resolve(id: id, version: selectedVersion, root: root, state: state)
+                                disabled.append(resolved)
+                            } catch is CancellationError {
+                                throw CancellationError()
+                            } catch {
+                                let issue = PluginCatalogIssue(pluginID: id, version: selectedVersion, origin: .selection, error: error)
+                                if !issues.contains(where: { $0.pluginID == id && $0.reason == issue.reason }) { issues.append(issue) }
+                            }
+                        }
+                    } else if let first = versions[id]?.first {
+                        disabled.append(first)
+                    }
+                    continue
+                }
+                do {
+                    let candidates = state.packages
+                        .filter { $0.id == id && (selectedVersion == nil || $0.version == selectedVersion) }
+                        .sorted {
+                            if selectedVersion == nil && $0.trusted != $1.trusted { return $0.trusted }
+                            return (try! PluginVersion($0.version)) > (try! PluginVersion($1.version))
+                        }
+                    guard let chosen = candidates.first else { throw PluginFailure.notInstalled }
+                    let selected: PluginPackage
+                    if let cached = packagesByKey["\(chosen.id)@\(chosen.version)"] {
+                        selected = cached
+                    } else {
+                        selected = try Self.package(chosen, root: root)
+                    }
+                    current.append(selected)
+                    if !chosen.trusted { untrusted.insert(id) }
+                    selectedVersion = selected.manifest.version
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    let issue = PluginCatalogIssue(pluginID: id, version: selectedVersion, origin: .selection, error: error)
+                    if !issues.contains(where: { $0.pluginID == id && $0.reason == issue.reason }) { issues.append(issue) }
+                }
+                for candidate in versions[id] ?? [] where candidate.manifest.version != selectedVersion {
+                    let key = "\(candidate.manifest.id)@\(candidate.manifest.version)"
+                    if let stored = recordsByKey[key] {
+                        if !stored.trusted { pending.append(candidate) }
+                    } else {
+                        issues.append(PluginCatalogIssue(pluginID: id, version: candidate.manifest.version, error: PluginFailure.notInstalled))
+                    }
+                }
+            }
+            return PluginCatalogOverview(
+                current: current,
+                pending: pending,
+                disabled: disabled,
+                installedVersions: versions,
+                untrustedIDs: untrusted,
+                issues: issues
+            )
         }
     }
 

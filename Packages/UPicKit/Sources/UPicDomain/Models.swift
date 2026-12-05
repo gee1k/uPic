@@ -420,7 +420,7 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-public struct LibrarySnapshot: Codable, Sendable {
+public struct LibrarySnapshot: Codable, Equatable, Sendable {
     public var destinations: [Destination]
     public var records: [UploadRecord]
     public var jobs: [UploadJob]
