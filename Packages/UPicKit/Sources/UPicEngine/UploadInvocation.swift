@@ -29,9 +29,26 @@ public struct UploadInvocation: Sendable {
         do {
             let attempts = await coordinator.admittedAttemptIDs(in: generation)
             var results = try UploadInvocationResults(ids: ids, attempts: attempts)
+            // Subscribe before the first job check so no .jobs/.account transition
+            // committed after that read can be missed.
+            let changeStream = await store.changeEvents()
+            let wakeup = InvocationWakeupSignal()
+            let observerTask = Task {
+                for await kind in changeStream {
+                    if kind == .jobs || kind == .account {
+                        wakeup.signal()
+                    }
+                }
+            }
+            defer { observerTask.cancel() }
             while true {
                 try Task.checkCancellation()
-                let jobs = try await store.snapshot(expectedGeneration: generation).jobs
+                let jobs: [UploadJob]
+                if ids.count == 1, let onlyID = ids.first {
+                    jobs = try await store.job(id: onlyID, expectedGeneration: generation).map { [$0] } ?? []
+                } else {
+                    jobs = try await store.jobs(expectedGeneration: generation)
+                }
                 let ownJobs = try results.observe(jobs)
                 if ownJobs.allSatisfy(\.state.isTerminal) {
                     let failed = ownJobs.filter { $0.state != .succeeded }
@@ -41,12 +58,76 @@ public struct UploadInvocation: Sendable {
                     }
                     return try UploadInvocationResults.successfulLinks(from: ownJobs)
                 }
-                try await Task.sleep(for: .milliseconds(400))
+                try await wakeup.wait(timeout: .seconds(2))
             }
         } catch {
             do { try await coordinator.cancelOwnedAdmissions(Set(ids), expectedGeneration: generation) }
             catch { await coordinator.stopForAccountChange() }
             throw error
+        }
+    }
+}
+
+private final class InvocationWakeupSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var signaled = false
+    private var waitEpoch: UInt64 = 0
+    private var continuation: CheckedContinuation<Void, any Error>?
+
+    func signal(ifEpoch expectedEpoch: UInt64? = nil) {
+        let waiter: CheckedContinuation<Void, any Error>? = lock.withLock {
+            if let expectedEpoch, waitEpoch != expectedEpoch { return nil }
+            if let continuation {
+                self.continuation = nil
+                return continuation
+            }
+            signaled = true
+            return nil
+        }
+        waiter?.resume()
+    }
+
+    func wait(timeout: Duration) async throws {
+        try Task.checkCancellation()
+        let epoch: UInt64? = lock.withLock {
+            if signaled {
+                signaled = false
+                return nil
+            }
+            waitEpoch &+= 1
+            return waitEpoch
+        }
+        guard let epoch else { return }
+        let timeoutTask = Task {
+            try? await Task.sleep(for: timeout)
+            self.signal(ifEpoch: epoch)
+        }
+        defer { timeoutTask.cancel() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                enum Action { case resume, cancel, wait }
+                let action: Action = lock.withLock {
+                    if Task.isCancelled { return .cancel }
+                    if signaled {
+                        signaled = false
+                        return .resume
+                    }
+                    self.continuation = continuation
+                    return .wait
+                }
+                switch action {
+                case .resume: continuation.resume()
+                case .cancel: continuation.resume(throwing: CancellationError())
+                case .wait: break
+                }
+            }
+        } onCancel: {
+            let waiter: CheckedContinuation<Void, any Error>? = lock.withLock {
+                let pending = self.continuation
+                self.continuation = nil
+                return pending
+            }
+            waiter?.resume(throwing: CancellationError())
         }
     }
 }

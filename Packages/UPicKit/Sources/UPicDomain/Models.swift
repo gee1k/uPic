@@ -400,6 +400,14 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
     /// Local retry identity. Older persisted jobs without this field use their
     /// job ID until an explicit retry assigns a new attempt.
     public var attemptID: UUID?
+    /// SHA-256 hex digest computed during staging so execution avoids re-hashing
+    /// the staged file when its byte length is unchanged.
+    public var stagedSHA256: String?
+    /// MD5 hex digest computed during staging alongside `stagedSHA256`.
+    public var stagedMD5: String?
+    /// Tracks whether a Keychain upload checkpoint may exist for this job so
+    /// fresh `.queued` jobs skip an unnecessary Keychain lookup.
+    public var hasCheckpoint: Bool?
     public var executionAttemptID: UUID { attemptID ?? id }
     public init(id: UUID = UUID(), batchID: UUID = UUID(), position: Int = 0,
                 destination: Destination, pluginVersion: String, filename: String,
@@ -407,7 +415,9 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
                 progress: Double = 0, errorMessage: String? = nil, resultURL: String? = nil,
                 createdAt: Date = .now, updatedAt: Date = .now, transferSessionID: String? = nil,
                 attemptID: UUID? = nil, uploadFilename: String? = nil,
-                originalByteCount: Int64? = nil, uploadedByteCount: Int64? = nil) {
+                originalByteCount: Int64? = nil, uploadedByteCount: Int64? = nil,
+                stagedSHA256: String? = nil, stagedMD5: String? = nil,
+                hasCheckpoint: Bool? = nil) {
         self.id = id; self.batchID = batchID; self.position = position; self.destination = destination
         self.pluginVersion = pluginVersion; self.filename = filename; self.stagedFileName = stagedFileName
         self.uploadFilename = uploadFilename
@@ -417,6 +427,9 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
         self.createdAt = createdAt; self.updatedAt = updatedAt
         self.transferSessionID = transferSessionID
         self.attemptID = attemptID
+        self.stagedSHA256 = stagedSHA256
+        self.stagedMD5 = stagedMD5
+        self.hasCheckpoint = hasCheckpoint
     }
 }
 

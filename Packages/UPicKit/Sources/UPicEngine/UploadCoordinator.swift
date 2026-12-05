@@ -1,6 +1,7 @@
 import UPicLocalization
 import Foundation
 import Darwin
+import UniformTypeIdentifiers
 import UPicDomain
 import UPicPlugins
 import UPicData
@@ -25,6 +26,9 @@ public actor UploadCoordinator {
     private var generations: [UUID: UUID] = [:]
     private var processingAttempts: [UUID: UUID] = [:]
     private var cancellations: [UUID: UUID] = [:]
+    private var lastPersistedProgress: [UUID: Double] = [:]
+    private var needsRescheduleAfterSlotFrees = false
+    private var didPruneTaskLocks = false
     private struct ScopedAdmission: Equatable {
         let generation: UUID
         let attemptID: UUID
@@ -35,6 +39,7 @@ public actor UploadCoordinator {
     // may still present or auto-copy its own completed results.
     private var sessionJobs: [UUID: ScopedAdmission] = [:]
     private var presentationAttempts: [UUID: ScopedAdmission] = [:]
+    private static let maxConcurrentUploads = 3
     private static let activeStates: Set<UploadState> = [.queued, .preparing, .uploading, .finishing]
 
     public init(store: LibraryStore, catalog: PluginCatalog, runtime: any PluginExecuting,
@@ -60,11 +65,16 @@ public actor UploadCoordinator {
         let generation: UUID
         if let expectedGeneration { generation = expectedGeneration }
         else { generation = try await store.accountGeneration() }
-        guard try await store.snapshot(expectedGeneration: generation).destinations.contains(where: {
-            $0.id == destination.id && $0.revision == destination.revision && $0.deletedAt == nil
-        }) else { throw UPicError.message(L10n.tr("上传目标已更改，请重新选择后上传。")) }
-        let package = try await catalog.package(id: destination.pluginID)
-        guard try await catalog.isTrusted(package) else { throw UPicError.message(L10n.tr("请先在插件中确认此插件的发布者和权限。")) }
+        guard let currentDestination = try await store.destination(id: destination.id, expectedGeneration: generation),
+              currentDestination.revision == destination.revision else {
+            throw UPicError.message(L10n.tr("上传目标已更改，请重新选择后上传。"))
+        }
+        let package: PluginPackage
+        do {
+            package = try await catalog.authorizedPackage(id: destination.pluginID).package
+        } catch PluginFailure.untrusted {
+            throw UPicError.message(L10n.tr("请先在插件中确认此插件的发布者和权限。"))
+        }
         _ = try PluginConfiguration(destination.configuration, manifest: package.manifest,
                                     displayManifest: package.localizedManifest())
         let capability = package.manifest.effectiveFileSaveCapability
@@ -96,7 +106,8 @@ public actor UploadCoordinator {
                 jobs.append(UploadJob(id: id, batchID: batchID, position: position, destination: destination,
                     pluginVersion: package.manifest.version, filename: source.lastPathComponent, stagedFileName: file.lastPathComponent, objectKey: location.objectKey,
                     createdAt: namingDate, transferSessionID: transfer.identifier, uploadFilename: location.filename,
-                    originalByteCount: staged.originalByteCount, uploadedByteCount: staged.stagedByteCount))
+                    originalByteCount: staged.originalByteCount, uploadedByteCount: staged.stagedByteCount,
+                    stagedSHA256: staged.sha256, stagedMD5: staged.md5, hasCheckpoint: false))
             }
             try Task.checkCancellation()
             try await store.saveJobs(jobs, expectedGeneration: generation, requiringDestination: destination)
@@ -126,37 +137,77 @@ public actor UploadCoordinator {
     public func runPending() async {
         guard !Task.isCancelled else { return }
         guard let generation = try? await store.accountGeneration() else { return }
-        let admissionsBeforeSnapshot = scopedAdmissions
-        guard let snapshot = try? await store.snapshot(expectedGeneration: generation) else { return }
-        let currentJobs = Dictionary(uniqueKeysWithValues: snapshot.jobs.map { ($0.id, $0) })
-        for (id, admission) in admissionsBeforeSnapshot where admission.generation == generation &&
+        var attemptedAttempts: [UUID: UUID] = [:]
+        let initialBatch = await launchAvailableJobs(in: generation, excluding: &attemptedAttempts)
+        guard !initialBatch.isEmpty else { return }
+
+        // Cancelling this scheduler only stops launching additional jobs.
+        // Already-admitted unstructured upload tasks stop only through cancel/account/runtime expiration.
+        await withTaskGroup(of: Void.self) { group in
+            for task in initialBatch {
+                group.addTask { await task.value }
+            }
+            while await group.next() != nil {
+                guard !Task.isCancelled else { continue }
+                guard (try? await store.accountGeneration()) == generation else { continue }
+                let nextBatch = await launchAvailableJobs(in: generation, excluding: &attemptedAttempts)
+                for task in nextBatch {
+                    group.addTask { await task.value }
+                }
+            }
+        }
+    }
+
+    private func launchAvailableJobs(in generation: UUID,
+                                     excluding attemptedAttempts: inout [UUID: UUID]) async -> [Task<Void, Never>] {
+        guard !Task.isCancelled else { return [] }
+        let admissionsBeforeFetch = scopedAdmissions
+        guard let jobs = try? await store.jobs(expectedGeneration: generation) else { return [] }
+        guard !Task.isCancelled else { return [] }
+        let currentJobs = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0) })
+        for (id, admission) in admissionsBeforeFetch where admission.generation == generation &&
             (currentJobs[id]?.state.isTerminal != false || currentJobs[id]?.executionAttemptID != admission.attemptID) {
             retireAdmission(id, matching: admission)
             if currentJobs[id]?.state != .succeeded || currentJobs[id]?.executionAttemptID != admission.attemptID {
                 retireResultOwnership(id, matching: admission)
             }
         }
-        for id in processing where snapshot.jobs.first(where: { $0.id == id })?.state == .cancelled {
-            cancellations[id] = generation; processingTasks[id]?.cancel(); await transfer.cancel(id)
+        if !didPruneTaskLocks {
+            didPruneTaskLocks = true
+            let activeIDs = Set(jobs.lazy.filter { !$0.state.isTerminal }.map(\.id)).union(processing)
+            pruneStaleTaskLocks(keeping: activeIDs)
         }
-        for job in snapshot.jobs.sorted(by: { $0.createdAt < $1.createdAt }) where !job.state.isTerminal {
-            guard !Task.isCancelled else { break }
-            guard (try? await store.accountGeneration()) == generation else { break }
+        let externallyCancelled = processing.filter { currentJobs[$0]?.state == .cancelled }
+        for id in externallyCancelled {
+            cancellations[id] = generation
+            processingTasks[id]?.cancel()
+            transfer.cancelImmediately(id)
+        }
+        var started: [Task<Void, Never>] = []
+        var sawUnstartedEligible = false
+        for job in jobs where !job.state.isTerminal {
             guard permitsExecution(of: job, generation: generation) else { continue }
             guard !processing.contains(job.id) else { continue }
             guard cancellations[job.id] != generation else { continue }
-            guard processing.count < 3 else { break }
+            guard attemptedAttempts[job.id] != job.executionAttemptID else { continue }
+            guard processing.count < Self.maxConcurrentUploads else {
+                sawUnstartedEligible = true
+                break
+            }
             processing.insert(job.id)
             generations[job.id] = generation
             processingAttempts[job.id] = job.executionAttemptID
-            // Register before the first suspension so another runPending pass
+            attemptedAttempts[job.id] = job.executionAttemptID
+            // Register before any suspension so another runPending pass
             // cannot start this job while its disk work runs off this actor.
             let task = Task { await self.process(job) }
             processingTasks[job.id] = task
-            // Cancelling this scheduler only stops its next iteration. An
-            // admitted upload stops through cancel/account/runtime expiration.
-            await task.value
+            started.append(task)
         }
+        if sawUnstartedEligible && started.isEmpty {
+            needsRescheduleAfterSlotFrees = true
+        }
+        return started
     }
 
     private func permitsExecution(of job: UploadJob, generation: UUID) -> Bool {
@@ -187,7 +238,7 @@ public actor UploadCoordinator {
     /// Successful results remain owned after the execution grant ends. Failed
     /// attempts cannot authorize auto-copy of a later retry by another process.
     public func ownedResultJobIDs(in generation: UUID) async -> Set<UUID> {
-        guard let jobs = try? await store.snapshot(expectedGeneration: generation).jobs else { return [] }
+        guard let jobs = try? await store.jobs(expectedGeneration: generation) else { return [] }
         return Set(jobs.filter { job in
             job.state == .succeeded && sessionJobs[job.id]?.generation == generation &&
                 sessionJobs[job.id]?.attemptID == job.executionAttemptID
@@ -207,13 +258,14 @@ public actor UploadCoordinator {
         let admissions = scopedAdmissions.filter { ids.contains($0.key) && $0.value.generation == generation }
         for (id, admission) in admissions {
             cancellations[id] = generation
+            lastPersistedProgress.removeValue(forKey: id)
             if generations[id] == generation && processingAttempts[id] == admission.attemptID {
                 stopTrackedWork(ids: [id], generation: generation)
             }
         }
         for (id, admission) in admissions {
             guard scopedAdmissions[id] == admission else { continue }
-            guard var job = try await store.snapshot(expectedGeneration: generation).jobs.first(where: { $0.id == id }),
+            guard var job = try await store.job(id: id, expectedGeneration: generation),
                   job.executionAttemptID == admission.attemptID, !job.state.isTerminal else {
                 retireAdmission(id, matching: admission)
                 continue
@@ -230,8 +282,8 @@ public actor UploadCoordinator {
     /// An account-change notification must stop only work this coordinator is
     /// allowed to run. Opening a share extension must not cancel the app's queue.
     public func cancelPendingForAccountChange(expectedGeneration generation: UUID) async throws {
-        let snapshot = try await store.snapshot(expectedGeneration: generation)
-        let ids = snapshot.jobs.filter {
+        let jobs = try await store.jobs(expectedGeneration: generation)
+        let ids = jobs.filter {
             !$0.state.isTerminal && permitsExecution(of: $0, generation: generation)
         }.map(\.id)
         if executionScope == .newJobsOnly {
@@ -239,7 +291,10 @@ public actor UploadCoordinator {
             presentationAttempts = presentationAttempts.filter { $0.value.generation != generation }
             return
         }
-        for id in ids { cancellations[id] = generation }
+        for id in ids {
+            cancellations[id] = generation
+            lastPersistedProgress.removeValue(forKey: id)
+        }
         scopedAdmissions = scopedAdmissions.filter { $0.value.generation != generation }
         sessionJobs = sessionJobs.filter { $0.value.generation != generation }
         presentationAttempts = presentationAttempts.filter { $0.value.generation != generation }
@@ -250,10 +305,11 @@ public actor UploadCoordinator {
         let generation: UUID
         if let expectedGeneration { generation = expectedGeneration }
         else { generation = try await store.accountGeneration() }
-        guard var job = try await store.snapshot(expectedGeneration: generation).jobs.first(where: { $0.id == id }),
+        guard var job = try await store.job(id: id, expectedGeneration: generation),
               !job.state.isTerminal || job.state == .cancelled else { return }
         guard generations[id] == nil || generations[id] == generation else { throw LibraryError.accountChanged }
         cancellations[id] = generation
+        lastPersistedProgress.removeValue(forKey: id)
         stopTrackedWork(ids: [id], generation: generation)
         let admission = scopedAdmissions[id]
         if !job.state.isTerminal {
@@ -284,8 +340,7 @@ public actor UploadCoordinator {
         try Task.checkCancellation()
         guard let descriptor = try acquireTaskLock(id) else { throw UPicError.message(L10n.tr("原上传任务正在停止或处理结果，请稍后重试。")) }
         defer { flock(descriptor, LOCK_UN); close(descriptor) }
-        let snapshot = try await store.snapshot(expectedGeneration: generation)
-        guard var job = snapshot.jobs.first(where: { $0.id == id }) else { return }
+        guard var job = try await store.job(id: id, expectedGeneration: generation) else { return }
         try Task.checkCancellation()
         guard job.state == .failed || (acknowledgePossibleDuplicate && [.uncertain, .cancelled].contains(job.state)) else {
             throw UPicError.message(L10n.tr("此任务可能已经上传成功。请先检查存储服务，再确认是否重新上传。"))
@@ -305,13 +360,10 @@ public actor UploadCoordinator {
             }
         }
         if useCurrentDestination {
-            guard let currentDestination = snapshot.destinations.first(where: {
-                $0.id == job.destination.id && $0.deletedAt == nil
-            }) else {
+            guard let currentDestination = try await store.destination(id: job.destination.id, expectedGeneration: generation) else {
                 throw UPicError.message(L10n.tr("原上传目标已删除，无法使用当前配置重试。"))
             }
-            let package = try await catalog.package(id: currentDestination.pluginID)
-            try await catalog.requireExecutionAuthorization(for: package)
+            let package = try await catalog.authorizedPackage(id: currentDestination.pluginID).package
             _ = try PluginConfiguration(currentDestination.configuration, manifest: package.manifest,
                                         displayManifest: package.localizedManifest())
             let capability = package.manifest.effectiveFileSaveCapability
@@ -320,6 +372,7 @@ public actor UploadCoordinator {
 
             var activeStagedFile = existingStagedFile
             let contentMD5: String
+            let contentSHA256: String
             let stagedByteCount: Int64
             let originalByteCount: Int64
             if currentDestination.imageOptions != job.destination.imageOptions && currentDestination.imageOptions.isActive {
@@ -339,11 +392,18 @@ public actor UploadCoordinator {
                     activeStagedFile = staged.url
                 }
                 contentMD5 = staged.md5
+                contentSHA256 = staged.sha256
                 stagedByteCount = staged.stagedByteCount
                 originalByteCount = job.originalByteCount ?? staged.originalByteCount
+            } else if let cached = Self.cachedFileInfo(for: job, at: existingStagedFile) {
+                contentMD5 = cached.md5
+                contentSHA256 = cached.sha256
+                stagedByteCount = cached.size
+                originalByteCount = job.originalByteCount ?? cached.size
             } else {
                 let described = try await UploadPreparation.describe(existingStagedFile, name: job.filename)
                 contentMD5 = described.md5
+                contentSHA256 = described.sha256
                 stagedByteCount = described.size
                 originalByteCount = job.originalByteCount ?? described.size
             }
@@ -372,16 +432,14 @@ public actor UploadCoordinator {
             }
 
             try Task.checkCancellation()
-            let latestSnapshot = try await store.snapshot(expectedGeneration: generation)
-            guard latestSnapshot.destinations.contains(where: {
-                $0.id == currentDestination.id && $0.revision == currentDestination.revision && $0.deletedAt == nil
-            }) else {
+            guard let latestDestination = try await store.destination(id: currentDestination.id, expectedGeneration: generation),
+                  latestDestination.revision == currentDestination.revision else {
                 throw UPicError.message(L10n.tr("上传目标已更改，请重新选择。"))
             }
-            guard try await catalog.isEnabled(for: currentDestination.pluginID) else {
-                throw PluginFailure.disabled
+            let rechecked = try await catalog.authorizedPackage(id: currentDestination.pluginID).package
+            if rechecked.manifest.version != package.manifest.version {
+                try await catalog.requireExecutionAuthorization(for: package)
             }
-            try await catalog.requireExecutionAuthorization(for: package)
 
             job.destination = currentDestination
             job.pluginVersion = package.manifest.version
@@ -390,13 +448,15 @@ public actor UploadCoordinator {
             job.uploadFilename = location.filename
             job.originalByteCount = originalByteCount
             job.uploadedByteCount = stagedByteCount
+            job.stagedSHA256 = contentSHA256
+            job.stagedMD5 = contentMD5
         } else {
-            let package = try await catalog.package(id: job.destination.pluginID, version: job.pluginVersion)
-            try await catalog.requireExecutionAuthorization(for: package)
+            _ = try await catalog.authorizedPackage(id: job.destination.pluginID, version: job.pluginVersion)
         }
         try Task.checkCancellation()
         try transfer.forget(id)
         try checkpoints.remove(id: id)
+        job.hasCheckpoint = false
         job.state = .queued; job.progress = 0; job.errorMessage = nil; job.updatedAt = .now
         job.attemptID = newAttemptID
         job.transferSessionID = transfer.identifier
@@ -410,21 +470,74 @@ public actor UploadCoordinator {
         }
         recordAdmissions([job], generation: generation)
         cancellations.removeValue(forKey: id)
+        lastPersistedProgress.removeValue(forKey: id)
         Task { await self.runPending() }
+    }
+
+    private func taskLockURL(for id: UUID) -> URL {
+        store.directory.appendingPathComponent("TaskLocks", isDirectory: true).appendingPathComponent(id.uuidString)
     }
 
     private func acquireTaskLock(_ id: UUID) throws -> Int32? {
         let locks = store.directory.appendingPathComponent("TaskLocks", isDirectory: true)
         try FileManager.default.createDirectory(at: locks, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let descriptor = open(locks.appendingPathComponent(id.uuidString).path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            let code = errno; close(descriptor)
-            if code == EWOULDBLOCK { return nil }
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        let lockPath = locks.appendingPathComponent(id.uuidString).path
+        // Verify fstat(fd) == lstat(path) after locking so an inode unlinked concurrently
+        // by a completing worker can never grant a second process a simultaneous lock.
+        for _ in 0..<8 {
+            let descriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+                let code = errno; close(descriptor)
+                if code == EWOULDBLOCK { return nil }
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            var fdStat = stat()
+            var pathStat = stat()
+            if fstat(descriptor, &fdStat) == 0,
+               lstat(lockPath, &pathStat) == 0,
+               fdStat.st_dev == pathStat.st_dev,
+               fdStat.st_ino == pathStat.st_ino {
+                return descriptor
+            }
+            flock(descriptor, LOCK_UN)
+            close(descriptor)
         }
-        return descriptor
+        return nil
+    }
+
+    private func unlinkTaskLock(_ id: UUID, holding descriptor: Int32) {
+        let lockPath = taskLockURL(for: id).path
+        var fdStat = stat()
+        var pathStat = stat()
+        guard fstat(descriptor, &fdStat) == 0,
+              lstat(lockPath, &pathStat) == 0,
+              fdStat.st_dev == pathStat.st_dev,
+              fdStat.st_ino == pathStat.st_ino else { return }
+        _ = unlink(lockPath)
+    }
+
+    private func pruneStaleTaskLocks(keeping activeIDs: Set<UUID>) {
+        let locks = store.directory.appendingPathComponent("TaskLocks", isDirectory: true)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: locks.path), !names.isEmpty else { return }
+        for name in names {
+            guard let id = UUID(uuidString: name), !activeIDs.contains(id) else { continue }
+            let lockPath = locks.appendingPathComponent(name).path
+            let descriptor = open(lockPath, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
+            guard descriptor >= 0 else { continue }
+            defer { close(descriptor) }
+            guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { continue }
+            defer { flock(descriptor, LOCK_UN) }
+            var fdStat = stat()
+            var pathStat = stat()
+            if fstat(descriptor, &fdStat) == 0,
+               lstat(lockPath, &pathStat) == 0,
+               fdStat.st_dev == pathStat.st_dev,
+               fdStat.st_ino == pathStat.st_ino {
+                _ = unlink(lockPath)
+            }
+        }
     }
 
     private func process(_ initial: UploadJob) async {
@@ -434,7 +547,12 @@ public actor UploadCoordinator {
             processingTasks.removeValue(forKey: initial.id)
             generations.removeValue(forKey: initial.id)
             processingAttempts.removeValue(forKey: initial.id)
+            lastPersistedProgress.removeValue(forKey: initial.id)
             if cancellations[initial.id] == generation { cancellations.removeValue(forKey: initial.id) }
+            if needsRescheduleAfterSlotFrees {
+                needsRescheduleAfterSlotFrees = false
+                Task { await self.runPending() }
+            }
         }
         do {
             try await FileRuntimeActivity.perform(reason: "uPic Upload Execution", factory: fileActivity) {
@@ -449,14 +567,30 @@ public actor UploadCoordinator {
     private func processWithRuntime(_ initial: UploadJob, generation: UUID) async {
         guard !Task.isCancelled else { return }
         guard let descriptor = try? acquireTaskLock(initial.id) else { return }
-        defer { flock(descriptor, LOCK_UN); close(descriptor) }
+        var shouldUnlinkTaskLock = false
+        defer {
+            if shouldUnlinkTaskLock {
+                unlinkTaskLock(initial.id, holding: descriptor)
+            }
+            flock(descriptor, LOCK_UN)
+            close(descriptor)
+        }
         let admission = scopedAdmissions[initial.id]
-        // A different process may have finished this job after runPending read its snapshot.
-        guard let current = try? await store.snapshot(expectedGeneration: generation),
-              var job = current.jobs.first(where: { $0.id == initial.id }) else { return }
+        // A different process may have finished or removed this job after runPending read the queue.
+        let fetchedJob: UploadJob?
+        do {
+            fetchedJob = try await store.job(id: initial.id, expectedGeneration: generation)
+        } catch {
+            return
+        }
+        guard var job = fetchedJob else {
+            shouldUnlinkTaskLock = true
+            return
+        }
         guard permitsExecution(of: job, generation: generation) else { return }
         processingAttempts[job.id] = job.executionAttemptID
         guard !job.state.isTerminal else {
+            shouldUnlinkTaskLock = true
             retireAdmission(job.id, matching: admission)
             if job.state != .succeeded { retireResultOwnership(job.id, matching: admission) }
             return
@@ -468,29 +602,25 @@ public actor UploadCoordinator {
             retireAdmission(job.id, matching: admission)
             if !completedSuccessfully { retireResultOwnership(job.id, matching: admission) }
         }
-        if let record = current.records.first(where: { $0.id == job.id }) {
-            job.state = .succeeded; job.resultURL = record.url; job.progress = 1; job.errorMessage = nil; job.updatedAt = .now
-            guard (try? await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: Self.activeStates)) == true else { return }
-            completedSuccessfully = true
-            retireAdmission(job.id, matching: admission)
-            try? checkpoints.remove(id: job.id); try? transfer.forget(job.id)
-            try? FileManager.default.removeItem(at: store.stagingDirectory.appendingPathComponent(job.stagedFileName))
-            return
-        }
         let admittedState = job.state
         let file = store.stagingDirectory.appendingPathComponent(job.stagedFileName)
         let bodyURL = store.stagingDirectory.appendingPathComponent(job.id.uuidString + ".multipart")
         defer { try? FileManager.default.removeItem(at: bodyURL) }
         do {
             try Task.checkCancellation()
-            let package = try await catalog.package(id: job.destination.pluginID, version: job.pluginVersion)
-            try await catalog.requireExecutionAuthorization(for: package)
+            let package = try await catalog.authorizedPackage(id: job.destination.pluginID, version: job.pluginVersion).package
             let configuration = try PluginConfiguration(job.destination.configuration, manifest: package.manifest,
                                                         displayManifest: package.localizedManifest())
-            let checkpoint = try checkpoints.load(id: job.id)
+            let shouldLoadCheckpoint = job.hasCheckpoint != false || job.state != .queued
+            let checkpoint = shouldLoadCheckpoint ? try checkpoints.load(id: job.id) : nil
             let info: UploadFileInfo
-            if let checkpoint { info = checkpoint.file }
-            else { info = try await UploadPreparation.describe(file, name: job.effectiveUploadFilename) }
+            if let checkpoint {
+                info = checkpoint.file
+            } else if let cached = Self.cachedFileInfo(for: job, at: file) {
+                info = cached
+            } else {
+                info = try await UploadPreparation.describe(file, name: job.effectiveUploadFilename)
+            }
             try Task.checkCancellation()
             var context = PluginContext(config: configuration.values, secrets: configuration.secrets, file: info, objectKey: job.objectKey)
             let prepared: PreparedUpload
@@ -503,6 +633,14 @@ public actor UploadCoordinator {
                 }
                 prepared = try await runtime.prepare(plugin: package, context: context)
                 try Task.checkCancellation()
+                // Persist .preparing + hasCheckpoint=true before writing to Keychain so an
+                // interrupted upload always recovers its checkpoint instead of colliding on retry.
+                job.state = .preparing
+                job.hasCheckpoint = true
+                job.updatedAt = .now
+                guard try await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: [.queued, .preparing]) else {
+                    throw CancellationError()
+                }
                 try checkpoints.save(UploadCheckpoint(prepared: prepared, context: context), id: job.id)
             }
             try PluginNetworkPolicy.validate(prepared, plugin: package, configuration: configuration.values)
@@ -516,8 +654,14 @@ public actor UploadCoordinator {
                 guard admittedState == .queued || admittedState == .preparing else {
                     throw UPicError.message(L10n.tr("上传连接已中断，无法确定存储服务是否收到了文件。请检查远端后再决定是否重试。"))
                 }
-                job.state = .preparing; job.updatedAt = .now
-                guard try await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: [.queued, .preparing]) else { throw CancellationError() }
+                if checkpoint != nil {
+                    job.state = .preparing
+                    job.hasCheckpoint = true
+                    job.updatedAt = .now
+                    guard try await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: [.queued, .preparing]) else {
+                        throw CancellationError()
+                    }
+                }
                 try Task.checkCancellation()
                 guard let url = URL(string: prepared.url) else { throw UPicError.message(L10n.tr("插件返回了无效上传地址。")) }
                 var request = URLRequest(url: url); request.httpMethod = prepared.method
@@ -563,7 +707,7 @@ public actor UploadCoordinator {
             } else if let message = receipt.error {
                 job.state = .uncertain; job.errorMessage = L10n.tr("传输中断：\(message)。请检查远端后再决定是否重试。")
             } else if let response = receipt.response {
-                if try await store.snapshot(expectedGeneration: generation).jobs.first(where: { $0.id == job.id })?.state == .cancelled {
+                if try await store.job(id: job.id, expectedGeneration: generation)?.state == .cancelled {
                     cancellations[job.id] = generation; throw CancellationError()
                 }
                 job.state = .finishing; job.updatedAt = .now
@@ -591,6 +735,7 @@ public actor UploadCoordinator {
                 var succeeded = job
                 succeeded.state = .succeeded; succeeded.progress = 1; succeeded.resultURL = result.url
                 succeeded.uploadedByteCount = info.size
+                succeeded.hasCheckpoint = false
                 succeeded.errorMessage = nil; succeeded.updatedAt = .now
                 let thumbnail = try await UploadPreparation.thumbnail(file)
                 try Task.checkCancellation()
@@ -612,16 +757,51 @@ public actor UploadCoordinator {
         }
         job.updatedAt = .now
         if job.state != .succeeded {
-            if (try? await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: Self.activeStates)) == true {
-                retireAdmission(job.id, matching: admission)
+            if let updated = try? await store.updateExistingJob(job, expectedGeneration: generation, expectedStates: Self.activeStates) {
+                if updated {
+                    retireAdmission(job.id, matching: admission)
+                }
+                shouldUnlinkTaskLock = true
             }
-        }
-        if job.state == .succeeded {
+        } else {
+            shouldUnlinkTaskLock = true
             try? FileManager.default.removeItem(at: file)
             try? FileManager.default.removeItem(at: bodyURL)
             try? transfer.forget(job.id)
             try? checkpoints.remove(id: job.id)
         }
+    }
+
+    private static func cachedFileInfo(for job: UploadJob, at file: URL) -> UploadFileInfo? {
+        guard let sha256 = job.stagedSHA256, !sha256.isEmpty,
+              let md5 = job.stagedMD5, !md5.isEmpty,
+              let expectedSize = job.uploadedByteCount, expectedSize >= 0 else {
+            return nil
+        }
+        var attributes = stat()
+        guard lstat(file.path, &attributes) == 0,
+              (attributes.st_mode & S_IFMT) == S_IFREG,
+              Int64(attributes.st_size) == expectedSize else {
+            return nil
+        }
+        let name = job.effectiveUploadFilename
+        return UploadFileInfo(
+            name: name,
+            size: expectedSize,
+            mimeType: mimeType(forExtension: (name as NSString).pathExtension),
+            sha256: sha256,
+            md5: md5
+        )
+    }
+
+    private static func mimeType(forExtension suffix: String) -> String {
+        // Common upload MIME types must not depend on a running Launch Services daemon.
+        let known = ["jpg": "image/jpeg", "jpeg": "image/jpeg", "jfif": "image/jpeg", "png": "image/png",
+                     "gif": "image/gif", "webp": "image/webp", "avif": "image/avif", "heic": "image/heic",
+                     "heif": "image/heif", "tif": "image/tiff", "tiff": "image/tiff", "bmp": "image/bmp",
+                     "svg": "image/svg+xml", "txt": "text/plain", "json": "application/json", "pdf": "application/pdf",
+                     "mp4": "video/mp4", "mov": "video/quicktime", "zip": "application/zip"]
+        return known[suffix.lowercased()] ?? UTType(filenameExtension: suffix)?.preferredMIMEType ?? "application/octet-stream"
     }
 
     private static func httpFailureMessage(status: Int) -> String? {
@@ -646,23 +826,37 @@ public actor UploadCoordinator {
             : message
     }
 
-    private func updateProgress(_ id: UUID, _ progress: Double) async {
+    func updateProgress(_ id: UUID, _ progress: Double) async {
+        guard progress.isFinite else { return }
+        let clamped = min(max(progress, 0), 1)
         guard let generation = generations[id], let attempt = processingAttempts[id] else { return }
-        guard var job = try? await store.snapshot(expectedGeneration: generation).jobs.first(where: { $0.id == id }),
-              job.state == .uploading, job.executionAttemptID == attempt else { return }
-        guard progress - job.progress >= 0.02 || progress == 1 else { return }
-        job.progress = progress; job.updatedAt = .now
-        _ = try? await store.updateExistingJob(job, expectedGeneration: generation,
-                                             expectedStates: [.uploading], expectedAttemptID: attempt)
+        guard cancellations[id] != generation else { return }
+        let previous = lastPersistedProgress[id]
+        let last = previous ?? 0
+        guard clamped > last else { return }
+        guard clamped >= 1.0 || clamped - last >= 0.02 else { return }
+        lastPersistedProgress[id] = clamped
+        do {
+            try await store.updateJobProgress(id: id, progress: clamped, expectedGeneration: generation,
+                                              expectedAttemptID: attempt)
+        } catch {
+            if lastPersistedProgress[id] == clamped && processingAttempts[id] == attempt {
+                if let previous { lastPersistedProgress[id] = previous }
+                else { lastPersistedProgress.removeValue(forKey: id) }
+            }
+        }
     }
     public func stopForAccountChange() async {
         let current = try? await store.accountGeneration()
+        needsRescheduleAfterSlotFrees = false
         scopedAdmissions = scopedAdmissions.filter { $0.value.generation == current }
         sessionJobs = sessionJobs.filter { $0.value.generation == current }
         presentationAttempts = presentationAttempts.filter { $0.value.generation == current }
+        lastPersistedProgress = lastPersistedProgress.filter { generations[$0.key] == current }
         let ids = processing.union(await transfer.activeIDs()).filter { generations[$0] != current }
         for id in ids {
             if let generation = generations[id] { cancellations[id] = generation }
+            lastPersistedProgress.removeValue(forKey: id)
             processingTasks[id]?.cancel()
             await transfer.cancel(id)
         }
@@ -708,15 +902,24 @@ public actor UploadCoordinator {
         else { generation = try await store.accountGeneration() }
         try Task.checkCancellation()
         guard let descriptor = try acquireTaskLock(id) else { throw UPicError.message(L10n.tr("原上传任务尚未停止，请稍后再移除。")) }
-        defer { flock(descriptor, LOCK_UN); close(descriptor) }
-        guard let job = try await store.snapshot(expectedGeneration: generation).jobs.first(where: { $0.id == id }), job.state.isTerminal else {
+        var shouldUnlinkTaskLock = false
+        defer {
+            if shouldUnlinkTaskLock {
+                unlinkTaskLock(id, holding: descriptor)
+            }
+            flock(descriptor, LOCK_UN)
+            close(descriptor)
+        }
+        guard let job = try await store.job(id: id, expectedGeneration: generation), job.state.isTerminal else {
             throw UPicError.message(L10n.tr("请先停止上传，再移除任务。"))
         }
         try Task.checkCancellation()
         try await store.deleteJob(id: id, expectedGeneration: generation)
+        shouldUnlinkTaskLock = true
         scopedAdmissions.removeValue(forKey: id)
         sessionJobs.removeValue(forKey: id)
         presentationAttempts.removeValue(forKey: id)
+        lastPersistedProgress.removeValue(forKey: id)
         defer {
             try? transfer.forget(id); cancellations.removeValue(forKey: id)
             try? FileManager.default.removeItem(at: store.stagingDirectory.appendingPathComponent(job.stagedFileName))
@@ -733,13 +936,16 @@ public actor UploadCoordinator {
     public func canDeleteRemoteObject(for record: UploadRecord, expectedGeneration: UUID? = nil) async -> Bool {
         guard record.deletedAt == nil else { return false }
         guard Self.nonEmptyIdentifier(record.remoteKey) != nil || Self.nonEmptyIdentifier(record.remoteID) != nil else { return false }
-        guard let snapshot = try? await store.snapshot(expectedGeneration: expectedGeneration),
-              snapshot.destinations.contains(where: { $0.id == record.destinationID && $0.deletedAt == nil && $0.pluginID == record.pluginID }) else {
+        let generation: UUID
+        if let expectedGeneration { generation = expectedGeneration }
+        else if let current = try? await store.accountGeneration() { generation = current }
+        else { return false }
+        guard let destination = try? await store.destination(id: record.destinationID, expectedGeneration: generation),
+              destination.pluginID == record.pluginID else {
             return false
         }
-        guard let package = try? await catalog.package(id: record.pluginID),
-              package.manifest.supportsRemoteDelete,
-              (try? await catalog.isTrusted(package)) == true else {
+        guard let authorized = try? await catalog.authorizedPackage(id: record.pluginID),
+              authorized.package.manifest.supportsRemoteDelete else {
             return false
         }
         return true
@@ -752,14 +958,11 @@ public actor UploadCoordinator {
         let generation: UUID
         if let expectedGeneration { generation = expectedGeneration }
         else { generation = try await store.accountGeneration() }
-        let snapshot = try await store.snapshot(expectedGeneration: generation)
-        guard let destination = snapshot.destinations.first(where: {
-            $0.id == record.destinationID && $0.deletedAt == nil && $0.pluginID == record.pluginID
-        }) else {
+        guard let destination = try await store.destination(id: record.destinationID, expectedGeneration: generation),
+              destination.pluginID == record.pluginID else {
             throw UPicError.message(L10n.tr("找不到此记录对应的上传目标，无法删除远端文件。"))
         }
-        let package = try await catalog.package(id: record.pluginID)
-        try await catalog.requireExecutionAuthorization(for: package)
+        let package = try await catalog.authorizedPackage(id: record.pluginID).package
         guard package.manifest.supportsRemoteDelete else {
             throw UPicError.message(L10n.tr("此存储服务插件不支持删除远端文件。"))
         }

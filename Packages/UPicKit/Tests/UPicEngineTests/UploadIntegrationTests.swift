@@ -105,20 +105,26 @@ private struct Observation: Decodable, Sendable {
 /// Pause after real JS has decoded a successful response, before history commits.
 private actor FinishingGate: PluginExecuting {
     let runtime: QuickJSPluginRuntime
-    private(set) var entered = false
+    private(set) var enteredCount = 0
+    var entered: Bool { enteredCount > 0 }
     private var released = false
-    private var continuation: CheckedContinuation<Void, Never>?
+    private var continuations: [CheckedContinuation<Void, Never>] = []
     init(catalog: PluginCatalog) { runtime = QuickJSPluginRuntime(catalog: catalog) }
     func prepare(plugin: PluginPackage, context: PluginContext) async throws -> PreparedUpload {
         try await runtime.prepare(plugin: plugin, context: context)
     }
     func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload, response: PluginResponse) async throws -> UploadResult {
         let result = try await runtime.finish(plugin: plugin, context: context, prepared: prepared, response: response)
-        entered = true
-        if !released { await withCheckedContinuation { continuation = $0 } }
+        enteredCount += 1
+        if !released { await withCheckedContinuation { continuations.append($0) } }
         return result
     }
-    func open() { released = true; continuation?.resume(); continuation = nil }
+    func open() {
+        released = true
+        let waiters = continuations
+        continuations.removeAll()
+        for continuation in waiters { continuation.resume() }
+    }
 }
 
 private actor PreparationObserver: PluginExecuting {
@@ -335,7 +341,10 @@ private final class UploadFixture: @unchecked Sendable {
     func waitForTaskRelease(_ id: UUID) async throws {
         let url = store.directory.appendingPathComponent("TaskLocks/\(id.uuidString)")
         let descriptor = open(url.path, O_RDWR | O_CLOEXEC)
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         defer { Darwin.close(descriptor) }
         let deadline = ContinuousClock.now.advanced(by: .seconds(8))
         while ContinuousClock.now < deadline {
@@ -783,17 +792,22 @@ struct UploadIntegrationTests {
 
     @Test func cancellingSchedulerLeavesAdmittedUploadRunningButDoesNotStartNextJob() async throws {
         let fixture = try await UploadFixture.make(); defer { fixture.close() }
-        let first = try await fixture.saveQueuedJob()
-        let second = try await fixture.saveQueuedJob()
+        // Fill all 3 concurrent upload slots plus 1 waiting job that must remain queued.
+        let active = [
+            try await fixture.saveQueuedJob(),
+            try await fixture.saveQueuedJob(),
+            try await fixture.saveQueuedJob()
+        ]
+        let waiting = try await fixture.saveQueuedJob()
         let gate = FinishingGate(catalog: fixture.catalog)
         let coordinator = UploadCoordinator(store: fixture.store, catalog: fixture.catalog,
                                             runtime: gate, transfer: fixture.transfer)
         let scheduler = Task { await coordinator.runPending() }
         let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-        while !(await gate.entered), ContinuousClock.now < deadline {
+        while (await gate.enteredCount) < active.count, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        guard await gate.entered else {
+        guard (await gate.enteredCount) == active.count else {
             await gate.open(); await scheduler.value
             throw FixtureFailure.timeout("scheduler cancellation finish gate")
         }
@@ -801,10 +815,12 @@ struct UploadIntegrationTests {
         await gate.open()
         await scheduler.value
 
-        #expect(try await fixture.terminal(first).state == .succeeded)
-        #expect(try await fixture.store.snapshot().jobs.first(where: { $0.id == second })?.state == .queued)
-        #expect(try await fixture.store.snapshot().records.map(\.id) == [first])
-        #expect(try await fixture.events().count == 1)
+        for id in active {
+            #expect(try await fixture.terminal(id).state == .succeeded)
+        }
+        #expect(try await fixture.store.snapshot().jobs.first(where: { $0.id == waiting })?.state == .queued)
+        #expect(Set(try await fixture.store.snapshot().records.map(\.id)) == Set(active))
+        #expect(try await fixture.events().count == active.count)
     }
 
     @Test func cancellationDuringHashingEntersCoordinatorBeforePluginOrNetwork() async throws {
@@ -1035,7 +1051,8 @@ struct UploadIntegrationTests {
         let fixture = try await UploadFixture.make(); defer { fixture.close() }
         let generation = try await fixture.store.accountGeneration()
         let batch = UUID()
-        let jobs = try (0..<2).map { position -> UploadJob in
+        // 3 files fill the concurrent slots at FinishingGate while the 4th remains queued.
+        let jobs = try (0..<4).map { position -> UploadJob in
             let id = UUID()
             let file = try UploadFiles.stage(fixture.source, directory: fixture.store.stagingDirectory, id: id, options: .init())
             return UploadJob(id: id, batchID: batch, position: position, destination: fixture.destination,
@@ -1043,25 +1060,25 @@ struct UploadIntegrationTests {
                 objectKey: id.uuidString + ".bin")
         }
         try await fixture.store.saveJobs(jobs, expectedGeneration: generation)
-        #expect(try await fixture.store.snapshot().jobs.count == 2)
+        #expect(try await fixture.store.snapshot().jobs.count == 4)
         let gate = FinishingGate(catalog: fixture.catalog)
         let coordinator = UploadCoordinator(store: fixture.store, catalog: fixture.catalog, runtime: gate, transfer: fixture.transfer)
         let processing = Task { await coordinator.runPending() }
         let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-        while !(await gate.entered), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        guard await gate.entered else {
+        while (await gate.enteredCount) < 3, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        guard (await gate.enteredCount) == 3 else {
             await gate.open(); await processing.value
             throw FixtureFailure.timeout("batch finish gate")
         }
         // A separate coordinator observes the fully admitted batch and cancels
-        // both its finishing file and the next queued file through store CAS.
+        // both its finishing files and the remaining queued file through store CAS.
         await fixture.coordinator.stopForExpiration(ids: Set(jobs.map(\.id)), expectedGeneration: generation)
         await gate.open(); await processing.value
         let stopped = try await fixture.store.snapshot().jobs
-        #expect(stopped.count == 2)
+        #expect(stopped.count == 4)
         #expect(stopped.allSatisfy { $0.batchID == batch && $0.state == .cancelled })
         #expect(stopped.allSatisfy { FileManager.default.fileExists(atPath: fixture.store.stagingDirectory.appendingPathComponent($0.stagedFileName).path) })
-        #expect(try await fixture.events().count == 1)
+        #expect(try await fixture.events().count == 3)
         #expect(try await fixture.store.snapshot().records.isEmpty)
     }
 
