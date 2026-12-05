@@ -51,6 +51,7 @@ enum UPicWebsite {
 struct PrivacyDataView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         #if os(macOS)
@@ -147,7 +148,7 @@ struct PrivacyDataView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .iosFlagshipCard(radius: UPicTheme.tileRadius)
 
-                Link(destination: UPicWebsite.privacyPolicy(for: locale)) {
+                Button { openURL(UPicWebsite.privacyPolicy(for: locale)) } label: {
                     HStack(spacing: 10) {
                         IOSSettingsBadge(symbol: "doc.text.fill", color: UPicTheme.brandAzure)
                         Text(L10n.tr("查看完整隐私政策"))
@@ -161,8 +162,9 @@ struct PrivacyDataView: View {
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .iosFlagshipCard(radius: UPicTheme.tileRadius)
+                    .contentShape(RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: UPicTheme.tileRadius, haptic: .none))
                 .accessibilityIdentifier("privacy.data.onlinePolicy")
             }
             .padding(.horizontal, UPicTheme.pageHorizontalPadding)
@@ -225,7 +227,7 @@ struct PrivacyDataView: View {
                     explanationText(L10n.tr("默认保留远端文件；勾选“同时删除远端文件”时会一并清理。"), id: "retention")
                 }
 
-                Link(destination: UPicWebsite.privacyPolicy(for: locale)) {
+                Button { openURL(UPicWebsite.privacyPolicy(for: locale)) } label: {
                     HStack(spacing: 10) {
                         MacSettingsBadge(symbol: "doc.text.fill", color: UPicTheme.brandAzure, size: 22)
                         Text(L10n.tr("查看完整隐私政策"))
@@ -241,10 +243,9 @@ struct PrivacyDataView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
-                    .macRowHover(radius: 10)
                     .macFlagshipCard(radius: MacTheme.cardRadius)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MacCardButtonStyle(.surfaceBar, cornerRadius: MacTheme.cardRadius))
                 .accessibilityIdentifier("privacy.data.onlinePolicy")
             }
             .padding(20)

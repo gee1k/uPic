@@ -147,13 +147,11 @@ struct OutputTemplateEditor: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 9, weight: .semibold))
                     }
-                    .foregroundStyle(UPicTheme.brandAzure)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(UPicTheme.brandAzure.opacity(0.10), in: Capsule())
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(UPicTheme.brandAzure)
                 .fixedSize()
                 .disabled(saving)
                 .accessibilityIdentifier("settings.outputTemplate.starters")
@@ -250,9 +248,11 @@ struct OutputTemplateEditor: View {
             .buttonStyle(.bordered)
             #else
             iosActionBar
-                .buttonStyle(.plain)
                 .padding(.top, 2)
             #endif
+        }
+        .upicSensoryFeedback(trigger: savedMessage) { oldValue, newValue in
+            (!oldValue && newValue) ? .success : .none
         }
         .onChange(of: UTF8StringKey(value: template)) { _, _ in draft.receive(template) }
         .onChange(of: draft.text) { _, _ in if draft.isModified { savedMessage = false } }
@@ -337,6 +337,7 @@ struct OutputTemplateEditor: View {
                 .padding(.vertical, 6)
                 .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
         }
+        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
         .disabled(saving || generation == nil)
         .accessibilityIdentifier("settings.outputTemplate.addPreset")
     }
@@ -352,6 +353,7 @@ struct OutputTemplateEditor: View {
                 .padding(.vertical, 6)
                 .background(Color.primary.opacity(0.06), in: Capsule())
         }
+        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
         .disabled(saving)
         .accessibilityIdentifier("settings.outputTemplate.revert")
     }
@@ -371,6 +373,7 @@ struct OutputTemplateEditor: View {
                         .fill(enabled ? AnyShapeStyle(UPicTheme.brandAzure) : AnyShapeStyle(Color.primary.opacity(0.08)))
                 )
         }
+        .buttonStyle(UPicTactileButtonStyle(.primaryHero, shape: .capsule, haptic: .none))
         .disabled(!draft.canSave || saving || generation == nil)
         .accessibilityIdentifier("settings.outputTemplate.save")
     }
@@ -387,7 +390,7 @@ struct OutputTemplateEditor: View {
                     HStack(spacing: 6) {
                         ForEach(presets) { preset in
                             let isActive = preset.template.utf8.elementsEqual(draft.text.utf8)
-                            HStack(spacing: 4) {
+                            HStack(spacing: 0) {
                                 Button {
                                     draft.text = preset.template
                                     save(preset.template)
@@ -402,8 +405,19 @@ struct OutputTemplateEditor: View {
                                             .lineLimit(1)
                                     }
                                     .foregroundStyle(isActive ? .white : .primary)
+                                    .padding(.leading, 10)
+                                    .padding(.trailing, 5)
+                                    #if os(iOS)
+                                    .padding(.vertical, 6)
+                                    #else
+                                    .padding(.vertical, 5)
+                                    #endif
                                 }
-                                .buttonStyle(.plain)
+                                #if os(iOS)
+                                .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .selection))
+                                #else
+                                .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: UPicTheme.brandAzure))
+                                #endif
                                 .disabled(saving)
 
                                 Button {
@@ -412,13 +426,20 @@ struct OutputTemplateEditor: View {
                                     Image(systemName: "xmark")
                                         .font(.system(size: 8.5, weight: .bold))
                                         .foregroundStyle(isActive ? .white.opacity(0.85) : .secondary)
+                                        #if os(iOS)
+                                        .frame(minWidth: 28, minHeight: 28)
+                                        .contentShape(Circle())
+                                        #endif
                                 }
-                                .buttonStyle(.plain)
+                                #if os(iOS)
+                                .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .circle, haptic: .warning))
+                                #else
+                                .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 20))
+                                #endif
                                 .disabled(saving)
                                 .accessibilityLabel(L10n.tr("删除预设 \(preset.name)"))
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .padding(.trailing, 3)
                             .background(
                                 Capsule(style: .continuous)
                                     .fill(isActive ? AnyShapeStyle(UPicTheme.brandGradient) : AnyShapeStyle(Color.primary.opacity(0.065)))

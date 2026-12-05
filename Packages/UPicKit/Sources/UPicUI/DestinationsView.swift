@@ -49,7 +49,7 @@ struct DestinationsView: View {
                             .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .shadow(color: UPicTheme.brandAzure.opacity(0.22), radius: 12, y: 5)
                         }
-                        .buttonStyle(IOSCardPressStyle())
+                        .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 16, haptic: .mediumImpact))
                         Spacer(minLength: 40)
                     }
                     .padding(.horizontal, 28)
@@ -147,22 +147,20 @@ struct DestinationsView: View {
                 }
 
                 if !tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(tags, id: \.text) { tag in
-                                IOSMetadataPill(text: tag.text, symbol: tag.symbol, tint: tag.tint, prominent: tag.prominent)
-                                    .fixedSize()
-                            }
+                    CapabilityTagFlowLayout(spacing: 6, rowSpacing: 6) {
+                        ForEach(tags, id: \.text) { tag in
+                            IOSMetadataPill(text: tag.text, symbol: tag.symbol, tint: tag.tint, prominent: tag.prominent)
                         }
                     }
+                    .allowsHitTesting(false)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .iosFlagshipCard()
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous))
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: UPicTheme.cardRadius, haptic: .none))
         .contextMenu {
             Button(L10n.tr("编辑上传目标"), systemImage: "pencil") { editing = destination }
             Button(L10n.tr("设为默认"), systemImage: "checkmark") {
@@ -204,9 +202,67 @@ struct DestinationsView: View {
                 RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous)
                     .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
                     .foregroundStyle(Color.primary.opacity(0.14))
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: UPicTheme.cardRadius, style: .continuous))
+        }
+        .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: UPicTheme.cardRadius, haptic: .lightImpact))
+    }
+
+    private struct CapabilityTagFlowLayout: Layout {
+        var spacing: CGFloat = 6
+        var rowSpacing: CGFloat = 6
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let maxWidth = proposal.width ?? .infinity
+            var rowWidth: CGFloat = 0
+            var rowHeight: CGFloat = 0
+            var totalWidth: CGFloat = 0
+            var totalHeight: CGFloat = 0
+
+            for subview in subviews {
+                var size = subview.sizeThatFits(.unspecified)
+                if maxWidth.isFinite && size.width > maxWidth {
+                    size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+                }
+                if rowWidth > 0 && rowWidth + spacing + size.width > maxWidth {
+                    totalWidth = max(totalWidth, rowWidth)
+                    totalHeight += rowHeight + rowSpacing
+                    rowWidth = size.width
+                    rowHeight = size.height
+                } else {
+                    rowWidth = rowWidth == 0 ? size.width : rowWidth + spacing + size.width
+                    rowHeight = max(rowHeight, size.height)
+                }
+            }
+            totalWidth = max(totalWidth, rowWidth)
+            totalHeight += rowHeight
+            return CGSize(width: maxWidth.isFinite ? min(totalWidth, maxWidth) : totalWidth, height: totalHeight)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            var x = bounds.minX
+            var y = bounds.minY
+            var rowHeight: CGFloat = 0
+
+            for subview in subviews {
+                var size = subview.sizeThatFits(.unspecified)
+                if size.width > bounds.width {
+                    size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                }
+                if x > bounds.minX && x + size.width > bounds.maxX {
+                    x = bounds.minX
+                    y += rowHeight + rowSpacing
+                    rowHeight = 0
+                }
+                subview.place(
+                    at: CGPoint(x: x, y: y),
+                    proposal: ProposedViewSize(width: size.width, height: size.height)
+                )
+                x += size.width + spacing
+                rowHeight = max(rowHeight, size.height)
             }
         }
-        .buttonStyle(IOSCardPressStyle())
     }
 
     private struct CapabilityTag {

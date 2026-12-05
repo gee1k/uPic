@@ -225,7 +225,7 @@ struct PluginsView: View {
                                 .padding(.vertical, 6)
                                 .background(Color.primary.opacity(0.07), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .warning))
                         .accessibilityIdentifier("plugin.install.cancel")
                     }
                     .padding(.horizontal, 18)
@@ -335,12 +335,10 @@ struct PluginsView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
-                            .macRowHover(radius: 8)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
                         .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
                     }
                 }
@@ -368,11 +366,8 @@ struct PluginsView: View {
                     ForEach(activePlugins, id: \.manifest.id) { plugin in
                         if plugin.manifest.id != activePlugins.first?.manifest.id { Divider().padding(.horizontal, 16) }
                         installedPlugin(plugin)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .macRowHover(radius: 8)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
                     }
                 }
                 .macFlagshipCard(radius: MacTheme.cardRadius)
@@ -385,9 +380,16 @@ struct PluginsView: View {
                     ForEach(model.disabledPlugins, id: \.manifest.id) { plugin in
                         if plugin.manifest.id != model.disabledPlugins.first?.manifest.id { Divider().padding(.horizontal, 16) }
                         HStack(spacing: 10) {
-                            Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }.buttonStyle(.plain)
-                            MacMetadataPill(text: L10n.tr("已停用"))
-                                .fixedSize()
+                            Button { selectedPlugin = plugin } label: {
+                                HStack(spacing: 10) {
+                                    detailRowLabel(plugin, showsDisclosure: false)
+                                    MacMetadataPill(text: L10n.tr("已停用"))
+                                        .fixedSize()
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                            }
+                            .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
                             Button(L10n.tr("启用")) {
                                 Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
                             }
@@ -396,11 +398,9 @@ struct PluginsView: View {
                             .disabled(busy.contains(plugin.manifest.id))
                             .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .macRowHover(radius: 8)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
+                        .padding(.leading, 6)
+                        .padding(.trailing, 14)
+                        .padding(.vertical, 4)
                     }
                 }
                 .macFlagshipCard(radius: MacTheme.cardRadius)
@@ -455,19 +455,14 @@ struct PluginsView: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let target = repairTarget(for: issue) {
-                                Menu {
+                                Menu(L10n.tr("重新安装版本 \(target.version)…")) {
                                     Button(L10n.tr("从文件选择原包…")) { beginInstallation(repair: target, fromURL: false) }
                                     Button(L10n.tr("从网址下载原包…")) { beginInstallation(repair: target, fromURL: true) }
-                                } label: {
-                                    Text(L10n.tr("重新安装版本 \(target.version)…"))
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(UPicTheme.brandAzure)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                                 }
-                                .menuStyle(.button)
-                                .buttonStyle(.plain)
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                                .tint(UPicTheme.brandAzure)
                                 .fixedSize()
                                 .disabled(installing)
                                 .accessibilityIdentifier("plugin.repair.\(target.id)@\(target.version)")
@@ -519,7 +514,8 @@ struct PluginsView: View {
                 ForEach(reviewCandidates, id: \.directory) { plugin in
                     Button { review(plugin) } label: {
                         detailRowLabel(plugin)
-                    }.buttonStyle(.plain)
+                    }
+                    .tint(.primary)
                     .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
                 }
@@ -534,7 +530,8 @@ struct PluginsView: View {
             Section {
                 ForEach(model.disabledPlugins, id: \.manifest.id) { plugin in
                     HStack(spacing: 12) {
-                        Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }.buttonStyle(.plain)
+                        Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }
+                            .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10))
                         Button {
                             Task { _ = await model.setPluginEnabled(id: plugin.manifest.id, enabled: true); await refresh() }
                         } label: {
@@ -545,7 +542,7 @@ struct PluginsView: View {
                                 .padding(.vertical, 6)
                                 .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
                         .fixedSize()
                         .disabled(busy.contains(plugin.manifest.id))
                         .accessibilityIdentifier("plugin.enable.\(plugin.manifest.id)")
@@ -639,9 +636,20 @@ struct PluginsView: View {
 
     private func installedPlugin(_ plugin: PluginPackage) -> some View {
         HStack(spacing: 4) {
-            Button { selectedPlugin = plugin } label: { detailRowLabel(plugin, showsDisclosure: false) }
-                .buttonStyle(.plain).accessibilityIdentifier("plugin.details.\(plugin.manifest.id)")
-                .accessibilityHint(L10n.tr("查看插件详情"))
+            Button { selectedPlugin = plugin } label: {
+                detailRowLabel(plugin, showsDisclosure: false)
+                    #if os(macOS)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    #endif
+            }
+            #if os(iOS)
+            .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10))
+            #else
+            .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+            #endif
+            .accessibilityIdentifier("plugin.details.\(plugin.manifest.id)")
+            .accessibilityHint(L10n.tr("查看插件详情"))
             Menu {
                 Button(L10n.tr("插件详情")) { selectedPlugin = plugin }
                 Button(L10n.tr("查看当前版本权限")) { review(plugin) }
@@ -651,19 +659,24 @@ struct PluginsView: View {
                 #if os(iOS)
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold)).foregroundStyle(Color.secondary)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .frame(width: 44, height: 44).contentShape(Circle())
                 #else
                 Image(systemName: "ellipsis.circle")
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28).contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 #endif
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                #if os(iOS)
-                .buttonStyle(.plain)
-                #endif
-                .fixedSize()
-                .accessibilityLabel(L10n.tr("管理插件"))
-                .disabled(busy.contains(plugin.manifest.id))
-                .accessibilityIdentifier("plugin.manage.\(plugin.manifest.id)")
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            #if os(iOS)
+            .buttonStyle(UPicPassivePressButtonStyle(.compactPill, shape: .circle))
+            #else
+            .buttonStyle(MacMenuPressStyle(cornerRadius: 6, hoverTint: nil))
+            #endif
+            .fixedSize()
+            .accessibilityLabel(L10n.tr("管理插件"))
+            .disabled(busy.contains(plugin.manifest.id))
+            .accessibilityIdentifier("plugin.manage.\(plugin.manifest.id)")
         }
         #if os(iOS)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
@@ -882,7 +895,7 @@ struct PluginsView: View {
                             .padding(.vertical, 6)
                             .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
                     .accessibilityLabel(L10n.tr("重新读取插件授权状态"))
                     .accessibilityIdentifier("plugin.authorization.retry")
                 }

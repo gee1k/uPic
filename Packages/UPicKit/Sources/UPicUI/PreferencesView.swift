@@ -14,6 +14,7 @@ import UPicData
     private(set) var loadError: String?
     private(set) var accountGeneration: UUID?
     private(set) var cacheMessage: String?
+    private(set) var cacheClearRevision = 0
     private(set) var clearingCache = false
     @ObservationIgnored private var loadRevision = UUID()
     @ObservationIgnored private var pendingSaves = 0
@@ -87,7 +88,10 @@ import UPicData
             do {
                 try await model.store.clearLocalThumbnailCache(expectedGeneration: generation)
                 ThumbnailImageCache.shared.invalidateAll()
-                if generation == model.snapshotGeneration { cacheMessage = successMessage }
+                if generation == model.snapshotGeneration {
+                    cacheMessage = successMessage
+                    cacheClearRevision &+= 1
+                }
             } catch {
                 if generation == model.snapshotGeneration { model.error = error.localizedDescription }
             }
@@ -164,7 +168,7 @@ struct PreferencesView: View {
                                     .padding(.vertical, 6)
                                     .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
                             .accessibilityIdentifier("settings.retryLoading")
                         }
                     }
@@ -214,7 +218,8 @@ struct PreferencesView: View {
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.automatic)
+                .tint(.primary)
                 .accessibilityIdentifier("管理购买与体验")
             }
 
@@ -279,7 +284,9 @@ struct PreferencesView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.automatic)
+                .tint(.primary)
+                .upicSensoryFeedback(.selection, trigger: showingSyncDetails)
                 .accessibilityIdentifier("settings.syncDetails")
                 .accessibilityValue(showingSyncDetails ? L10n.tr("已展开") : L10n.tr("已折叠"))
 
@@ -319,7 +326,8 @@ struct PreferencesView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.automatic)
+                .tint(.primary)
 
                 Button {
                     state.clearThumbnailCache(model: model, successMessage: L10n.tr("已清理本机缓存，已有历史不受影响。"))
@@ -335,8 +343,12 @@ struct PreferencesView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.automatic)
+                .tint(.primary)
                 .disabled(!preferencesReady || state.clearingCache)
+                .upicSensoryFeedback(trigger: state.cacheClearRevision) { oldValue, newValue in
+                    newValue > oldValue && state.cacheMessage != nil ? .success : .none
+                }
             } header: { Text(L10n.tr("数据")) } footer: {
                 Text(state.cacheMessage ?? L10n.tr("释放本机空间，保留历史链接和远端文件。"))
                     .fixedSize(horizontal: false, vertical: true)
@@ -356,7 +368,8 @@ struct PreferencesView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.automatic)
+                .tint(.primary)
                 .accessibilityIdentifier("settings.privacy")
 
                 Link(destination: UPicWebsite.home(for: locale)) {
@@ -374,7 +387,7 @@ struct PreferencesView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .tint(.primary)
 
                 Link(destination: UPicWebsite.support(for: locale)) {
                     HStack(spacing: 12) {
@@ -388,7 +401,7 @@ struct PreferencesView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .tint(.primary)
 
                 HStack(spacing: 12) {
                     IOSSettingsBadge(symbol: "info", color: .gray)

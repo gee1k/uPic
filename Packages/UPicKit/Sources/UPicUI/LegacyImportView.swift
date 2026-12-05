@@ -402,9 +402,9 @@ struct LegacyImportView: View {
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 46)
-                .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 14, haptic: .mediumImpact))
             .disabled(isLoadingOrImporting)
             .padding(.vertical, 2)
             .accessibilityIdentifier("legacyImport.readOnDevice")
@@ -419,9 +419,9 @@ struct LegacyImportView: View {
                     }
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, minHeight: 42)
-                    .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 14, haptic: .warning))
                 .disabled(isLoadingOrImporting)
                 .padding(.vertical, 2)
                 .accessibilityIdentifier("legacyImport.cleanupOnDevice")
@@ -461,9 +461,9 @@ struct LegacyImportView: View {
                 }
                 .foregroundStyle(UPicTheme.brandAzure)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(UPicTheme.brandAzure.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(UPicTheme.brandAzure.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 14, haptic: .lightImpact))
             .disabled(isLoadingOrImporting)
             .padding(.vertical, 2)
 

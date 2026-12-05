@@ -138,7 +138,11 @@ struct FileSaveOptionsEditor: View {
                                     .padding(.vertical, 4)
                                     .background(UPicTheme.brandAzure.opacity(0.11), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            #if os(iOS)
+                            .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
+                            #else
+                            .buttonStyle(MacPillButtonStyle(shape: .capsule, hoverTint: UPicTheme.brandAzure))
+                            #endif
                             .help(label)
                             .accessibilityLabel("\(label) {\(token)}")
                             .accessibilityIdentifier("destination.fileSave.\(kind.rawValue).token.\(token)")
@@ -150,24 +154,16 @@ struct FileSaveOptionsEditor: View {
                         Button("\(label)  {\(token)}") { text.wrappedValue += "{\(token)}" }
                     }
                 } label: {
-                    #if os(iOS)
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus")
-                            .font(.caption.weight(.bold))
-                        Text(L10n.tr("添加变量"))
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .foregroundStyle(UPicTheme.brandAzure)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
-                    #else
                     Label(L10n.tr("添加变量"), systemImage: "plus")
-                    #endif
+                        #if os(iOS)
+                        .font(.subheadline.weight(.medium))
+                        #endif
                 }
                 #if os(iOS)
-                .menuStyle(.button)
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(UPicTheme.brandAzure)
                 #else
                 .controlSize(.small)
                 #endif

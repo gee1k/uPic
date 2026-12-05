@@ -168,7 +168,7 @@ struct MultilineConfigurationEditor: View {
                     #endif
                 }
                 #if os(iOS)
-                .buttonStyle(.plain)
+                .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
                 #endif
                 .disabled(importTask != nil).accessibilityIdentifier("destination.multiline.import")
                 Spacer()
@@ -187,7 +187,7 @@ struct MultilineConfigurationEditor: View {
                         #endif
                     }
                     #if os(iOS)
-                    .buttonStyle(.plain)
+                    .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
                     #endif
                     .accessibilityIdentifier("destination.multiline.revert")
                 }

@@ -56,6 +56,7 @@ struct DestinationEditor: View {
     @State private var testRunID = UUID()
     @State private var copiedTestURL = false
     @State private var copyFeedbackToken = 0
+    @State private var saveSuccessToken = 0
     @State private var registeredErrorPresenter = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -213,6 +214,15 @@ struct DestinationEditor: View {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
             copiedTestURL = false
+        }
+        .upicSensoryFeedback(.success, trigger: copyFeedbackToken)
+        .upicSensoryFeedback(.success, trigger: saveSuccessToken)
+        .upicSensoryFeedback(trigger: testState) { _, newState in
+            switch newState {
+            case .succeeded: .success
+            case .failed: .error
+            case .idle, .running: .none
+            }
         }
         .task {
             if !loaded {
@@ -454,7 +464,7 @@ struct DestinationEditor: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 24))
                 .accessibilityLabel(L10n.tr("关闭"))
                 .accessibilityIdentifier("destination.testUpload.dismiss")
             }
@@ -479,7 +489,7 @@ struct DestinationEditor: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 24))
                 .accessibilityLabel(L10n.tr("关闭"))
                 .accessibilityIdentifier("destination.testUpload.dismiss")
             }
@@ -643,9 +653,9 @@ struct DestinationEditor: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .iosFlagshipCard(radius: UPicTheme.tileRadius)
-                .contentShape(Rectangle())
+                .contentShape(RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
             }
-            .buttonStyle(IOSCardPressStyle())
+            .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: UPicTheme.tileRadius, haptic: .selection))
             .accessibilityIdentifier("destination.service.\(service.id)")
             #else
             Button { choose(service) } label: {
@@ -672,10 +682,8 @@ struct DestinationEditor: View {
                 .padding(.vertical, 11)
                 .frame(maxWidth: .infinity, minHeight: 62, maxHeight: .infinity, alignment: .leading)
                 .macFlagshipCard(radius: MacTheme.cardRadius)
-                .macHoverHighlight(radius: MacTheme.cardRadius)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MacCardButtonStyle(.surfaceTile, cornerRadius: MacTheme.cardRadius, hoverTint: UPicTheme.brandAzure))
             .accessibilityIdentifier("destination.service.\(service.id)")
             #endif
         }
@@ -683,7 +691,12 @@ struct DestinationEditor: View {
 
     private var managePluginsButton: some View {
         Button(L10n.tr("管理插件…"), systemImage: "puzzlepiece.extension") { showingPluginManager = true }
+            #if os(macOS)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            #else
             .buttonStyle(.borderless)
+            #endif
             .accessibilityIdentifier("destination.managePlugins")
     }
 
@@ -807,10 +820,8 @@ struct DestinationEditor: View {
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 13)
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .macRowHover(radius: MacTheme.cardRadius)
+                            .buttonStyle(MacRowButtonStyle(cornerRadius: MacTheme.cardRadius))
                             .accessibilityLabel(L10n.tr("图片处理"))
                             .accessibilityValue(advanced ? L10n.tr("已展开") : L10n.tr("已折叠"))
                             .accessibilityIdentifier("destination.imageProcessing")
@@ -882,9 +893,14 @@ struct DestinationEditor: View {
                 Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
                     .font(.system(size: 9, weight: .semibold)).frame(width: 10)
                 Spacer(minLength: 0)
-            }.foregroundStyle(.secondary).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityValue(isExpanded.wrappedValue ? L10n.tr("已展开") : L10n.tr("已折叠"))
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(MacRowButtonStyle(cornerRadius: 6))
+        .padding(.leading, -6)
+        .accessibilityValue(isExpanded.wrappedValue ? L10n.tr("已展开") : L10n.tr("已折叠"))
     }
 
     private var macImageProcessing: some View {
@@ -929,7 +945,7 @@ struct DestinationEditor: View {
                                     .padding(.vertical, 6)
                                     .background(UPicTheme.brandAzure.opacity(0.12), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .selection))
                             .fixedSize()
                             .accessibilityIdentifier("destination.changeService")
                         }
@@ -1187,7 +1203,7 @@ struct DestinationEditor: View {
                     Button {
                         credentialVisibility[field.id] = !revealed
                     } label: { Image(systemName: revealed ? "eye.slash" : "eye") }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 24))
                         .help(help ?? revealLabel)
                         .accessibilityLabel(revealLabel)
                         .accessibilityValue(revealed ? L10n.tr("已显示") : L10n.tr("已隐藏"))
@@ -1561,6 +1577,7 @@ struct DestinationEditor: View {
             try await model.saveDestination(destination, intent: intent, expectedGeneration: accountGeneration)
             values = submittedValues
             initialDraft = draft; onDirtyChange?(false)
+            saveSuccessToken &+= 1
             #if os(iOS)
             credentialInputs.finish()
             #endif

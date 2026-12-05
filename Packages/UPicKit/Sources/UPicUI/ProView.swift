@@ -164,7 +164,7 @@ struct ProView: View {
                                         .frame(maxWidth: .infinity, minHeight: 54)
                                         .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     }
-                                    .buttonStyle(IOSCardPressStyle())
+                                    .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 16, haptic: .mediumImpact))
                                     .disabled(model.entitlements.busy)
                                     .padding(12)
                                     .accessibilityIdentifier("pro.purchase")
@@ -193,7 +193,7 @@ struct ProView: View {
                                         .padding(16)
                                         .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 12, haptic: .mediumImpact))
                                     .disabled(model.entitlements.busy)
                                     .accessibilityIdentifier("pro.purchase")
                                 }
@@ -211,7 +211,7 @@ struct ProView: View {
                                     .frame(maxWidth: .infinity, minHeight: 46)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 12, haptic: .lightImpact))
                                 .disabled(model.entitlements.busy)
                                 .accessibilityIdentifier("pro.reloadProducts")
                                 Divider().padding(.horizontal, 16)
@@ -228,7 +228,7 @@ struct ProView: View {
                                 .frame(maxWidth: .infinity, minHeight: 46)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 12, haptic: .lightImpact))
                             .disabled(model.entitlements.busy)
                             .accessibilityIdentifier("pro.restore")
 
@@ -243,6 +243,7 @@ struct ProView: View {
                                 .padding(14)
                             }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
                         .iosFlagshipCard(radius: UPicTheme.tileRadius)
                     }
                 }
@@ -322,7 +323,7 @@ struct ProView: View {
             }
             .shadow(color: UPicTheme.brandAzure.opacity(disabled ? 0 : 0.25), radius: 14, y: 6)
         }
-        .buttonStyle(IOSCardPressStyle())
+        .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 16, haptic: .mediumImpact))
         .opacity(disabled ? 0.55 : 1.0)
         .disabled(disabled)
         .accessibilityIdentifier("pro.startTrial")
@@ -431,16 +432,21 @@ struct ProView: View {
                             if model.entitlements.productsLoading || model.entitlements.proProduct != nil {
                                 macPurchase
                             } else if shouldOfferReload {
-                                reloadProductsButton.buttonStyle(.borderless)
+                                reloadProductsButton
                             }
                             Spacer(minLength: 8)
-                            Button(L10n.tr("恢复购买")) { Task { await model.entitlements.restore() } }
-                                .buttonStyle(.borderless)
-                                .disabled(model.entitlements.busy)
-                                .accessibilityIdentifier("pro.restore")
+                            Button { Task { await model.entitlements.restore() } } label: {
+                                Text(L10n.tr("恢复购买"))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(MacRowButtonStyle(cornerRadius: 6))
+                            .disabled(model.entitlements.busy)
+                            .accessibilityIdentifier("pro.restore")
                         }
                         if (model.entitlements.productsLoading || model.entitlements.proProduct != nil) && shouldOfferReload {
-                            reloadProductsButton.buttonStyle(.borderless)
+                            reloadProductsButton
                         }
                         if model.entitlements.busy {
                             HStack(spacing: 8) {
@@ -539,7 +545,10 @@ struct ProView: View {
     private var reloadProductsButton: some View {
         Button { Task { await model.entitlements.loadProducts() } } label: {
             FormActionLabel(title: L10n.tr("重新载入购买项目"), symbol: "arrow.clockwise")
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
         }
+            .buttonStyle(MacRowButtonStyle(cornerRadius: 6))
             .disabled(model.entitlements.busy)
             .accessibilityIdentifier("pro.reloadProducts")
     }

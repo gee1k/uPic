@@ -54,49 +54,39 @@ struct MacDestinationsView: View {
                             let subtitle = summary(for: destination, service: service, state: state)
                             let isDefault = destination.id == model.preferences.defaultDestinationID
                             let isSelected = selectedID == destination.id
-                            HStack(spacing: 10) {
-                                MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(destination.name)
-                                        .font(.callout.weight(isSelected ? .semibold : .medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        .help(destination.name)
-                                    Text(subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
-                                        .lineLimit(1)
-                                        .help(subtitle)
-                                }
-                                Spacer(minLength: 0)
-                                if isDefault {
-                                    Image(systemName: "star.fill")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(.orange)
-                                        .padding(4)
-                                        .background(Color.orange.opacity(0.14), in: Circle())
-                                        .accessibilityLabel(L10n.tr("默认上传目标"))
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(isSelected ? UPicTheme.brandAzure.opacity(0.14) : Color.clear)
-                            )
-                            .overlay {
-                                if isSelected {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(UPicTheme.brandAzure.opacity(0.32), lineWidth: 1)
-                                }
-                            }
-                            .macHoverHighlight(radius: 10)
-                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .onTapGesture {
+                            Button {
                                 request(.select(destination.id))
+                            } label: {
+                                HStack(spacing: 10) {
+                                    MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(destination.name)
+                                            .font(.callout.weight(isSelected ? .semibold : .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                            .help(destination.name)
+                                        Text(subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
+                                            .lineLimit(1)
+                                            .help(subtitle)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if isDefault {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.orange)
+                                            .padding(4)
+                                            .background(Color.orange.opacity(0.14), in: Circle())
+                                            .accessibilityLabel(L10n.tr("默认上传目标"))
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
                             }
-                            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                            .buttonStyle(MacRowButtonStyle(cornerRadius: 10, isSelected: isSelected))
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .contextMenu {
                                 Button(L10n.tr("设为默认"), systemImage: "star.fill") {
                                     guard !saving, let generation = model.snapshotGeneration else { return }
@@ -146,13 +136,16 @@ struct MacDestinationsView: View {
                 }
                 Divider()
                 HStack(spacing: 4) {
-                    Button { request(.add) } label: { Image(systemName: "plus").frame(width: 26, height: 26).macRowHover(radius: 6) }
+                    Button { request(.add) } label: { Image(systemName: "plus") }
                         .help(L10n.tr("添加上传目标")).accessibilityLabel(L10n.tr("添加上传目标"))
                         .accessibilityIdentifier("destination.add")
                     Button {
                         guard let selectedSnapshot, let generation = model.snapshotGeneration else { return }
                         deleting = DestinationDeletionIntent(destination: selectedSnapshot, generation: generation)
-                    } label: { Image(systemName: "minus").frame(width: 26, height: 26).macRowHover(radius: 6) }
+                    } label: {
+                        Image(systemName: "minus")
+                            .opacity(selectedDestinationIsVisible ? 1 : 0.35)
+                    }
                         .help(L10n.tr("删除上传目标")).accessibilityLabel(L10n.tr("删除上传目标"))
                         .accessibilityIdentifier("destination.delete")
                         .disabled(!selectedDestinationIsVisible)
@@ -160,14 +153,13 @@ struct MacDestinationsView: View {
                     Button { setDefault() } label: {
                         Image(systemName: selectedDestinationIsDefault ? "star.fill" : "star")
                             .foregroundStyle(selectedDestinationIsDefault ? .orange : .secondary)
-                            .frame(width: 26, height: 26)
-                            .macRowHover(radius: 6)
+                            .opacity(selectedDestinationIsVisible ? 1 : 0.35)
                     }
                         .help(selectedDestinationIsDefault ? L10n.tr("默认上传目标") : L10n.tr("设为默认"))
                         .accessibilityLabel(selectedDestinationIsDefault ? L10n.tr("默认上传目标") : L10n.tr("设为默认"))
                         .accessibilityIdentifier("destination.setDefault")
                         .disabled(!selectedDestinationIsVisible || selectedDestinationIsDefault)
-                }.buttonStyle(.borderless).controlSize(.small)
+                }.buttonStyle(MacIconButtonStyle(cornerRadius: 6, minSize: 26)).controlSize(.small)
                     .padding(.horizontal, 10).frame(height: 46).disabled(saving)
                     .background(Color(nsColor: .controlBackgroundColor))
             }.frame(minWidth: 210, idealWidth: 232, maxWidth: 264)
@@ -296,6 +288,7 @@ struct MacDestinationsView: View {
 struct MacPreferencesView: View {
     let model: AppModel
     @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
     @State private var pane: Pane = .general
     @State private var state = PreferencesEditorState()
     @State private var importingLegacy = false
@@ -547,10 +540,12 @@ struct MacPreferencesView: View {
                         Spacer(minLength: 8)
                         Image(systemName: showingSyncDetails ? "chevron.down" : "chevron.right")
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    }.frame(minHeight: 44).padding(.horizontal, 12).macRowHover(radius: 8).padding(.horizontal, 4).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.syncDetails")
-                    .accessibilityValue(showingSyncDetails ? L10n.tr("已展开") : L10n.tr("已折叠"))
+                    }.frame(minHeight: 38).padding(.horizontal, 12)
+                }
+                .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+                .padding(4)
+                .accessibilityIdentifier("settings.syncDetails")
+                .accessibilityValue(showingSyncDetails ? L10n.tr("已展开") : L10n.tr("已折叠"))
                 if showingSyncDetails {
                     rowDivider
                     VStack(alignment: .leading, spacing: 12) {
@@ -680,10 +675,13 @@ struct MacPreferencesView: View {
                         Text(L10n.tr("隐私与数据")).foregroundStyle(.primary)
                         Spacer(minLength: 12)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("settings.privacy")
+                    }.padding(.horizontal, 12).padding(.vertical, 11)
+                }
+                .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+                .padding(4)
+                .accessibilityIdentifier("settings.privacy")
                 rowDivider
-                Link(destination: UPicWebsite.home(for: locale)) {
+                Button { openURL(UPicWebsite.home(for: locale)) } label: {
                     HStack(spacing: 12) {
                         MacSettingsBadge(symbol: "globe", color: UPicTheme.brandAzure, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
@@ -692,10 +690,12 @@ struct MacPreferencesView: View {
                         }
                         Spacer(minLength: 12)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    }.padding(.horizontal, 12).padding(.vertical, 11)
+                }
+                .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+                .padding(4)
                 rowDivider
-                Link(destination: UPicWebsite.support(for: locale)) {
+                Button { openURL(UPicWebsite.support(for: locale)) } label: {
                     HStack(spacing: 12) {
                         MacSettingsBadge(symbol: "questionmark.circle.fill", color: .teal, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
@@ -704,10 +704,12 @@ struct MacPreferencesView: View {
                         }
                         Spacer(minLength: 12)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    }.padding(.horizontal, 12).padding(.vertical, 11)
+                }
+                .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+                .padding(4)
                 rowDivider
-                Link(destination: URL(string: "https://github.com/gee1k/uPic")!) {
+                Button { openURL(URL(string: "https://github.com/gee1k/uPic")!) } label: {
                     HStack(spacing: 12) {
                         MacSettingsBadge(symbol: "chevron.left.forwardslash.chevron.right", color: .indigo, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
@@ -716,8 +718,10 @@ struct MacPreferencesView: View {
                         }
                         Spacer(minLength: 12)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    }.padding(.horizontal, 12).padding(.vertical, 11).macRowHover(radius: 8).padding(4).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    }.padding(.horizontal, 12).padding(.vertical, 11)
+                }
+                .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
+                .padding(4)
             }
             Text(L10n.tr("由 Svend 与社区贡献者共同维护。"))
                 .font(.caption).foregroundStyle(.secondary)

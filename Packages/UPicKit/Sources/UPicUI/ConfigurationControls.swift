@@ -58,7 +58,7 @@ struct ConfigurationDisclosureRow: View {
         .buttonStyle(.automatic)
         .tint(.primary)
         #else
-        .buttonStyle(.plain)
+        .buttonStyle(MacRowButtonStyle(cornerRadius: 8))
         #endif
         .accessibilityValue(isExpanded ? L10n.tr("已展开") : L10n.tr("已折叠"))
     }
@@ -408,7 +408,11 @@ struct ConfigurationHelp: View {
                 .foregroundStyle(.secondary)
                 #endif
         }
+            #if os(macOS)
+            .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 22))
+            #else
             .buttonStyle(.borderless)
+            #endif
             .accessibilityLabel(L10n.tr("\(title)帮助"))
             #if os(macOS)
             .help(message)
