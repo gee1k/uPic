@@ -722,7 +722,7 @@ import UPicUI
             self.screenshotState = .capturing
             defer { self.endScreenshotCapture(request: request) }
             do {
-                let configuration = SCStreamConfiguration()
+                let configuration = SCScreenshotConfiguration()
                 let width = (filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded(.up)
                 let height = (filter.contentRect.height * CGFloat(filter.pointPixelScale)).rounded(.up)
                 guard width.isFinite, height.isFinite, width > 0, height > 0,
@@ -730,11 +730,17 @@ import UPicUI
                 configuration.width = Int(width)
                 configuration.height = Int(height)
                 configuration.showsCursor = false
-                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                configuration.dynamicRange = .sdr
+                let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+                guard let image = output.sdrImage else { throw MacInteractionError.invalidCapture }
                 if let model = AppEnvironment.model {
                     try await self.uploadCapturedImage(image, using: selection, model: model)
                 }
-            } catch { AppEnvironment.model?.error = error.localizedDescription }
+            } catch is CancellationError {
+                return
+            } catch {
+                AppEnvironment.model?.error = error.localizedDescription
+            }
             self.revealPendingInteraction()
         }
     }
