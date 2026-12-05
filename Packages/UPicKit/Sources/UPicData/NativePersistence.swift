@@ -42,20 +42,41 @@ final class NativePersistence: @unchecked Sendable {
         }
     }
 
+    private struct SelectionFileStamp: Equatable {
+        let dev: Int32
+        let inode: UInt64
+        let size: Int64
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let ctimeSec: Int
+        let ctimeNsec: Int
+    }
+    private struct CachedSelection {
+        let stamp: SelectionFileStamp
+        let selection: Selection
+    }
+
     let directory: URL
     let cloudContainerIdentifier: String?
     private let allowsCloudSync: Bool
     private let lock = NSRecursiveLock()
     private var lockDepth = 0
+    private var pendingInProcessChanges: [LibraryChangeKind] = []
+    private var pendingDarwinPosts: [AppGroupNotificationName] = []
+    private let changeBroadcaster = LibraryChangeBroadcaster()
+    private let selectionCacheLock = NSLock()
+    private var cachedSelection: CachedSelection?
     private let statusLock = NSLock()
     private var status = LibrarySyncStatus()
     private var observedSession: UUID?
     private var activeEvents: Set<UUID> = []
     private var cloudObserver: NSObjectProtocol?
+    private var remoteChangeObserver: NSObjectProtocol?
     private var container: ModelContainer?
     private var loadedPartition: UUID?
     private var loadedGeneration: UUID?
     private var loadedWithCloud = false
+    private var loadedStoreURLs: (library: URL, local: URL)?
     private var verifiedAccount: String?
     private var verifiedGeneration: UUID?
     private var verifiedAccountEpoch: UInt64?
@@ -88,6 +109,7 @@ final class NativePersistence: @unchecked Sendable {
             // Never wait for a SwiftData transaction on CloudKit's notification
             // thread. Advancing this epoch immediately invalidates its proof.
             self.accountEventLock.withLock { self.accountEventEpoch &+= 1 }
+            self.changeBroadcaster.broadcast(.account)
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 // Every subsequent access performs this same reconciliation, so
                 // a delayed worker cannot leave local writes using an old mirror.
@@ -96,7 +118,8 @@ final class NativePersistence: @unchecked Sendable {
         }
     }
     deinit {
-        if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) }
+        if let cloudObserver { notificationCenter.removeObserver(cloudObserver) }
+        if let remoteChangeObserver { notificationCenter.removeObserver(remoteChangeObserver) }
         if let accountObserver { notificationCenter.removeObserver(accountObserver) }
     }
 
@@ -108,10 +131,60 @@ final class NativePersistence: @unchecked Sendable {
     }
 
     func syncStatus() -> LibrarySyncStatus { statusLock.withLock { status } }
-    func setStatus(_ value: LibrarySyncStatus) { statusLock.withLock { status = value } }
+    func setStatus(_ value: LibrarySyncStatus) {
+        let changed = statusLock.withLock { () -> Bool in
+            guard status != value else { return false }
+            status = value
+            return true
+        }
+        if changed {
+            changeBroadcaster.broadcast(.syncStatus)
+        }
+    }
+
+    func subscribeChanges(_ handler: @escaping @Sendable (LibraryChangeKind) -> Void) -> @Sendable () -> Void {
+        changeBroadcaster.subscribe(handler)
+    }
+
+    var activeChangeSubscriberCount: Int { changeBroadcaster.activeSubscriberCount }
+
+    func activeStoreURLs() -> (library: URL, local: URL)? {
+        lock.withLock { loadedStoreURLs }
+    }
+
+    private func selectionFileStamp() -> SelectionFileStamp? {
+        var info = stat()
+        guard lstat(selectionURL.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        return SelectionFileStamp(
+            dev: info.st_dev,
+            inode: info.st_ino,
+            size: info.st_size,
+            mtimeSec: info.st_mtimespec.tv_sec,
+            mtimeNsec: info.st_mtimespec.tv_nsec,
+            ctimeSec: info.st_ctimespec.tv_sec,
+            ctimeNsec: info.st_ctimespec.tv_nsec
+        )
+    }
+
+    /// Lock-free read of the current `Selection` when `NativeLibrary.json`'s `lstat` stamp
+    /// matches the last verified read/write. Falls back to `withSelection` on any change.
+    func currentSelectionFast() throws -> Selection {
+        try FileRuntimeActivity.checkCurrent()
+        if let stamp = selectionFileStamp(),
+           let cached = selectionCacheLock.withLock({ cachedSelection }),
+           cached.stamp == stamp {
+            return cached.selection
+        }
+        return try withSelection { $0 }
+    }
+
+    private let metricsLock = NSLock()
+    private var completedTransactionCount = 0
+    var transactionCount: Int { metricsLock.withLock { completedTransactionCount } }
 
     func readSelection() throws -> Selection {
         try FileRuntimeActivity.checkCurrent()
+        let stamp = selectionFileStamp()
         let selection = try JSONDecoder().decode(Selection.self, from: Data(contentsOf: selectionURL))
         guard selection.version == 1,
               selection.partitions.contains(where: { $0.id == selection.active }),
@@ -119,19 +192,28 @@ final class NativePersistence: @unchecked Sendable {
               Set(selection.partitions.map(\.accountID)).count == selection.partitions.count else {
             throw LibraryError.unreadableLibrary
         }
+        if let stamp {
+            selectionCacheLock.withLock { cachedSelection = CachedSelection(stamp: stamp, selection: selection) }
+        }
         return selection
     }
     private func writeSelection(_ value: Selection) throws {
         try FileRuntimeActivity.checkCurrent()
         try JSONEncoder().encode(value).write(to: selectionURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: selectionURL.path)
+        if let stamp = selectionFileStamp() {
+            selectionCacheLock.withLock { cachedSelection = CachedSelection(stamp: stamp, selection: value) }
+        } else {
+            selectionCacheLock.withLock { cachedSelection = nil }
+        }
     }
     func withSelection<T>(_ body: (Selection) throws -> T) throws -> T { try locked { try body(readSelection()) } }
 
     /// A fresh context sees other-process writes and system imports. The closure
     /// must return domain values, never the context or a SwiftData model instance.
     func transaction<T>(expectedGeneration: UUID? = nil, _ body: (ModelContext, Selection) throws -> T) throws -> T {
-        try locked {
+        metricsLock.withLock { completedTransactionCount += 1 }
+        return try locked {
             let selection = try readSelection()
             let epoch = accountEpoch
             if let expectedGeneration, expectedGeneration != selection.generation { throw LibraryError.accountChanged }
@@ -142,9 +224,50 @@ final class NativePersistence: @unchecked Sendable {
                 let result = try body(context, selection)
                 try FileRuntimeActivity.checkCurrent()
                 guard epoch == accountEpoch else { throw LibraryError.accountChanged }
-                if context.hasChanges { try context.save() }
+                if context.hasChanges {
+                    let (hasLibrary, hasJobs) = Self.classifyChanges(in: context)
+                    try context.save()
+                    if hasLibrary {
+                        queueChange(inProcess: .library, darwin: .libraryChanged)
+                    }
+                    if hasJobs {
+                        queueChange(inProcess: .jobs, darwin: .jobsChanged)
+                    }
+                    if !hasLibrary && !hasJobs {
+                        queueChange(inProcess: .library, darwin: .libraryChanged)
+                    }
+                }
                 return result
             } catch { context.rollback(); throw error }
+        }
+    }
+
+    private static func classifyChanges(in context: ModelContext) -> (hasLibrary: Bool, hasJobs: Bool) {
+        var hasLibrary = false
+        var hasJobs = false
+        func inspect(_ models: [any PersistentModel]) {
+            for model in models {
+                if model is NativeJob {
+                    hasJobs = true
+                } else if model is NativeDestination || model is NativeRecord || model is NativePreferences {
+                    hasLibrary = true
+                }
+                if hasLibrary && hasJobs { return }
+            }
+        }
+        inspect(context.insertedModelsArray)
+        if !(hasLibrary && hasJobs) { inspect(context.changedModelsArray) }
+        if !(hasLibrary && hasJobs) { inspect(context.deletedModelsArray) }
+        return (hasLibrary, hasJobs)
+    }
+
+    /// Must only be called while holding `self.lock`.
+    private func queueChange(inProcess kind: LibraryChangeKind, darwin: AppGroupNotificationName? = nil) {
+        if !pendingInProcessChanges.contains(kind) {
+            pendingInProcessChanges.append(kind)
+        }
+        if let darwin, !pendingDarwinPosts.contains(darwin) {
+            pendingDarwinPosts.append(darwin)
         }
     }
 
@@ -169,6 +292,7 @@ final class NativePersistence: @unchecked Sendable {
                 }
                 selection.generation = UUID()
                 try writeSelection(selection)
+                queueChange(inProcess: .account, darwin: .libraryChanged)
             }
             if verified {
                 verifiedAccount = identifier; verifiedGeneration = selection.generation
@@ -191,6 +315,7 @@ final class NativePersistence: @unchecked Sendable {
             selection.partitions[0].accountID = accountID; selection.partitions[0].thumbnailID = thumbnailID
             selection.generation = UUID()
             try writeSelection(selection)
+            queueChange(inProcess: .account, darwin: .libraryChanged)
             return selection.generation
         }
     }
@@ -216,7 +341,17 @@ final class NativePersistence: @unchecked Sendable {
     }
 
     private func locked<T>(_ body: () throws -> T) throws -> T {
-        try lock.withLock {
+        var inProcessToEmit: [LibraryChangeKind] = []
+        var darwinToEmit: [AppGroupNotificationName] = []
+        defer {
+            if !inProcessToEmit.isEmpty {
+                changeBroadcaster.broadcast(inProcessToEmit)
+            }
+            for name in darwinToEmit {
+                AppGroupNotifications.post(name)
+            }
+        }
+        return try lock.withLock {
             // Helpers inside a transaction must not acquire a second flock on
             // a separate descriptor: that can deadlock even in one process.
             if lockDepth > 0 {
@@ -230,7 +365,16 @@ final class NativePersistence: @unchecked Sendable {
                 defer { Darwin.close(descriptor) }
                 try activity.acquireLock(descriptor)
                 defer { flock(descriptor, LOCK_UN) }
-                lockDepth += 1; defer { lockDepth -= 1 }
+                lockDepth += 1
+                defer {
+                    lockDepth -= 1
+                    if lockDepth == 0 {
+                        inProcessToEmit = pendingInProcessChanges
+                        pendingInProcessChanges.removeAll(keepingCapacity: true)
+                        darwinToEmit = pendingDarwinPosts
+                        pendingDarwinPosts.removeAll(keepingCapacity: true)
+                    }
+                }
                 try reconcileAccountEvent()
                 do {
                     let result = try body()
@@ -248,10 +392,11 @@ final class NativePersistence: @unchecked Sendable {
 
     private func unloadContainer() {
         statusLock.withLock { observedSession = nil; activeEvents = [] }
-        if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver); self.cloudObserver = nil }
+        if let cloudObserver { notificationCenter.removeObserver(cloudObserver); self.cloudObserver = nil }
+        if let remoteChangeObserver { notificationCenter.removeObserver(remoteChangeObserver); self.remoteChangeObserver = nil }
         // No context is retained outside a transaction. Releasing the container
         // and opening the selected partition requires no private Core Data bridge.
-        container = nil; loadedPartition = nil; loadedGeneration = nil; loadedWithCloud = false
+        container = nil; loadedPartition = nil; loadedGeneration = nil; loadedWithCloud = false; loadedStoreURLs = nil
     }
 
     private func loadContainer(for selection: Selection) throws -> ModelContainer {
@@ -266,26 +411,63 @@ final class NativePersistence: @unchecked Sendable {
         let localSchema = Schema([NativeJob.self, NativeMetadata.self])
         let schema = Schema([NativeDestination.self, NativeRecord.self, NativePreferences.self, NativeJob.self, NativeMetadata.self])
         let cloudURL = root.appendingPathComponent("Library.sqlite")
+        let localURL = root.appendingPathComponent("Local.sqlite")
         let library = ModelConfiguration("Library", schema: librarySchema, url: cloudURL,
             cloudKitDatabase: cloud ? .private(cloudContainerIdentifier!) : .none)
-        let local = ModelConfiguration("Local", schema: localSchema, url: root.appendingPathComponent("Local.sqlite"),
+        let local = ModelConfiguration("Local", schema: localSchema, url: localURL,
             cloudKitDatabase: .none)
         if cloud { observeEvents(for: cloudURL) }
+        observeRemoteChanges(libraryURL: cloudURL, localURL: localURL)
         do {
             let result = try ModelContainer(for: schema, configurations: [library, local])
             container = result; loadedPartition = selection.active
             loadedGeneration = selection.generation; loadedWithCloud = cloud
-            statusLock.withLock {
+            loadedStoreURLs = (library: cloudURL, local: localURL)
+            let statusChanged = statusLock.withLock { () -> Bool in
                 // If setup emitted a matching event synchronously, preserve it.
                 if !cloud || observedSession == nil {
-                    status = .init(phase: cloud ? .ready : cloudContainerIdentifier == nil || !allowsCloudSync ? .localOnly : .waitingForAccount)
+                    let next = LibrarySyncStatus(phase: cloud ? .ready : cloudContainerIdentifier == nil || !allowsCloudSync ? .localOnly : .waitingForAccount)
+                    guard status != next else { return false }
+                    status = next
+                    return true
                 }
+                return false
+            }
+            if statusChanged {
+                queueChange(inProcess: .syncStatus)
             }
             return result
         } catch {
             unloadContainer()
             setStatus(.init(phase: .error, message: L10n.tr("无法打开资料库，原数据已保留。")))
             throw error
+        }
+    }
+
+    private func observeRemoteChanges(libraryURL: URL, localURL: URL) {
+        let expectedLibraryURL = libraryURL.standardizedFileURL.resolvingSymlinksInPath()
+        let expectedLocalURL = localURL.standardizedFileURL.resolvingSymlinksInPath()
+        remoteChangeObserver = notificationCenter.addObserver(
+            forName: .NSPersistentStoreRemoteChange,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard let self else { return }
+            var matchedLibrary = false
+            var matchedLocal = false
+            if let storeURL = notification.userInfo?[NSPersistentStoreURLKey] as? URL {
+                let canonical = storeURL.standardizedFileURL.resolvingSymlinksInPath()
+                matchedLibrary = (canonical == expectedLibraryURL)
+                matchedLocal = (canonical == expectedLocalURL)
+            } else if let coordinator = notification.object as? NSPersistentStoreCoordinator {
+                for store in coordinator.persistentStores {
+                    guard let canonical = store.url?.standardizedFileURL.resolvingSymlinksInPath() else { continue }
+                    if canonical == expectedLibraryURL { matchedLibrary = true }
+                    if canonical == expectedLocalURL { matchedLocal = true }
+                }
+            }
+            if matchedLibrary { self.changeBroadcaster.broadcast(.library) }
+            if matchedLocal { self.changeBroadcaster.broadcast(.jobs) }
         }
     }
 
@@ -299,7 +481,7 @@ final class NativePersistence: @unchecked Sendable {
             status = .init(phase: .ready)
         }
         let expectedURL = libraryURL.standardizedFileURL.resolvingSymlinksInPath()
-        cloudObserver = NotificationCenter.default.addObserver(forName: NSPersistentCloudKitContainer.eventChangedNotification,
+        cloudObserver = notificationCenter.addObserver(forName: NSPersistentCloudKitContainer.eventChangedNotification,
             object: nil, queue: nil) { [weak self] notification in
                 guard let self,
                       let source = notification.object as? NSPersistentCloudKitContainer,
@@ -309,24 +491,45 @@ final class NativePersistence: @unchecked Sendable {
                           $0.identifier == event.storeIdentifier
                             && $0.url?.standardizedFileURL.resolvingSymlinksInPath() == expectedURL
                       }) else { return }
-                self.statusLock.withLock {
-                    guard self.observedSession == session else { return }
-                    if event.endDate == nil {
-                        self.activeEvents.insert(event.identifier)
-                        self.status.phase = .syncing; self.status.message = nil
-                    } else {
-                        self.activeEvents.remove(event.identifier)
-                        if event.succeeded {
-                            self.status.phase = self.activeEvents.isEmpty ? .ready : .syncing
-                            self.status.message = nil
-                            if event.type == .export { self.status.lastExport = event.endDate }
-                            if event.type == .import { self.status.lastImport = event.endDate }
-                        } else {
-                            self.status.phase = .error
-                            self.status.message = L10n.tr("iCloud 暂时无法完成同步。数据已保存在本机，系统会自动重试。")
-                        }
-                    }
+                self.recordCloudKitEvent(
+                    session: session,
+                    eventIdentifier: event.identifier,
+                    type: event.type,
+                    endDate: event.endDate,
+                    succeeded: event.succeeded
+                )
+            }
+    }
+
+    func recordCloudKitEvent(session: UUID? = nil, eventIdentifier: UUID,
+                             type: NSPersistentCloudKitContainer.EventType,
+                             endDate: Date?, succeeded: Bool) {
+        let (statusChanged, completedImport): (Bool, Bool) = statusLock.withLock {
+            if let session, observedSession != session { return (false, false) }
+            let previousStatus = status
+            if endDate == nil {
+                activeEvents.insert(eventIdentifier)
+                status.phase = .syncing; status.message = nil
+            } else {
+                activeEvents.remove(eventIdentifier)
+                if succeeded {
+                    status.phase = activeEvents.isEmpty ? .ready : .syncing
+                    status.message = nil
+                    if type == .export { status.lastExport = endDate }
+                    if type == .import { status.lastImport = endDate }
+                } else {
+                    status.phase = .error
+                    status.message = L10n.tr("iCloud 暂时无法完成同步。数据已保存在本机，系统会自动重试。")
                 }
             }
+            return (status != previousStatus, type == .import && endDate != nil)
+        }
+        if statusChanged {
+            changeBroadcaster.broadcast(.syncStatus)
+        }
+        if completedImport {
+            changeBroadcaster.broadcast(.library)
+            AppGroupNotifications.post(.libraryChanged)
+        }
     }
 }

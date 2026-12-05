@@ -32,13 +32,66 @@ public struct QuickJSPluginRuntime: PluginExecuting {
         try PluginNetworkPolicy.validate(prepared, plugin: plugin, configuration: context.config)
         return prepared
     }
+    private struct FinishUploadPayload: Encodable {
+        let config: [String: String]
+        let secrets: [String: String]
+        let file: UploadFileInfo
+        let objectKey: String
+        let timestamp: String
+        let nowSeconds: Int64
+        let prepared: PreparedUpload
+        let response: PluginResponse
+
+        init(context: PluginContext, prepared: PreparedUpload, response: PluginResponse) {
+            self.config = context.config
+            self.secrets = context.secrets
+            self.file = context.file
+            self.objectKey = context.objectKey
+            self.timestamp = context.timestamp
+            self.nowSeconds = context.nowSeconds
+            self.prepared = prepared
+            self.response = response
+        }
+    }
+
+    private struct FinishDeleteResponsePayload: Encodable {
+        let status: Int
+        let headers: [String: String]
+        let bodyText: String
+        let body: String
+
+        init(_ response: PluginResponse) {
+            self.status = response.status
+            self.headers = response.headers
+            self.bodyText = response.body
+            self.body = response.body
+        }
+    }
+
+    private struct FinishDeletePayload: Encodable {
+        let config: [String: String]
+        let secrets: [String: String]
+        let record: DeleteRecordInfo
+        let timestamp: String
+        let nowSeconds: Int64
+        let prepared: PreparedDelete
+        let response: FinishDeleteResponsePayload
+
+        init(context: DeleteContext, prepared: PreparedDelete, response: PluginResponse) {
+            self.config = context.config
+            self.secrets = context.secrets
+            self.record = context.record
+            self.timestamp = context.timestamp
+            self.nowSeconds = context.nowSeconds
+            self.prepared = prepared
+            self.response = FinishDeleteResponsePayload(response)
+        }
+    }
+
     public func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload,
                        response: PluginResponse) async throws -> UploadResult {
-        // Preserve SDK v1's flat context; only add the two per-phase values.
-        var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context)) as! [String: Any]
-        value["prepared"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prepared))
-        value["response"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response))
-        let input = try JSONSerialization.data(withJSONObject: value)
+        // Preserve SDK v1's flat context in a single JSONEncoder pass.
+        let input = try JSONEncoder().encode(FinishUploadPayload(context: context, prepared: prepared, response: response))
         let data = try await invoke(plugin: plugin, hook: "finishUpload", input: input)
         let result: UploadResult
         do { result = try JSONDecoder().decode(UploadResult.self, from: data) }
@@ -63,15 +116,7 @@ public struct QuickJSPluginRuntime: PluginExecuting {
         guard plugin.manifest.supportsRemoteDelete else {
             throw PluginFailure.unsupportedCapabilities(["object.delete"])
         }
-        var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context)) as! [String: Any]
-        value["prepared"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prepared))
-        value["response"] = [
-            "status": response.status,
-            "headers": response.headers,
-            "bodyText": response.body,
-            "body": response.body
-        ] as [String: Any]
-        let input = try JSONSerialization.data(withJSONObject: value)
+        let input = try JSONEncoder().encode(FinishDeletePayload(context: context, prepared: prepared, response: response))
         let data = try await invoke(plugin: plugin, hook: "finishDelete", input: input)
         let result: DeleteResult
         do { result = try JSONDecoder().decode(DeleteResult.self, from: data) }
@@ -96,15 +141,20 @@ public struct QuickJSPluginRuntime: PluginExecuting {
     }
     fileprivate static func execute(source: String, hook: String, input: Data,
                                 limits: PluginRuntimeLimits, cancellation: ExecutionCancellation) throws -> Data {
-        guard let inputString = String(data: input, encoding: .utf8) else { throw PluginFailure.executionFailed }
+        // QuickJS's JS_ParseJSON requires input[input_length] == '\0' as its EOF sentinel.
+        // Appending a single NUL byte avoids allocating/validating an intermediate String.
+        var nullTerminatedInput = input
+        nullTerminatedInput.append(0)
+        let inputLength = input.count
         var output: UnsafeMutablePointer<CChar>?
         let opaque = Unmanaged.passUnretained(cancellation).toOpaque()
         let code = source.withCString { sourcePointer in
             hook.withCString { hookPointer in
-                inputString.withCString { inputPointer in
-                    upic_js_run(sourcePointer, source.utf8.count, hookPointer, inputPointer, input.count,
-                                limits.memoryBytes, limits.stackBytes, limits.timeoutMilliseconds,
-                                limits.maximumJSONBytes, cryptoCallback, cancellationCallback, opaque, &output)
+                nullTerminatedInput.withUnsafeBytes { rawBuffer in
+                    let inputPointer = rawBuffer.bindMemory(to: CChar.self).baseAddress!
+                    return upic_js_run(sourcePointer, source.utf8.count, hookPointer, inputPointer, inputLength,
+                                       limits.memoryBytes, limits.stackBytes, limits.timeoutMilliseconds,
+                                       limits.maximumJSONBytes, cryptoCallback, cancellationCallback, opaque, &output)
                 }
             }
         }
@@ -112,7 +162,7 @@ public struct QuickJSPluginRuntime: PluginExecuting {
         switch code {
         case 0:
             guard let output else { throw PluginFailure.executionFailed }
-            return Data(String(cString: output).utf8)
+            return Data(bytes: output, count: strlen(output))
         case 2: throw PluginFailure.interrupted
         case 3: throw PluginFailure.resourceLimit
         default: throw PluginFailure.executionFailed
@@ -142,8 +192,9 @@ private let cancellationCallback: @convention(c) (UnsafeMutableRawPointer?) -> I
     return Unmanaged<ExecutionCancellation>.fromOpaque(opaque).takeUnretainedValue().isCancelled ? 1 : 0
 }
 private let cryptoCallback: @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>? = { pointer in
-    guard let pointer, let data = String(cString: pointer).data(using: .utf8),
-          let request = try? JSONSerialization.jsonObject(with: data) as? [Any],
+    guard let pointer else { return nil }
+    let data = Data(bytes: pointer, count: strlen(pointer))
+    guard let request = try? JSONSerialization.jsonObject(with: data) as? [Any],
           let operation = request.first as? Int else { return nil }
     if operation >= 3 {
         guard request.count == 2, let options = request[1] as? [String: Any],

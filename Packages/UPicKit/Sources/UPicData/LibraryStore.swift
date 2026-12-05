@@ -1,5 +1,6 @@
 import UPicLocalization
 import CloudKit
+import Darwin
 import Foundation
 import SwiftData
 import UPicDomain
@@ -14,6 +15,7 @@ public actor LibraryStore {
     private let legacyVault: CredentialVault?
     private let allowsCloudSync: Bool
     private var legacyMigrationPending = 0
+    private var cleanedObsoleteThumbnails: [UUID: Set<String>] = [:]
     private static let migrationCompleteKey = "legacy-sqlite-v2"
     private static let migrationReadyKey = "legacy-sqlite-v2-ready"
     public static let maximumThumbnailBytes = 2 * 1024 * 1024
@@ -27,6 +29,12 @@ public actor LibraryStore {
 
     public init(directory: URL, cloudContainerIdentifier: String? = nil, legacyVault: CredentialVault? = nil,
                 allowsCloudSync: Bool = true) throws {
+        try self.init(directory: directory, cloudContainerIdentifier: cloudContainerIdentifier,
+                      legacyVault: legacyVault, allowsCloudSync: allowsCloudSync, notificationCenter: .default)
+    }
+
+    init(directory: URL, cloudContainerIdentifier: String? = nil, legacyVault: CredentialVault? = nil,
+         allowsCloudSync: Bool = true, notificationCenter: NotificationCenter) throws {
         self.directory = directory; self.legacyVault = legacyVault; self.allowsCloudSync = allowsCloudSync
         stagingDirectory = directory.appendingPathComponent("Staging", isDirectory: true)
         thumbnailsDirectory = directory.appendingPathComponent("Thumbnails", isDirectory: true)
@@ -34,13 +42,37 @@ public actor LibraryStore {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
         persistence = try NativePersistence.open(directory: directory, cloudContainerIdentifier: cloudContainerIdentifier,
-                                                  allowsCloudSync: allowsCloudSync)
+                                                  allowsCloudSync: allowsCloudSync, notificationCenter: notificationCenter)
         // Migration is performed by the main app, before attaching the cloud mirror. The
         // extension can use an already migrated store, but must never initiate an upgrade.
         if allowsCloudSync {
             legacyMigrationPending = try Self.migrateLegacy(directory: directory, persistence: persistence, vault: legacyVault)
         } else { try Self.requireMigrationReady(directory: directory, persistence: persistence) }
 
+    }
+
+    nonisolated var nativePersistence: NativePersistence { persistence }
+
+    /// Yields in-process library/job/sync/account changes as well as incoming cross-process
+    /// Darwin notifications (`libraryChanged` / `jobsChanged`). Unregisters all observers on termination.
+    public func changeEvents() -> AsyncStream<LibraryChangeKind> {
+        let persistence = self.persistence
+        return AsyncStream(bufferingPolicy: .bufferingNewest(16)) { continuation in
+            let cancelInProcess = persistence.subscribeChanges { kind in
+                continuation.yield(kind)
+            }
+            let cancelDarwinLibrary = AppGroupNotifications.observe(.libraryChanged) {
+                continuation.yield(.library)
+            }
+            let cancelDarwinJobs = AppGroupNotifications.observe(.jobsChanged) {
+                continuation.yield(.jobs)
+            }
+            continuation.onTermination = { _ in
+                cancelInProcess()
+                cancelDarwinLibrary()
+                cancelDarwinJobs()
+            }
+        }
     }
 
     /// Bootstraps the system mirror and verifies the current account. Never uploads or fetches
@@ -115,27 +147,106 @@ public actor LibraryStore {
         }
     }
 
+    /// Reads the current account generation and full library snapshot in a single
+    /// persistence transaction (falling back to receipt recovery only when pending
+    /// local completion receipts actually exist).
+    public func snapshotWithGeneration() throws -> (generation: UUID, snapshot: LibrarySnapshot) {
+        try readSnapshot(expectedGeneration: nil)
+    }
+
     public func snapshot(expectedGeneration: UUID? = nil) throws -> LibrarySnapshot {
-        let generation = try expectedGeneration ?? accountGeneration()
-        try recoverCompletedUploads(expectedGeneration: generation)
-        let (snapshot, purged) = try persistence.transaction(expectedGeneration: generation) { context, _ in
+        try readSnapshot(expectedGeneration: expectedGeneration).snapshot
+    }
+
+    private enum SnapshotReadOutcome {
+        case ready(generation: UUID, snapshot: LibrarySnapshot, thumbnailID: UUID, obsoleteNames: Set<String>)
+        case needsRecovery(generation: UUID, receipts: [(UploadRecord, Data?)])
+    }
+
+    private func readSnapshot(expectedGeneration: UUID?) throws -> (generation: UUID, snapshot: LibrarySnapshot) {
+        let outcome: SnapshotReadOutcome = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
+            let pendingReceiptRows = try context.fetch(FetchDescriptor<NativeJob>(predicate: #Predicate { $0.completionRecord != nil }))
+            if !pendingReceiptRows.isEmpty {
+                let receipts = try pendingReceiptRows.map { (try Self.decode(UploadRecord.self, $0.completionRecord), $0.completionThumbnail) }
+                return .needsRecovery(generation: selection.generation, receipts: receipts)
+            }
+            var preferences = try Self.preferences(context)
             let destinations = try Self.destinations(context).filter { $0.deletedAt == nil }.sorted { $0.createdAt < $1.createdAt }
             let rows = try context.fetch(FetchDescriptor<NativeRecord>())
-            let values = try Self.resolveRecords(rows)
-            let purged = try Self.enforceBudget(context, rows: rows, records: values)
-            let records = (purged ? try Self.records(context) : values).filter { $0.deletedAt == nil }.sorted { $0.createdAt > $1.createdAt }
+            let (values, obsoleteFromRows) = try Self.resolveRecordsWithObsoleteThumbnails(rows)
+            let budgetResult = try Self.enforceBudget(context, rows: rows, records: values,
+                                                      thumbnailBudgetBytes: preferences.thumbnailBudgetBytes)
+            let records = (budgetResult.purged ? try Self.records(context) : values)
+                .filter { $0.deletedAt == nil }
+                .sorted { $0.createdAt > $1.createdAt }
             let jobRows = try context.fetch(FetchDescriptor<NativeJob>())
             var jobs: [UploadJob] = try jobRows.map { try Self.decode(UploadJob.self, $0.value) }
             jobs.sort { lhs, rhs in
                 if lhs.createdAt == rhs.createdAt { return lhs.position < rhs.position }
                 return lhs.createdAt < rhs.createdAt
             }
-            var preferences = try Self.preferences(context)
             if let id = preferences.defaultDestinationID, !destinations.contains(where: { $0.id == id }) { preferences.defaultDestinationID = nil }
-            return (LibrarySnapshot(destinations: destinations, records: records, jobs: jobs, preferences: preferences), purged)
+            let snapshot = LibrarySnapshot(destinations: destinations, records: records, jobs: jobs, preferences: preferences)
+            return .ready(generation: selection.generation, snapshot: snapshot,
+                          thumbnailID: selection.current.thumbnailID,
+                          obsoleteNames: obsoleteFromRows.union(budgetResult.purgedNames))
         }
-        if purged { try removeObsoleteThumbnails(expectedGeneration: generation) }
-        return snapshot
+        switch outcome {
+        case .needsRecovery(let generation, let receipts):
+            try publishCompletedReceipts(receipts, expectedGeneration: generation)
+            return try readSnapshot(expectedGeneration: generation)
+        case .ready(let generation, let snapshot, let thumbnailID, let obsoleteNames):
+            try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID)
+            return (generation: generation, snapshot: snapshot)
+        }
+    }
+
+    /// Targeted read of all local upload jobs without decoding history records or destinations.
+    public func jobs(expectedGeneration: UUID) throws -> [UploadJob] {
+        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+            let jobRows = try context.fetch(FetchDescriptor<NativeJob>())
+            var jobs: [UploadJob] = try jobRows.map { try Self.decode(UploadJob.self, $0.value) }
+            jobs.sort { lhs, rhs in
+                if lhs.createdAt == rhs.createdAt { return lhs.position < rhs.position }
+                return lhs.createdAt < rhs.createdAt
+            }
+            return jobs
+        }
+    }
+
+    /// Targeted read of a single local upload job by ID.
+    public func job(id: UUID, expectedGeneration: UUID) throws -> UploadJob? {
+        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+            guard let row = try Self.jobRow(context, id: id) else { return nil }
+            return try Self.decode(UploadJob.self, row.value)
+        }
+    }
+
+    /// Targeted read of a single active (non-deleted) destination by ID.
+    public func destination(id: UUID, expectedGeneration: UUID) throws -> Destination? {
+        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+            let rows = try Self.destinationRows(context, id: id)
+            guard let resolved = try Self.resolveDestinations(rows).first, resolved.deletedAt == nil else { return nil }
+            return resolved
+        }
+    }
+
+    /// Single-row progress update that validates attempt identity, non-terminal state,
+    /// and monotonic progress without decoding unrelated jobs or history records.
+    public func updateJobProgress(id: UUID, progress: Double, expectedGeneration: UUID,
+                                  expectedAttemptID: UUID) throws {
+        guard progress.isFinite else { return }
+        let clamped = min(max(progress, 0), 1)
+        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+            guard let row = try Self.jobRow(context, id: id) else { return }
+            var job = try Self.decode(UploadJob.self, row.value)
+            guard !job.state.isTerminal,
+                  job.executionAttemptID == expectedAttemptID,
+                  clamped > job.progress else { return }
+            job.progress = clamped
+            job.updatedAt = .now
+            row.value = try Self.encode(job)
+        }
     }
 
     /// Compatibility upsert for existing programmatic callers. Editors must use
@@ -195,7 +306,7 @@ public actor LibraryStore {
 
     public func saveRecord(_ record: UploadRecord, expectedGeneration: UUID? = nil) throws {
         if let name = record.thumbnailName { try Self.validateFileName(name) }
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
+        let (thumbnailID, obsoleteNames): (UUID, Set<String>) = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
             var value = record
             let previous = try Self.resolveRecords(Self.recordRows(context, id: record.id)).first
             value.updatedAt = Self.nextDate(previous?.updatedAt)
@@ -204,19 +315,38 @@ public actor LibraryStore {
                 return FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
             }
             try Self.putRecord(value, thumbnail: bytes, context: context)
-            try Self.enforceBudget(context)
+            let budget = try Self.enforceBudget(context)
+            var obsolete = budget.purgedNames
+            if value.deletedAt != nil || value.thumbnailPurgedAt != nil
+                || previous?.deletedAt != nil || previous?.thumbnailPurgedAt != nil {
+                obsolete.insert("\(value.id.uuidString.lowercased()).thumbnail")
+                if let name = record.thumbnailName { obsolete.insert(name) }
+                if let name = previous?.thumbnailName { obsolete.insert(name) }
+            }
+            return (selection.current.thumbnailID, obsolete)
         }
-        try removeObsoleteThumbnails(expectedGeneration: expectedGeneration)
+        try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID, forceCheck: true)
     }
 
     public func deleteRecord(id: UUID, expectedGeneration: UUID? = nil) throws {
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
-            guard var value = try Self.resolveRecords(Self.recordRows(context, id: id)).first else { return }
+        let cleanup: (UUID, Set<String>)? = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
+            let rows = try Self.recordRows(context, id: id)
+            guard var value = try Self.resolveRecords(rows).first else { return nil }
+            var obsolete: Set<String> = ["\(id.uuidString.lowercased()).thumbnail"]
+            if let name = value.thumbnailName { obsolete.insert(name) }
+            for row in rows {
+                if let decoded = try? Self.decode(UploadRecord.self, row.value), let name = decoded.thumbnailName {
+                    obsolete.insert(name)
+                }
+            }
             value.updatedAt = Self.nextDate(value.updatedAt); value.deletedAt = value.updatedAt
             value.thumbnailPurgedAt = value.updatedAt; value.thumbnailName = nil
             try Self.putRecord(value, context: context)
+            return (selection.current.thumbnailID, obsolete)
         }
-        try removeObsoleteThumbnails(expectedGeneration: expectedGeneration)
+        if let (thumbnailID, obsoleteNames) = cleanup {
+            try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID, forceCheck: true)
+        }
     }
 
     public func saveJob(_ job: UploadJob, expectedGeneration: UUID? = nil) throws {
@@ -288,17 +418,22 @@ public actor LibraryStore {
     }
 
     public func savePreferences(_ preferences: AppPreferences, expectedGeneration: UUID? = nil) throws {
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+        let (thumbnailID, obsoleteNames): (UUID, Set<String>) = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
             var value = preferences
             value.updatedAt = Self.nextDate(try Self.preferences(context).updatedAt)
             value.thumbnailBudgetBytes = max(0, value.thumbnailBudgetBytes)
-            try Self.putPreferences(value, context: context); try Self.enforceBudget(context)
+            try Self.putPreferences(value, context: context)
+            let rows = try context.fetch(FetchDescriptor<NativeRecord>())
+            let (records, obsoleteFromRows) = try Self.resolveRecordsWithObsoleteThumbnails(rows)
+            let budget = try Self.enforceBudget(context, rows: rows, records: records,
+                                                thumbnailBudgetBytes: value.thumbnailBudgetBytes)
+            return (selection.current.thumbnailID, obsoleteFromRows.union(budget.purgedNames))
         }
-        try removeObsoleteThumbnails(expectedGeneration: expectedGeneration)
+        try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID, forceCheck: true)
     }
 
     public func updatePreferences(changes: [PreferenceChange], expectedGeneration: UUID) throws {
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+        let cleanup: (UUID, Set<String>)? = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
             var value = try Self.preferences(context)
             let previous = value
             for change in changes {
@@ -314,35 +449,60 @@ public actor LibraryStore {
                 case .thumbnailBudgetBytes(let bytes): value.thumbnailBudgetBytes = max(0, bytes)
                 }
             }
-            guard value != previous else { return }
+            guard value != previous else { return nil }
             value.updatedAt = Self.nextDate(previous.updatedAt)
             try Self.putPreferences(value, context: context)
-            try Self.enforceBudget(context)
+            let rows = try context.fetch(FetchDescriptor<NativeRecord>())
+            let (records, obsoleteFromRows) = try Self.resolveRecordsWithObsoleteThumbnails(rows)
+            let budget = try Self.enforceBudget(context, rows: rows, records: records,
+                                                thumbnailBudgetBytes: value.thumbnailBudgetBytes)
+            return (selection.current.thumbnailID, obsoleteFromRows.union(budget.purgedNames))
         }
-        try removeObsoleteThumbnails(expectedGeneration: expectedGeneration)
+        if let (thumbnailID, obsoleteNames) = cleanup {
+            try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID, forceCheck: true)
+        }
     }
 
     public func writeThumbnail(_ data: Data, for recordID: UUID, expectedGeneration: UUID? = nil) throws -> String {
         guard data.count <= Self.maximumThumbnailBytes else { throw LibraryError.invalidThumbnail }
         let name = "\(recordID.uuidString.lowercased()).thumbnail"
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
+        let thumbnailID: UUID = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
             if let record = try Self.resolveRecords(Self.recordRows(context, id: recordID)).first,
                record.deletedAt != nil || record.thumbnailPurgedAt != nil { throw LibraryError.invalidThumbnail }
             try self.writeCache(data, name: name, selection: selection)
+            return selection.current.thumbnailID
         }
+        cleanedObsoleteThumbnails[thumbnailID]?.remove(name)
         return name
     }
 
     public nonisolated func thumbnailURL(named name: String, expectedGeneration: UUID? = nil) throws -> URL {
         try Self.validateFileName(name)
-        return try persistence.withSelection { selection in
-            if let expectedGeneration, expectedGeneration != selection.generation { throw LibraryError.accountChanged }
-            return cacheURL(name: name, selection: selection)
-        }
+        let selection = try persistence.currentSelectionFast()
+        if let expectedGeneration, expectedGeneration != selection.generation { throw LibraryError.accountChanged }
+        return cacheURL(name: name, selection: selection)
+    }
+
+    /// Returns the existing on-disk cached thumbnail URL if valid (regular non-empty file within
+    /// size bounds in the matching account generation) without opening a SwiftData transaction.
+    public nonisolated func cachedThumbnailURL(for record: UploadRecord, expectedGeneration: UUID) -> URL? {
+        guard record.deletedAt == nil, record.thumbnailPurgedAt == nil, let name = record.thumbnailName else { return nil }
+        guard (try? Self.validateFileName(name)) != nil else { return nil }
+        guard let selection = try? persistence.currentSelectionFast(), selection.generation == expectedGeneration else { return nil }
+        return existingValidCacheURL(name: name, selection: selection)
     }
 
     public func thumbnailData(for record: UploadRecord, expectedGeneration: UUID) throws -> Data? {
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
+        let fastSelection = try persistence.currentSelectionFast()
+        guard fastSelection.generation == expectedGeneration else { throw LibraryError.accountChanged }
+        if record.deletedAt == nil, record.thumbnailPurgedAt == nil, let name = record.thumbnailName {
+            try Self.validateFileName(name)
+            if let url = existingValidCacheURL(name: name, selection: fastSelection),
+               let cachedBytes = readCachedRegularFile(at: url) {
+                return cachedBytes
+            }
+        }
+        let result: (bytes: Data, name: String, thumbnailID: UUID)? = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
             let rows = try Self.recordRows(context, id: record.id)
             guard let current = try Self.resolveRecords(rows).first, current.deletedAt == nil,
                   current.thumbnailPurgedAt == nil, let name = current.thumbnailName else { return nil }
@@ -363,8 +523,16 @@ public actor LibraryStore {
             }
             guard let bytes = winner?.thumbnail else { return nil }
             guard bytes.count <= Self.maximumThumbnailBytes else { throw LibraryError.invalidThumbnail }
-            try writeCache(bytes, name: name, selection: selection); return bytes
+            if existingValidCacheURL(name: name, selection: selection) == nil {
+                try writeCache(bytes, name: name, selection: selection)
+            }
+            return (bytes, name, selection.current.thumbnailID)
         }
+        if let result {
+            cleanedObsoleteThumbnails[result.thumbnailID]?.remove(result.name)
+            return result.bytes
+        }
+        return nil
     }
 
     public func clearLocalThumbnailCache(expectedGeneration: UUID) throws {
@@ -428,11 +596,17 @@ public actor LibraryStore {
             try context.fetch(FetchDescriptor<NativeJob>(predicate: #Predicate { $0.completionRecord != nil }))
                 .map { (try Self.decode(UploadRecord.self, $0.completionRecord), $0.completionThumbnail) }
         }
+        try publishCompletedReceipts(receipts, expectedGeneration: generation)
+    }
+
+    private func publishCompletedReceipts(_ receipts: [(UploadRecord, Data?)], expectedGeneration generation: UUID) throws {
         for (record, thumbnail) in receipts {
-            try persistence.transaction(expectedGeneration: generation) { context, _ in
+            let (thumbnailID, purgedNames): (UUID, Set<String>) = try persistence.transaction(expectedGeneration: generation) { context, selection in
                 if try Self.recordRows(context, id: record.id).isEmpty { try Self.putRecord(record, thumbnail: thumbnail, context: context) }
-                try Self.enforceBudget(context)
+                let budget = try Self.enforceBudget(context)
+                return (selection.current.thumbnailID, budget.purgedNames)
             }
+            try removeObsoleteThumbnailFiles(purgedNames, thumbnailID: thumbnailID, forceCheck: true)
             try persistence.transaction(expectedGeneration: generation) { context, _ in
                 if let job = try Self.jobRow(context, id: record.id) { job.completionRecord = nil; job.completionThumbnail = nil }
             }
@@ -541,6 +715,33 @@ public actor LibraryStore {
     private nonisolated func cacheURL(name: String, selection: NativePersistence.Selection) -> URL {
         thumbnailsDirectory.appendingPathComponent(selection.current.thumbnailID.uuidString).appendingPathComponent(name)
     }
+    private nonisolated func existingValidCacheURL(name: String, selection: NativePersistence.Selection) -> URL? {
+        let root = thumbnailsDirectory.appendingPathComponent(selection.current.thumbnailID.uuidString)
+        var rootInfo = stat()
+        guard lstat(root.path, &rootInfo) == 0, (rootInfo.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        let url = root.appendingPathComponent(name)
+        var fileInfo = stat()
+        guard lstat(url.path, &fileInfo) == 0,
+              (fileInfo.st_mode & S_IFMT) == S_IFREG,
+              fileInfo.st_size > 0,
+              fileInfo.st_size <= Self.maximumThumbnailBytes else { return nil }
+        return url
+    }
+    private nonisolated func readCachedRegularFile(at url: URL) -> Data? {
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var attributes = stat()
+        guard fstat(descriptor, &attributes) == 0,
+              (attributes.st_mode & S_IFMT) == S_IFREG,
+              attributes.st_size > 0,
+              attributes.st_size <= Self.maximumThumbnailBytes else { return nil }
+        guard let data = try? handle.read(upToCount: Self.maximumThumbnailBytes + 1),
+              !data.isEmpty,
+              data.count <= Self.maximumThumbnailBytes else { return nil }
+        return data
+    }
     private nonisolated func writeCache(_ data: Data, name: String, selection: NativePersistence.Selection) throws {
         let url = cacheURL(name: name, selection: selection)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
@@ -554,14 +755,21 @@ public actor LibraryStore {
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             .filter { let info = try $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]); return info.isRegularFile == true && info.isSymbolicLink != true }
     }
-    private func removeObsoleteThumbnails(expectedGeneration: UUID?) throws {
-        try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
-            for record in try Self.records(context) where record.deletedAt != nil || record.thumbnailPurgedAt != nil {
-                let name = "\(record.id.uuidString.lowercased()).thumbnail"
-                let url = cacheURL(name: name, selection: selection)
-                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    private func removeObsoleteThumbnailFiles(_ names: Set<String>, thumbnailID: UUID, forceCheck: Bool = false) throws {
+        guard !names.isEmpty else { return }
+        let candidates = forceCheck ? names : names.subtracting(cleanedObsoleteThumbnails[thumbnailID] ?? [])
+        guard !candidates.isEmpty else { return }
+        let root = thumbnailsDirectory.appendingPathComponent(thumbnailID.uuidString)
+        if FileManager.default.fileExists(atPath: root.path) {
+            for name in candidates {
+                guard (try? Self.validateFileName(name)) != nil else { continue }
+                let url = root.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    try FileManager.default.removeItem(at: url)
+                }
             }
         }
+        cleanedObsoleteThumbnails[thumbnailID, default: []].formUnion(candidates)
     }
 
     private static func encode<T: Encodable>(_ value: T) throws -> Data {
@@ -607,10 +815,17 @@ public actor LibraryStore {
         return Array(values.values)
     }
     private static func resolveRecords(_ rows: [NativeRecord]) throws -> [UploadRecord] {
+        try resolveRecordsWithObsoleteThumbnails(rows).records
+    }
+    private static func resolveRecordsWithObsoleteThumbnails(_ rows: [NativeRecord]) throws -> (records: [UploadRecord], obsoleteThumbnailNames: Set<String>) {
         var values: [UUID: UploadRecord] = [:]
+        var rawThumbnailNames: [UUID: [String]] = [:]
         for row in rows {
             var value = try decode(UploadRecord.self, row.value)
             guard row.id == value.id else { throw LibraryError.unreadableLibrary }
+            if let name = value.thumbnailName {
+                rawThumbnailNames[value.id, default: []].append(name)
+            }
             value.deletedAt = maxDate(value.deletedAt, row.deletedAt)
             value.thumbnailPurgedAt = maxDate(value.thumbnailPurgedAt, row.thumbnailPurgedAt)
             if let existing = values[value.id] {
@@ -621,7 +836,14 @@ public actor LibraryStore {
             if value.deletedAt != nil || value.thumbnailPurgedAt != nil { value.thumbnailName = nil }
             values[value.id] = value
         }
-        return Array(values.values)
+        var obsolete: Set<String> = []
+        for (id, value) in values where value.deletedAt != nil || value.thumbnailPurgedAt != nil {
+            obsolete.insert("\(id.uuidString.lowercased()).thumbnail")
+            for name in rawThumbnailNames[id] ?? [] {
+                obsolete.insert(name)
+            }
+        }
+        return (Array(values.values), obsolete)
     }
     private static func preferred<T: Encodable>(_ lhs: T, _ rhs: T, dates: (Date, Date)) throws -> T {
         if dates.0 != dates.1 { return dates.0 > dates.1 ? lhs : rhs }
@@ -677,22 +899,26 @@ public actor LibraryStore {
     }
     @discardableResult
     private static func enforceBudget(_ context: ModelContext, rows suppliedRows: [NativeRecord]? = nil,
-                                      records suppliedRecords: [UploadRecord]? = nil) throws -> Bool {
-        let budget = max(0, try preferences(context).thumbnailBudgetBytes)
+                                      records suppliedRecords: [UploadRecord]? = nil,
+                                      thumbnailBudgetBytes suppliedBudget: Int64? = nil) throws -> (purged: Bool, purgedNames: Set<String>) {
+        let budget = max(0, try suppliedBudget ?? preferences(context).thumbnailBudgetBytes)
         let rows = try suppliedRows ?? context.fetch(FetchDescriptor<NativeRecord>())
         // This path also runs on UI reads after system imports. Size metadata
         // avoids faulting every external image blob just to check the budget.
         let sizes = Dictionary(grouping: rows, by: \.id).mapValues { max(0, $0.compactMap(\.thumbnailByteCount).max() ?? 0) }
         let records = try (suppliedRecords ?? resolveRecords(rows)).filter { $0.deletedAt == nil && $0.thumbnailPurgedAt == nil && $0.thumbnailName != nil }
         var purged = false
+        var purgedNames: Set<String> = []
         var total = records.reduce(Int64(0)) { $0 + (sizes[$1.id] ?? 0) }
-        guard total > budget else { return false }
+        guard total > budget else { return (false, []) }
         for var record in records.sorted(by: { $0.createdAt < $1.createdAt }) where total > budget {
             let size = sizes[record.id] ?? 0
             guard size > 0 else { continue }
+            if let name = record.thumbnailName { purgedNames.insert(name) }
+            purgedNames.insert("\(record.id.uuidString.lowercased()).thumbnail")
             record.thumbnailName = nil; record.thumbnailPurgedAt = .now; record.updatedAt = nextDate(record.updatedAt)
             try putRecord(record, context: context); total -= size; purged = true
         }
-        return purged
+        return (purged, purgedNames)
     }
 }

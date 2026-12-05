@@ -1,4 +1,5 @@
 import UPicLocalization
+import CoreFoundation
 import Foundation
 import Darwin
 import UPicDomain
@@ -56,6 +57,31 @@ public struct PluginCatalogOverview: Equatable, Sendable {
     public var installedVersions: [String: [PluginPackage]]
     public var untrustedIDs: Set<String>
     public var issues: [PluginCatalogIssue]
+    public var trustedVersionKeys: Set<String>
+    public var automaticUpdatesEnabledIDs: Set<String>
+    public var updateSources: [String: PluginUpdateSource]
+
+    public init(
+        current: [PluginPackage],
+        pending: [PluginPackage],
+        disabled: [PluginPackage],
+        installedVersions: [String: [PluginPackage]],
+        untrustedIDs: Set<String>,
+        issues: [PluginCatalogIssue],
+        trustedVersionKeys: Set<String> = [],
+        automaticUpdatesEnabledIDs: Set<String> = [],
+        updateSources: [String: PluginUpdateSource] = [:]
+    ) {
+        self.current = current
+        self.pending = pending
+        self.disabled = disabled
+        self.installedVersions = installedVersions
+        self.untrustedIDs = untrustedIDs
+        self.issues = issues
+        self.trustedVersionKeys = trustedVersionKeys
+        self.automaticUpdatesEnabledIDs = automaticUpdatesEnabledIDs
+        self.updateSources = updateSources
+    }
 }
 
 /// Lightweight lock-free metadata stamp of `catalog.json` used by foreground
@@ -85,24 +111,63 @@ public actor PluginCatalog {
         var selectedVersions: [String: String]?
         var disabledPlugins: Set<String>?
     }
+    private struct ParentDirStamp: Equatable, Sendable {
+        let path: String
+        let dev: Int32
+        let inode: UInt64
+    }
+    private struct EntryStamp: Equatable, Sendable {
+        let relativePath: String
+        let dev: Int32
+        let inode: UInt64
+        let mode: UInt16
+        let size: Int64
+        let nlink: UInt16
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let ctimeSec: Int
+        let ctimeNsec: Int
+    }
+    private struct CacheKey: Hashable, Sendable {
+        let id: String
+        let version: String
+        let digest: String
+    }
+    private struct CachedPackage: Sendable {
+        let manifest: PluginManifest
+        let localizationCatalogs: [String: [String: String]]
+        let source: String
+        let directory: URL
+        let parentStamps: [ParentDirStamp]
+        let entryStamps: [EntryStamp]
+    }
+    private struct VerifiedCache: Sendable {
+        var entries: [CacheKey: CachedPackage] = [:]
+        var fullReadCount = 0
+        var cacheHitCount = 0
+    }
     private struct Snapshot {
         let manifest: PluginManifest
         let files: [String: Data]
         let digest: String
         let localizationCatalogs: [String: [String: String]]
+        let entryStamps: [EntryStamp]
         var source: String? { files[manifest.entry].flatMap { String(data: $0, encoding: .utf8) } }
     }
     private let root: URL
     private let bootstrapIssues: [PluginCatalogIssue]
+    private var verifiedCache: VerifiedCache
+    private let changeBroadcaster = CatalogChangeBroadcaster()
 
     public init(rootDirectory: URL, bundledDirectories: [URL] = []) throws {
         guard rootDirectory.isFileURL else { throw PluginFailure.invalidPackage(L10n.tr("安装目录必须是本地目录")) }
         let root = rootDirectory.standardizedFileURL
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         self.root = root
+        var initialCache = VerifiedCache()
         // Copy trusted App Bundle content now. App updates must not remove the
         // versions pinned by jobs that were queued on a previous app version.
-        bootstrapIssues = try Self.withStore(root: root) { state in
+        let (issues, _) = try Self.withStore(root: root) { state in
             var issues: [PluginCatalogIssue] = []
             for directory in bundledDirectories {
                 try Task.checkCancellation()
@@ -115,7 +180,7 @@ public actor PluginCatalog {
                     // mutation. Files are immutable and a completed orphan copy
                     // can be recovered by the normal install path later.
                     var candidate = state
-                    _ = try Self.install(snapshot, trust: true, bundled: true, root: root, state: &candidate)
+                    _ = try Self.install(snapshot, trust: true, bundled: true, root: root, state: &candidate, cache: &initialCache)
                     state = candidate
                 } catch let error as PluginFailure {
                     issues.append(PluginCatalogIssue(pluginID: manifest?.id, version: manifest?.version,
@@ -125,11 +190,46 @@ public actor PluginCatalog {
             }
             return issues
         }
+        bootstrapIssues = issues
+        verifiedCache = initialCache
+    }
+
+    var fullPackageReadCount: Int { verifiedCache.fullReadCount }
+    var verifiedCacheHitCount: Int { verifiedCache.cacheHitCount }
+
+    /// Yields whenever `catalog.json` mutates locally or via a cross-process
+    /// `group.svend.uPic.catalogChanged` Darwin notification. Unregisters observers on termination.
+    public func catalogChangeEvents() -> AsyncStream<Void> {
+        let broadcaster = self.changeBroadcaster
+        return AsyncStream(bufferingPolicy: .bufferingNewest(8)) { continuation in
+            let cancelInProcess = broadcaster.subscribe {
+                continuation.yield(())
+            }
+            let cancelDarwin = CatalogDarwinNotificationHub.shared.addObserver {
+                continuation.yield(())
+            }
+            continuation.onTermination = { _ in
+                cancelInProcess()
+                cancelDarwin()
+            }
+        }
+    }
+
+    private func withStore<T>(_ operation: (inout State, inout VerifiedCache) throws -> T) throws -> T {
+        var cache = verifiedCache
+        let (result, changed) = try Self.withStore(root: root) { state in
+            try operation(&state, &cache)
+        }
+        verifiedCache = cache
+        if changed {
+            changeBroadcaster.broadcast()
+        }
+        return result
     }
 
     public func inventory() throws -> PluginCatalogInventory {
-        try Self.withStore(root: root) { state in
-            var result = try Self.inventory(root: root, records: state.packages)
+        try withStore { state, cache in
+            var result = try Self.inventory(root: root, records: state.packages, cache: &cache)
             result.issues += bootstrapIssues.filter { initial in
                 !result.issues.contains { $0.pluginID == initial.pluginID && $0.version == initial.version && $0.reason == initial.reason }
             }
@@ -155,10 +255,11 @@ public actor PluginCatalog {
     }
 
     /// Resolve the full plugin inventory, active/disabled/pending selections,
-    /// trust status, and issues under a single cross-process catalog lock.
+    /// trust status, automatic update flags, trusted update sources, and issues
+    /// under a single cross-process catalog lock.
     public func overview() throws -> PluginCatalogOverview {
-        try Self.withStore(root: root) { state in
-            var inventory = try Self.inventory(root: root, records: state.packages)
+        try withStore { state, cache in
+            var inventory = try Self.inventory(root: root, records: state.packages, cache: &cache)
             inventory.issues += bootstrapIssues.filter { initial in
                 !inventory.issues.contains { $0.pluginID == initial.pluginID && $0.version == initial.version && $0.reason == initial.reason }
             }
@@ -176,6 +277,12 @@ public actor PluginCatalog {
                 state.packages.map { ("\($0.id)@\($0.version)", $0) },
                 uniquingKeysWith: { first, _ in first }
             )
+            var trustedVersionKeys: Set<String> = []
+            for (key, _) in packagesByKey {
+                if recordsByKey[key]?.trusted == true {
+                    trustedVersionKeys.insert(key)
+                }
+            }
             let ids = Set(inventory.packages.map(\.manifest.id) + inventory.issues.compactMap(\.pluginID))
             for id in ids.sorted() {
                 try Task.checkCancellation()
@@ -193,8 +300,10 @@ public actor PluginCatalog {
                             disabled.append(cached)
                         } else {
                             do {
-                                let resolved = try Self.resolve(id: id, version: selectedVersion, root: root, state: state)
+                                let resolved = try Self.resolve(id: id, version: selectedVersion, root: root, state: state, cache: &cache)
                                 disabled.append(resolved)
+                                let key = "\(resolved.manifest.id)@\(resolved.manifest.version)"
+                                if recordsByKey[key]?.trusted == true { trustedVersionKeys.insert(key) }
                             } catch is CancellationError {
                                 throw CancellationError()
                             } catch {
@@ -219,10 +328,11 @@ public actor PluginCatalog {
                     if let cached = packagesByKey["\(chosen.id)@\(chosen.version)"] {
                         selected = cached
                     } else {
-                        selected = try Self.package(chosen, root: root)
+                        selected = try Self.package(chosen, root: root, cache: &cache)
                     }
                     current.append(selected)
                     if !chosen.trusted { untrusted.insert(id) }
+                    else { trustedVersionKeys.insert("\(selected.manifest.id)@\(selected.manifest.version)") }
                     selectedVersion = selected.manifest.version
                 } catch is CancellationError {
                     throw CancellationError()
@@ -239,13 +349,22 @@ public actor PluginCatalog {
                     }
                 }
             }
+            var automaticUpdatesEnabledIDs: Set<String> = []
+            for id in Set(state.packages.map(\.id)) {
+                let enabled = state.disabledPlugins?.contains(id) != true &&
+                    (state.automaticUpdates[id] ?? state.packages.contains { $0.id == id && $0.bundled == true })
+                if enabled { automaticUpdatesEnabledIDs.insert(id) }
+            }
             return PluginCatalogOverview(
                 current: current,
                 pending: pending,
                 disabled: disabled,
                 installedVersions: versions,
                 untrustedIDs: untrusted,
-                issues: issues
+                issues: issues,
+                trustedVersionKeys: trustedVersionKeys,
+                automaticUpdatesEnabledIDs: automaticUpdatesEnabledIDs,
+                updateSources: state.updateSources ?? [:]
             )
         }
     }
@@ -258,20 +377,37 @@ public actor PluginCatalog {
     /// package. Disabled plugins reject new work. Version-pinned jobs can still
     /// load retained packages; execution always requires separate current trust.
     public func package(id: String, version: String? = nil) throws -> PluginPackage {
-        try Self.withStore(root: root) { state in
+        try withStore { state, cache in
             if version == nil, state.disabledPlugins?.contains(id) == true { throw PluginFailure.disabled }
-            return try Self.resolve(id: id, version: version ?? state.selectedVersions?[id], root: root, state: state)
+            return try Self.resolve(id: id, version: version ?? state.selectedVersions?[id], root: root, state: state, cache: &cache)
+        }
+    }
+
+    /// Resolves the package, verifies on-disk integrity and current execution trust,
+    /// and returns both the package and UTF-8 JavaScript source under a single catalog lock.
+    public func authorizedPackage(id: String, version: String? = nil) throws -> (package: PluginPackage, source: String) {
+        try withStore { state, cache in
+            if version == nil, state.disabledPlugins?.contains(id) == true { throw PluginFailure.disabled }
+            let targetVersion = version ?? state.selectedVersions?[id]
+            let candidates = state.packages.filter { $0.id == id && (targetVersion == nil || $0.version == targetVersion) }.sorted {
+                if targetVersion == nil && $0.trusted != $1.trusted { return $0.trusted }
+                return (try! PluginVersion($0.version)) > (try! PluginVersion($1.version))
+            }
+            guard let installed = candidates.first else { throw PluginFailure.notInstalled }
+            let resolved = try Self.loadInstalled(installed, root: root, cache: &cache)
+            guard installed.trusted else { throw PluginFailure.untrusted }
+            return (package: resolved.package, source: resolved.source)
         }
     }
 
     public func listInstalledVersions(for id: String) throws -> [PluginPackage] {
-        try Self.withStore(root: root) { state in
-            try Self.inventory(root: root, records: state.packages.filter { $0.id == id }).packages
+        try withStore { state, cache in
+            try Self.inventory(root: root, records: state.packages.filter { $0.id == id }, cache: &cache).packages
         }
     }
 
     public func isEnabled(for id: String) throws -> Bool {
-        try Self.withStore(root: root) { state in
+        try withStore { state, _ in
             guard state.packages.contains(where: { $0.id == id }) else { throw PluginFailure.notInstalled }
             return state.disabledPlugins?.contains(id) != true
         }
@@ -280,7 +416,7 @@ public actor PluginCatalog {
     /// Logical removal only: immutable versions and trust stay available to
     /// already admitted jobs. Re-enabling never silently re-enables updates.
     public func setEnabled(_ enabled: Bool, for id: String) throws {
-        try Self.withStore(root: root) { state in
+        try withStore { state, _ in
             guard state.packages.contains(where: { $0.id == id }) else { throw PluginFailure.notInstalled }
             if state.disabledPlugins == nil { state.disabledPlugins = [] }
             if enabled { state.disabledPlugins?.remove(id) }
@@ -291,8 +427,8 @@ public actor PluginCatalog {
     /// A manual choice is stable across installs, app restarts and another
     /// process checking updates. Only reviewed, unchanged packages can be chosen.
     @discardableResult public func setSelectedVersion(for id: String, version: String) throws -> PluginPackage {
-        try Self.withStore(root: root) { state in
-            let package = try Self.resolve(id: id, version: version, root: root, state: state)
+        try withStore { state, cache in
+            let package = try Self.resolve(id: id, version: version, root: root, state: state, cache: &cache)
             guard Self.record(package, state: state)?.trusted == true else { throw PluginFailure.untrusted }
             if state.selectedVersions == nil { state.selectedVersions = [:] }
             state.selectedVersions?[id] = version
@@ -302,45 +438,45 @@ public actor PluginCatalog {
     }
 
     public func selectedVersion(for id: String) throws -> String? {
-        try Self.withStore(root: root) { $0.selectedVersions?[id] }
+        try withStore { state, _ in state.selectedVersions?[id] }
     }
 
     /// Also call before replaying a prepared native request: loading a saved
     /// checkpoint must not bypass a later execution-trust revocation.
     public func requireExecutionAuthorization(for plugin: PluginPackage) throws {
-        try Self.withStore(root: root) { state in
-            _ = try Self.verifiedSnapshot(plugin, root: root, state: state)
+        try withStore { state, cache in
+            _ = try Self.verifiedEntry(plugin, root: root, state: state, cache: &cache)
             guard Self.record(plugin, state: state)?.trusted == true else { throw PluginFailure.untrusted }
         }
     }
 
     public func isTrusted(_ plugin: PluginPackage) throws -> Bool {
-        try Self.withStore(root: root) { state in
-            _ = try Self.verifiedSnapshot(plugin, root: root, state: state)
+        try withStore { state, cache in
+            _ = try Self.verifiedEntry(plugin, root: root, state: state, cache: &cache)
             return Self.record(plugin, state: state)?.trusted == true
         }
     }
 
     /// Call after the local user has reviewed this exact installed package.
     public func setTrusted(_ plugin: PluginPackage, trusted: Bool) throws {
-        try Self.withStore(root: root) { state in
-            _ = try Self.verifiedSnapshot(plugin, root: root, state: state)
-            let previous = try Self.previousTrustedManifest(id: plugin.manifest.id, root: root, state: &state)
+        try withStore { state, cache in
+            _ = try Self.verifiedEntry(plugin, root: root, state: state, cache: &cache)
+            let previous = try Self.previousTrustedManifest(id: plugin.manifest.id, root: root, state: &state, cache: &cache)
             guard let index = state.packages.firstIndex(where: { $0.id == plugin.manifest.id && $0.version == plugin.manifest.version }) else { throw PluginFailure.notInstalled }
             state.packages[index].trusted = trusted
-            try Self.reconcileUpdateSource(id: plugin.manifest.id, previous: previous, root: root, state: &state)
+            try Self.reconcileUpdateSource(id: plugin.manifest.id, previous: previous, root: root, state: &state, cache: &cache)
         }
     }
 
     public func automaticUpdatesEnabled(for id: String) throws -> Bool {
-        try Self.withStore(root: root) { state in
+        try withStore { state, _ in
             state.disabledPlugins?.contains(id) != true &&
                 (state.automaticUpdates[id] ?? state.packages.contains { $0.id == id && $0.bundled == true })
         }
     }
     public func setAutomaticUpdates(for id: String, enabled: Bool) throws {
-        try Self.withStore(root: root) { state in
-            _ = try Self.resolve(id: id, version: nil, root: root, state: state)
+        try withStore { state, cache in
+            _ = try Self.resolve(id: id, version: nil, root: root, state: state, cache: &cache)
             if enabled {
                 guard state.disabledPlugins?.contains(id) != true else { throw PluginFailure.disabled }
                 // Explicitly opting back in ends a manual version hold.
@@ -363,8 +499,8 @@ public actor PluginCatalog {
     /// update metadata. A plugin manifest cannot silently rebind its update URL.
     public func trustUpdateSource(_ source: PluginUpdateSource) throws {
         _ = try PluginNetworkPolicy.securePackageURL(source.indexURL)
-        try Self.withStore(root: root) { state in
-            let package = try Self.resolve(id: source.pluginID, version: state.selectedVersions?[source.pluginID], root: root, state: state)
+        try withStore { state, cache in
+            let package = try Self.resolve(id: source.pluginID, version: state.selectedVersions?[source.pluginID], root: root, state: state, cache: &cache)
             guard Self.record(package, state: state)?.trusted == true else { throw PluginFailure.untrusted }
             guard package.manifest.updateURL == source.indexURL else {
                 throw PluginFailure.invalidPackage(L10n.tr("更新来源与当前使用版本不符，请重新审核该版本。"))
@@ -376,7 +512,7 @@ public actor PluginCatalog {
     }
 
     public func revokeUpdateSource(for id: String) throws {
-        try Self.withStore(root: root) { state in
+        try withStore { state, _ in
             state.updateSources?.removeValue(forKey: id)
             if state.revokedUpdateSources == nil { state.revokedUpdateSources = [] }
             state.revokedUpdateSources?.insert(id)
@@ -384,14 +520,14 @@ public actor PluginCatalog {
     }
 
     public func updateSource(for id: String) throws -> PluginUpdateSource? {
-        try Self.withStore(root: root) { $0.updateSources?[id] }
+        try withStore { state, _ in state.updateSources?[id] }
     }
 
     /// A restoration hint suitable for configuration sync. Private URL query
     /// tokens and file-system paths never leave device-local metadata.
     public func sourceURL(for id: String) throws -> URL? {
-        try Self.withStore(root: root) { state in
-            let package = try Self.resolve(id: id, version: state.selectedVersions?[id], root: root, state: state)
+        try withStore { state, cache in
+            let package = try Self.resolve(id: id, version: state.selectedVersions?[id], root: root, state: state, cache: &cache)
             guard let value = Self.record(package, state: state)?.sourceURL,
                   var components = URLComponents(string: value), components.scheme == "https" else { return nil }
             components.query = nil; components.fragment = nil
@@ -448,7 +584,7 @@ public actor PluginCatalog {
     }
 
     private func fetchNewOffer(for id: String, protocolClasses: [AnyClass]? = nil) async throws -> (PluginUpdateSource, PluginUpdateOffer)? {
-        let source = try Self.withStore(root: root) { state in
+        let source = try withStore { state, _ in
             guard let source = state.updateSources?[id] else { throw PluginFailure.untrusted }
             return source
         }
@@ -458,8 +594,8 @@ public actor PluginCatalog {
             protocolClasses: protocolClasses
         )
         let offer = try Self.decodeUpdateOffer(offerData, expectedPluginID: source.pluginID)
-        let newer = try Self.withStore(root: root) { state in
-            try Self.isNewOffer(offer, source: source, root: root, state: state)
+        let newer = try withStore { state, cache in
+            try Self.isNewOffer(offer, source: source, root: root, state: state, cache: &cache)
         }
         return newer ? (source, offer) : nil
     }
@@ -485,7 +621,7 @@ public actor PluginCatalog {
         guard PackageValidation.digest(packageArchive) == offer.sha256 else { throw PluginFailure.changedPackage }
         let snapshot = try Self.snapshot(files: PluginArchive.decode(packageArchive))
         guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else { throw PluginFailure.changedPackage }
-        return try Self.withStore(root: root) { state in
+        return try withStore { state, cache in
             // Re-read authorization after both awaits; revocation or source
             // changes in the app or share process must take effect immediately.
             if requiresAutomaticUpdates {
@@ -493,8 +629,8 @@ public actor PluginCatalog {
                     (state.automaticUpdates[source.pluginID] ?? state.packages.contains { $0.id == source.pluginID && $0.bundled == true })
                 guard enabled else { throw PluginFailure.automaticUpdatesDisabled }
             }
-            guard try Self.isNewOffer(offer, source: source, root: root, state: state) else { return nil }
-            let old = try Self.resolve(id: source.pluginID, version: nil, root: root, state: state)
+            guard try Self.isNewOffer(offer, source: source, root: root, state: state, cache: &cache) else { return nil }
+            let old = try Self.resolve(id: source.pluginID, version: nil, root: root, state: state, cache: &cache)
             if activate {
                 guard snapshot.manifest.updateURL == source.indexURL else {
                     throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
@@ -503,13 +639,13 @@ public actor PluginCatalog {
                     throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
                 }
             }
-            return try Self.install(snapshot, trust: activate, bundled: false, sourceURL: offer.packageURL, root: root, state: &state)
+            return try Self.install(snapshot, trust: activate, bundled: false, sourceURL: offer.packageURL, root: root, state: &state, cache: &cache)
         }
     }
 
-    private static func isNewOffer(_ offer: PluginUpdateOffer, source: PluginUpdateSource, root: URL, state: State) throws -> Bool {
+    private static func isNewOffer(_ offer: PluginUpdateOffer, source: PluginUpdateSource, root: URL, state: State, cache: inout VerifiedCache) throws -> Bool {
         guard state.updateSources?[source.pluginID] == source else { throw PluginFailure.untrusted }
-        let old = try resolve(id: source.pluginID, version: nil, root: root, state: state)
+        let old = try resolve(id: source.pluginID, version: nil, root: root, state: state, cache: &cache)
         guard record(old, state: state)?.trusted == true else { throw PluginFailure.untrusted }
         return try PluginVersion(offer.version) > PluginVersion(old.manifest.version)
     }
@@ -519,7 +655,7 @@ public actor PluginCatalog {
     }
 
     func checkForUpdate(for plugin: PluginPackage, protocolClasses: [AnyClass]?) async throws -> PluginUpdateOffer? {
-        _ = try Self.withStore(root: root) { try Self.verifiedSnapshot(plugin, root: root, state: $0) }
+        _ = try withStore { state, cache in try Self.verifiedEntry(plugin, root: root, state: state, cache: &cache) }
         guard let updateURL = plugin.manifest.updateURL else { return nil }
         let data = try await PackageDownload.fetch(
             PluginNetworkPolicy.securePackageURL(updateURL),
@@ -546,7 +682,9 @@ public actor PluginCatalog {
         guard PackageValidation.digest(data) == offer.sha256 else { throw PluginFailure.changedPackage }
         let snapshot = try Self.snapshot(files: PluginArchive.decode(data))
         guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else { throw PluginFailure.changedPackage }
-        return try Self.withStore(root: root) { try Self.install(snapshot, trust: trust, bundled: false, sourceURL: offer.packageURL, root: root, state: &$0) }
+        return try withStore { state, cache in
+            try Self.install(snapshot, trust: trust, bundled: false, sourceURL: offer.packageURL, root: root, state: &state, cache: &cache)
+        }
     }
 
     /// Directory packages and ZIP packages have manifest.json directly at root.
@@ -568,35 +706,36 @@ public actor PluginCatalog {
         guard expectedID == nil || snapshot.manifest.id == expectedID else { throw PluginFailure.unexpectedPlugin }
         guard expectedVersion == nil || snapshot.manifest.version == expectedVersion else { throw PluginFailure.unexpectedVersion }
         try Task.checkCancellation()
-        return try Self.withStore(root: root) { try Self.install(snapshot, trust: trust, bundled: false, sourceURL: source.isFileURL ? nil : source.absoluteString, root: root, state: &$0) }
+        return try withStore { state, cache in
+            try Self.install(snapshot, trust: trust, bundled: false, sourceURL: source.isFileURL ? nil : source.absoluteString, root: root, state: &state, cache: &cache)
+        }
     }
 
     func authorizedSource(for plugin: PluginPackage) throws -> String {
-        try Self.withStore(root: root) { state in
-            let snapshot = try Self.verifiedSnapshot(plugin, root: root, state: state)
+        try withStore { state, cache in
+            let verified = try Self.verifiedEntry(plugin, root: root, state: state, cache: &cache)
             guard Self.record(plugin, state: state)?.trusted == true else { throw PluginFailure.untrusted }
-            guard let source = snapshot.source else { throw PluginFailure.invalidPackage(L10n.tr("入口不是 UTF-8 JavaScript")) }
-            return source
+            return verified.source
         }
     }
 
     private static func record(_ plugin: PluginPackage, state: State) -> Installed? {
         state.packages.first { $0.id == plugin.manifest.id && $0.version == plugin.manifest.version }
     }
-    private static func resolve(id: String, version: String?, root: URL, state: State) throws -> PluginPackage {
+    private static func resolve(id: String, version: String?, root: URL, state: State, cache: inout VerifiedCache) throws -> PluginPackage {
         let candidates = state.packages.filter { $0.id == id && (version == nil || $0.version == version) }.sorted {
             if version == nil && $0.trusted != $1.trusted { return $0.trusted }
             return (try! PluginVersion($0.version)) > (try! PluginVersion($1.version))
         }
         guard let installed = candidates.first else { throw PluginFailure.notInstalled }
-        return try package(installed, root: root)
+        return try package(installed, root: root, cache: &cache)
     }
-    private static func inventory(root: URL, records: [Installed]) throws -> PluginCatalogInventory {
+    private static func inventory(root: URL, records: [Installed], cache: inout VerifiedCache) throws -> PluginCatalogInventory {
         var packages: [PluginPackage] = [], issues: [PluginCatalogIssue] = []
         for installed in records {
             try Task.checkCancellation()
             try FileRuntimeActivity.checkCurrent()
-            do { packages.append(try package(installed, root: root)) }
+            do { packages.append(try package(installed, root: root, cache: &cache)) }
             catch is CancellationError { throw CancellationError() }
             catch { issues.append(PluginCatalogIssue(pluginID: installed.id, version: installed.version, error: error)) }
         }
@@ -607,25 +746,108 @@ public actor PluginCatalog {
         issues.sort { $0.id < $1.id }
         return PluginCatalogInventory(packages: packages, issues: issues)
     }
-    private static func package(_ installed: Installed, root: URL) throws -> PluginPackage {
+    private static func package(_ installed: Installed, root: URL, cache: inout VerifiedCache) throws -> PluginPackage {
+        try loadInstalled(installed, root: root, cache: &cache).package
+    }
+    private static func loadInstalled(_ installed: Installed, root: URL, cache: inout VerifiedCache) throws -> (package: PluginPackage, source: String) {
+        try Task.checkCancellation()
+        try FileRuntimeActivity.checkCurrent()
         let location = directory(id: installed.id, version: installed.version, root: root)
+        let key = CacheKey(id: installed.id, version: installed.version, digest: installed.digest)
+        if let cached = cache.entries[key], isStampValid(cached) {
+            cache.cacheHitCount += 1
+            let pkg = PluginPackage(manifest: cached.manifest, directory: location, isBundled: installed.bundled == true,
+                                    localizationCatalogs: cached.localizationCatalogs)
+            return (pkg, cached.source)
+        }
+        cache.entries.removeValue(forKey: key)
+        cache.fullReadCount += 1
         let snapshot = try readPackage(location)
         guard snapshot.digest == installed.digest, snapshot.manifest.id == installed.id,
               snapshot.manifest.version == installed.version else { throw PluginFailure.changedPackage }
-        return PluginPackage(manifest: snapshot.manifest, directory: location, isBundled: installed.bundled == true,
-                             localizationCatalogs: snapshot.localizationCatalogs)
+        guard let source = snapshot.source else { throw PluginFailure.invalidPackage(L10n.tr("入口不是 UTF-8 JavaScript")) }
+        if !snapshot.entryStamps.isEmpty, let parentStamps = captureParentStamps(id: installed.id, root: root) {
+            cache.entries[key] = CachedPackage(
+                manifest: snapshot.manifest,
+                localizationCatalogs: snapshot.localizationCatalogs,
+                source: source,
+                directory: location,
+                parentStamps: parentStamps,
+                entryStamps: snapshot.entryStamps
+            )
+        }
+        let pkg = PluginPackage(manifest: snapshot.manifest, directory: location, isBundled: installed.bundled == true,
+                                localizationCatalogs: snapshot.localizationCatalogs)
+        return (pkg, source)
     }
-    private static func verifiedSnapshot(_ plugin: PluginPackage, root: URL, state: State) throws -> Snapshot {
+    private static func verifiedEntry(_ plugin: PluginPackage, root: URL, state: State, cache: inout VerifiedCache) throws -> (package: PluginPackage, source: String) {
+        try Task.checkCancellation()
+        try FileRuntimeActivity.checkCurrent()
         guard let stored = record(plugin, state: state) else { throw PluginFailure.notInstalled }
         guard plugin.isBundled == (stored.bundled == true) else { throw PluginFailure.untrusted }
         let expected = directory(id: stored.id, version: stored.version, root: root)
         guard expected.standardizedFileURL == plugin.directory.standardizedFileURL else { throw PluginFailure.changedPackage }
-        let snapshot = try readPackage(expected)
-        guard snapshot.manifest == plugin.manifest, snapshot.digest == stored.digest else { throw PluginFailure.changedPackage }
-        return snapshot
+        let loaded = try loadInstalled(stored, root: root, cache: &cache)
+        guard loaded.package.manifest == plugin.manifest else { throw PluginFailure.changedPackage }
+        return loaded
     }
 
-    private static func install(_ snapshot: Snapshot, trust: Bool, bundled: Bool, sourceURL: String? = nil, root: URL, state: inout State) throws -> PluginPackage {
+    private static func captureParentStamps(id: String, root: URL) -> [ParentDirStamp]? {
+        let packagesDir = root.appendingPathComponent("packages", isDirectory: true)
+        let pluginDir = packagesDir.appendingPathComponent(id, isDirectory: true)
+        var stamps: [ParentDirStamp] = []
+        for url in [root, packagesDir, pluginDir] {
+            var info = stat()
+            guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return nil }
+            stamps.append(ParentDirStamp(path: url.path, dev: info.st_dev, inode: info.st_ino))
+        }
+        return stamps
+    }
+
+    private static func isStampValid(_ cached: CachedPackage) -> Bool {
+        guard !cached.parentStamps.isEmpty, !cached.entryStamps.isEmpty else { return false }
+        for parent in cached.parentStamps {
+            var info = stat()
+            guard lstat(parent.path, &info) == 0,
+                  (info.st_mode & S_IFMT) == S_IFDIR,
+                  info.st_dev == parent.dev,
+                  info.st_ino == parent.inode else { return false }
+        }
+        for entry in cached.entryStamps {
+            let fullPath = entry.relativePath.isEmpty
+                ? cached.directory.path
+                : cached.directory.appendingPathComponent(entry.relativePath).path
+            var info = stat()
+            guard lstat(fullPath, &info) == 0,
+                  info.st_dev == entry.dev,
+                  info.st_ino == entry.inode,
+                  info.st_mode == entry.mode,
+                  info.st_size == entry.size,
+                  info.st_nlink == entry.nlink,
+                  info.st_mtimespec.tv_sec == entry.mtimeSec,
+                  info.st_mtimespec.tv_nsec == entry.mtimeNsec,
+                  info.st_ctimespec.tv_sec == entry.ctimeSec,
+                  info.st_ctimespec.tv_nsec == entry.ctimeNsec else { return false }
+        }
+        return true
+    }
+
+    private static func makeEntryStamp(relativePath: String, info: stat) -> EntryStamp {
+        EntryStamp(
+            relativePath: relativePath,
+            dev: info.st_dev,
+            inode: info.st_ino,
+            mode: info.st_mode,
+            size: info.st_size,
+            nlink: info.st_nlink,
+            mtimeSec: info.st_mtimespec.tv_sec,
+            mtimeNsec: info.st_mtimespec.tv_nsec,
+            ctimeSec: info.st_ctimespec.tv_sec,
+            ctimeNsec: info.st_ctimespec.tv_nsec
+        )
+    }
+
+    private static func install(_ snapshot: Snapshot, trust: Bool, bundled: Bool, sourceURL: String? = nil, root: URL, state: inout State, cache: inout VerifiedCache) throws -> PluginPackage {
         try Task.checkCancellation()
         try FileRuntimeActivity.checkCurrent()
         let manifest = snapshot.manifest
@@ -635,7 +857,7 @@ public actor PluginCatalog {
             let original = PluginPackage(manifest: manifest, directory: destination, isBundled: state.packages[index].bundled == true,
                                          localizationCatalogs: snapshot.localizationCatalogs)
             let unchanged: Bool
-            do { _ = try verifiedSnapshot(original, root: root, state: state); unchanged = true }
+            do { _ = try verifiedEntry(original, root: root, state: state, cache: &cache); unchanged = true }
             catch is CancellationError { throw CancellationError() }
             catch { unchanged = false }
             if !unchanged {
@@ -643,10 +865,28 @@ public actor PluginCatalog {
                 // is not a trust/source/selection change, even when the caller
                 // requested trust or supplied a newer download location.
                 try restore(snapshot, root: root)
-                _ = try verifiedSnapshot(original, root: root, state: state)
+                cache.entries.removeValue(forKey: CacheKey(id: manifest.id, version: manifest.version, digest: snapshot.digest))
+                _ = try verifiedEntry(original, root: root, state: state, cache: &cache)
                 return original
             }
-            let previous = try previousTrustedManifest(id: manifest.id, root: root, state: &state)
+            // Fast-path already-installed matching bundled packages: trust, bundled
+            // flag, and sourceURL do not change, avoiding redundant directory walks.
+            if bundled && state.packages[index].bundled == true && sourceURL == nil {
+                if trust,
+                   state.packages[index].trusted,
+                   state.updateSources?[manifest.id] == nil,
+                   state.revokedUpdateSources?.contains(manifest.id) != true,
+                   manifest.updateURL != nil {
+                    if state.packages.filter({ $0.id == manifest.id && $0.trusted }).count == 1 {
+                        try bindInitialUpdateSource(manifest, state: &state)
+                    } else {
+                        let previous = try previousTrustedManifest(id: manifest.id, root: root, state: &state, cache: &cache)
+                        try reconcileUpdateSource(id: manifest.id, previous: previous, root: root, state: &state, cache: &cache)
+                    }
+                }
+                return original
+            }
+            let previous = try previousTrustedManifest(id: manifest.id, root: root, state: &state, cache: &cache)
             // Reopening an app must not undo explicit execution revocation of
             // the same bundled bytes. A fresh bundled version is reviewed with
             // the app release; manual trust remains an explicit separate action.
@@ -655,11 +895,11 @@ public actor PluginCatalog {
             if let sourceURL { state.packages[index].sourceURL = sourceURL }
             let package = PluginPackage(manifest: manifest, directory: destination, isBundled: state.packages[index].bundled == true,
                                         localizationCatalogs: snapshot.localizationCatalogs)
-            _ = try verifiedSnapshot(package, root: root, state: state)
-            if trust { try reconcileUpdateSource(id: manifest.id, previous: previous, root: root, state: &state) }
+            _ = try verifiedEntry(package, root: root, state: state, cache: &cache)
+            if trust { try reconcileUpdateSource(id: manifest.id, previous: previous, root: root, state: &state, cache: &cache) }
             return package
         }
-        let previous = try previousTrustedManifest(id: manifest.id, root: root, state: &state)
+        let previous = try previousTrustedManifest(id: manifest.id, root: root, state: &state, cache: &cache)
         if FileManager.default.fileExists(atPath: destination.path) {
             // Recover a completed immutable copy if the process died before
             // committing catalog.json; never trust unrelated contents there.
@@ -685,7 +925,7 @@ public actor PluginCatalog {
             ownsStaging = false
         }
         state.packages.append(Installed(id: manifest.id, version: manifest.version, digest: snapshot.digest, trusted: trust, bundled: bundled, sourceURL: sourceURL))
-        if trust { try reconcileUpdateSource(id: manifest.id, previous: previous, root: root, state: &state) }
+        if trust { try reconcileUpdateSource(id: manifest.id, previous: previous, root: root, state: &state, cache: &cache) }
         return PluginPackage(manifest: manifest, directory: destination, isBundled: bundled,
                              localizationCatalogs: snapshot.localizationCatalogs)
     }
@@ -746,8 +986,8 @@ public actor PluginCatalog {
         return created
     }
 
-    private static func withStore<T>(root: URL, _ operation: (inout State) throws -> T) throws -> T {
-        try FileRuntimeActivity.critical(reason: "uPic Plugin Catalog") { activity in
+    private static func withStore<T>(root: URL, _ operation: (inout State) throws -> T) throws -> (result: T, changed: Bool) {
+        let outcome: (result: T, changed: Bool) = try FileRuntimeActivity.critical(reason: "uPic Plugin Catalog") { activity in
             try Task.checkCancellation()
             let lockURL = root.appendingPathComponent("catalog.lock")
             let descriptor = open(lockURL.path, O_CREAT | O_RDWR | O_NOFOLLOW, S_IRUSR | S_IWUSR)
@@ -770,9 +1010,14 @@ public actor PluginCatalog {
             let result = try operation(&state)
             try Task.checkCancellation()
             try activity.check()
-            if previous != state { try JSONEncoder().encode(state).write(to: stateURL, options: [.atomic]) }
-            return result
+            let changed = previous != state
+            if changed { try JSONEncoder().encode(state).write(to: stateURL, options: [.atomic]) }
+            return (result, changed)
         }
+        if outcome.changed {
+            CatalogDarwinNotificationHub.shared.post()
+        }
+        return outcome
     }
     private static func directory(id: String, version: String, root: URL) -> URL {
         root.appendingPathComponent("packages", isDirectory: true).appendingPathComponent(id, isDirectory: true).appendingPathComponent(version, isDirectory: true)
@@ -782,15 +1027,15 @@ public actor PluginCatalog {
         guard offer.sha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else { throw PluginFailure.invalidPackage(L10n.tr("更新摘要无效")) }
         _ = try PluginNetworkPolicy.securePackageURL(offer.packageURL)
     }
-    private static func trustedManifest(id: String, root: URL, state: State) throws -> PluginManifest? {
+    private static func trustedManifest(id: String, root: URL, state: State, cache: inout VerifiedCache) throws -> PluginManifest? {
         guard state.packages.contains(where: { $0.id == id && $0.trusted }) else { return nil }
-        return try resolve(id: id, version: nil, root: root, state: state).manifest
+        return try resolve(id: id, version: nil, root: root, state: state, cache: &cache).manifest
     }
     /// A repair can install a new immutable version even if an older trusted
     /// package is unreadable. Unknown previous identity cannot authorize an
     /// update source, including when the new manifest declares the same URL.
-    private static func previousTrustedManifest(id: String, root: URL, state: inout State) throws -> PluginManifest? {
-        do { return try trustedManifest(id: id, root: root, state: state) }
+    private static func previousTrustedManifest(id: String, root: URL, state: inout State, cache: inout VerifiedCache) throws -> PluginManifest? {
+        do { return try trustedManifest(id: id, root: root, state: state, cache: &cache) }
         catch is CancellationError { throw CancellationError() }
         catch { invalidateUpdateSource(id: id, state: &state); return nil }
     }
@@ -800,9 +1045,9 @@ public actor PluginCatalog {
         state.revokedUpdateSources?.insert(id)
         state.automaticUpdates[id] = false
     }
-    private static func reconcileUpdateSource(id: String, previous: PluginManifest?, root: URL, state: inout State) throws {
+    private static func reconcileUpdateSource(id: String, previous: PluginManifest?, root: URL, state: inout State, cache: inout VerifiedCache) throws {
         let current: PluginManifest?
-        do { current = try trustedManifest(id: id, root: root, state: state) }
+        do { current = try trustedManifest(id: id, root: root, state: state, cache: &cache) }
         catch is CancellationError { throw CancellationError() }
         catch { invalidateUpdateSource(id: id, state: &state); return }
         if state.updateSources?[id] != nil, current == nil || (previous != nil &&
@@ -832,6 +1077,11 @@ public actor PluginCatalog {
         try FileRuntimeActivity.checkCurrent()
         let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard directory.isFileURL, values.isDirectory == true, values.isSymbolicLink != true else { throw PluginFailure.invalidPackage(L10n.tr("必须是普通包目录")) }
+        var rootInfo = stat()
+        guard lstat(directory.path, &rootInfo) == 0, (rootInfo.st_mode & S_IFMT) == S_IFDIR else {
+            throw PluginFailure.invalidPackage(L10n.tr("必须是普通包目录"))
+        }
+        var entryStamps: [EntryStamp] = [makeEntryStamp(relativePath: "", info: rootInfo)]
         let base = directory.standardizedFileURL.resolvingSymlinksInPath()
         let prefix = base.path.hasSuffix("/") ? base.path : base.path + "/"
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey]
@@ -851,16 +1101,35 @@ public actor PluginCatalog {
             guard paths.insert(path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw PluginFailure.invalidPackage(L10n.tr("包内路径重复")) }
             let values = try file.resourceValues(forKeys: Set(keys))
             guard values.isSymbolicLink != true else { throw PluginFailure.invalidPackage(L10n.tr("禁止符号链接")) }
-            if values.isDirectory == true { continue }
+            if values.isDirectory == true {
+                var dirInfo = stat()
+                guard lstat(file.path, &dirInfo) == 0, (dirInfo.st_mode & S_IFMT) == S_IFDIR else {
+                    throw PluginFailure.invalidPackage(L10n.tr("禁止符号链接"))
+                }
+                entryStamps.append(makeEntryStamp(relativePath: path, info: dirInfo))
+                continue
+            }
             guard values.isRegularFile == true else { throw PluginFailure.invalidPackage(L10n.tr("禁止特殊文件")) }
-            let data = try readRegularFile(file, maximum: PackageValidation.maximumEntryBytes)
+            let (data, fileInfo) = try readRegularFileWithStat(file, maximum: PackageValidation.maximumEntryBytes)
+            entryStamps.append(makeEntryStamp(relativePath: path, info: fileInfo))
             byteCount += data.count
             guard byteCount <= PackageValidation.maximumPackageBytes else { throw PluginFailure.resourceLimit }
             files[path] = data
         }
-        return try snapshot(files: files)
+        var postRootInfo = stat()
+        let stableStamps: [EntryStamp]
+        if lstat(directory.path, &postRootInfo) == 0,
+           makeEntryStamp(relativePath: "", info: postRootInfo) == entryStamps[0] {
+            stableStamps = entryStamps
+        } else {
+            stableStamps = []
+        }
+        return try snapshot(files: files, entryStamps: stableStamps)
     }
     private static func readRegularFile(_ url: URL, maximum: Int) throws -> Data {
+        try readRegularFileWithStat(url, maximum: maximum).data
+    }
+    private static func readRegularFileWithStat(_ url: URL, maximum: Int) throws -> (data: Data, info: stat) {
         try FileRuntimeActivity.checkCurrent()
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { throw PluginFailure.invalidPackage(L10n.tr("无法读取普通文件")) }
@@ -871,9 +1140,9 @@ public actor PluginCatalog {
         guard attributes.st_size >= 0, attributes.st_size <= maximum else { throw PluginFailure.resourceLimit }
         let data = try handle.read(upToCount: maximum + 1) ?? Data()
         guard data.count <= maximum else { throw PluginFailure.resourceLimit }
-        return data
+        return (data, attributes)
     }
-    private static func snapshot(files: [String: Data]) throws -> Snapshot {
+    private static func snapshot(files: [String: Data], entryStamps: [EntryStamp] = []) throws -> Snapshot {
         guard let data = files["manifest.json"], data.count <= 256 * 1024 else { throw PluginFailure.invalidPackage(L10n.tr("缺少根目录 manifest.json")) }
         let manifest: PluginManifest
         do { manifest = try JSONDecoder().decode(PluginManifest.self, from: data) }
@@ -890,6 +1159,110 @@ public actor PluginCatalog {
             digestInput.append(contentsOf: PackageValidation.digest(files[path]!).utf8); digestInput.append(0)
         }
         return Snapshot(manifest: manifest, files: files, digest: PackageValidation.digest(digestInput),
-                        localizationCatalogs: localizationCatalogs)
+                        localizationCatalogs: localizationCatalogs, entryStamps: entryStamps)
     }
+
+    static var activeCatalogDarwinObserverCount: Int {
+        CatalogDarwinNotificationHub.shared.observerCount
+    }
+
+    static func postCatalogChangedDarwinNotification() {
+        CatalogDarwinNotificationHub.shared.post()
+    }
+}
+
+private final class CatalogChangeBroadcaster: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handlers: [UUID: @Sendable () -> Void] = [:]
+
+    func subscribe(_ handler: @escaping @Sendable () -> Void) -> @Sendable () -> Void {
+        let id = UUID()
+        lock.withLock { handlers[id] = handler }
+        return { [weak self] in
+            self?.lock.withLock { _ = self?.handlers.removeValue(forKey: id) }
+        }
+    }
+
+    func broadcast() {
+        let current = lock.withLock { Array(handlers.values) }
+        for handler in current {
+            handler()
+        }
+    }
+}
+
+private final class CatalogDarwinNotificationHub: @unchecked Sendable {
+    static let shared = CatalogDarwinNotificationHub()
+    static let notificationName = "group.svend.uPic.catalogChanged"
+
+    private let registrationLock = NSLock()
+    private var isRegistered = false
+
+    private let handlersLock = NSLock()
+    private var handlers: [UUID: @Sendable () -> Void] = [:]
+
+    private init() {}
+
+    func post() {
+        guard let center = CFNotificationCenterGetDarwinNotifyCenter() else { return }
+        CFNotificationCenterPostNotification(center, CFNotificationName(Self.notificationName as CFString), nil, nil, true)
+    }
+
+    func addObserver(_ handler: @escaping @Sendable () -> Void) -> @Sendable () -> Void {
+        let token = UUID()
+        registrationLock.lock()
+        handlersLock.withLock { handlers[token] = handler }
+        if !isRegistered, let center = CFNotificationCenterGetDarwinNotifyCenter() {
+            let observer = Unmanaged.passUnretained(self).toOpaque()
+            CFNotificationCenterAddObserver(
+                center,
+                observer,
+                catalogDarwinNotificationCallback,
+                Self.notificationName as CFString,
+                nil,
+                .deliverImmediately
+            )
+            isRegistered = true
+        }
+        registrationLock.unlock()
+        return { [weak self] in
+            self?.removeObserver(token)
+        }
+    }
+
+    private func removeObserver(_ token: UUID) {
+        registrationLock.lock()
+        defer { registrationLock.unlock() }
+        let isEmpty = handlersLock.withLock { () -> Bool in
+            handlers.removeValue(forKey: token)
+            return handlers.isEmpty
+        }
+        if isEmpty, isRegistered, let center = CFNotificationCenterGetDarwinNotifyCenter() {
+            let observer = Unmanaged.passUnretained(self).toOpaque()
+            CFNotificationCenterRemoveObserver(
+                center,
+                observer,
+                CFNotificationName(Self.notificationName as CFString),
+                nil
+            )
+            isRegistered = false
+        }
+    }
+
+    var observerCount: Int {
+        handlersLock.withLock { handlers.count }
+    }
+
+    fileprivate func dispatch() {
+        let current = handlersLock.withLock { Array(handlers.values) }
+        for handler in current {
+            handler()
+        }
+    }
+}
+
+private let catalogDarwinNotificationCallback: CFNotificationCallback = { _, observer, _, _, _ in
+    guard let observer else { return }
+    let hub = Unmanaged<CatalogDarwinNotificationHub>.fromOpaque(observer).takeUnretainedValue()
+    hub.dispatch()
 }
