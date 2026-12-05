@@ -34,6 +34,6 @@ CI（`.github/workflows/ci.yml`）与本地发布前检查：
 
 - [x] 完成双语商店元数据、截图、内购商品与年龄分级配置。
 - [x] 上线双语官网、支持页与隐私政策并接入应用内入口。
-- [x] 完成 TestFlight 构建（macOS Build 132 / iOS Build 132）上传与外部测试分发/提审。
-- [x] 核对并生效 App Privacy 声明、合规声明、发行地区与 2.0 双语商店文案及审核备注，两端 2.0.0（macOS Build 132、iOS Build 132）与全部内购项均已加入草稿提审单（`READY_FOR_REVIEW`）。
+- [x] 完成 TestFlight 构建（macOS Build 133 / iOS Build 133）上传与外部测试分发/提审。
+- [x] 核对并生效 App Privacy 声明、合规声明、发行地区与 2.0 双语商店文案及审核备注，两端 2.0.0（macOS Build 133、iOS Build 133）与全部内购项均已加入草稿提审单（`READY_FOR_REVIEW`）。
 - [ ] 完成 TestFlight 真机验收后，提交 2.0.0 正式版与关联内购项目审核。
