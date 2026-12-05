@@ -123,37 +123,56 @@ private struct MacFlagshipCardModifier: ViewModifier {
 }
 
 /// Subtle desktop mouse hover border and surface feedback for interactive tiles.
+/// Respects `@Environment(\.isEnabled)` and clears hover state on disable or disappear.
 private struct MacHoverHighlightModifier: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
     let radius: CGFloat
     var tint: Color = UPicTheme.brandAzure
-    @State private var hovered = false
+    @State private var pointerState = UPicMacPointerState()
 
     func body(content: Content) -> some View {
+        let hovered = pointerState.effectiveHovered(isEnabled: isEnabled)
         content
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(hovered ? tint.opacity(0.45) : .clear, lineWidth: 1)
                     .allowsHitTesting(false)
+                    .animation(.easeOut(duration: UPicInteractionTokens.macHoverDuration), value: hovered)
             }
-            .animation(.easeOut(duration: 0.14), value: hovered)
-            .onHover { hovered = $0 }
+            .onHover { pointerState.setHovered($0, isEnabled: isEnabled) }
+            .onChange(of: isEnabled) { _, enabled in
+                pointerState.handleEnabledChange(enabled)
+            }
+            .onDisappear {
+                pointerState.reset()
+            }
     }
 }
 
 /// Subtle desktop mouse hover fill for clickable rows, icon buttons, and list items.
+/// Respects `@Environment(\.isEnabled)` and clears hover state on disable or disappear.
 private struct MacRowHoverModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     let radius: CGFloat
-    @State private var hovered = false
+    @State private var pointerState = UPicMacPointerState()
 
     func body(content: Content) -> some View {
+        let hovered = pointerState.effectiveHovered(isEnabled: isEnabled)
+        let hoverFill = UPicInteractionTokens.macRowHoverFill(for: colorScheme).color
         content
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(hovered ? (colorScheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045)) : .clear)
-            )
-            .animation(.easeOut(duration: 0.12), value: hovered)
-            .onHover { hovered = $0 }
+                    .fill(hovered ? hoverFill : .clear)
+                    .animation(.easeOut(duration: UPicInteractionTokens.macHoverDuration), value: hovered)
+            }
+            .onHover { pointerState.setHovered($0, isEnabled: isEnabled) }
+            .onChange(of: isEnabled) { _, enabled in
+                pointerState.handleEnabledChange(enabled)
+            }
+            .onDisappear {
+                pointerState.reset()
+            }
     }
 }
 

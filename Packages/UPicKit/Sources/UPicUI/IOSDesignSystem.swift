@@ -174,21 +174,22 @@ private struct IOSFlagshipCardModifier: ViewModifier {
                         Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.055),
                         lineWidth: 0.5
                     )
+                    .allowsHitTesting(false)
             }
     }
 }
 
-/// Tactile press scale for custom iOS action cards and gallery tiles.
-/// Scopes the spring animation strictly to press transforms so a concurrent
-/// sibling layout update never animates a card’s position into adjacent views.
-struct IOSCardPressStyle: ButtonStyle {
+/// Compatibility press style forwarding to `UPicTactileButtonStyle(.surfaceTile)`.
+/// Prefer `UPicTactileButtonStyle` directly so callers specify exact surface kind,
+/// clipping shape, and semantic haptic feedback.
+struct IOSCardPressStyle: PrimitiveButtonStyle {
+    var kind: UPicInteractionSurfaceKind = .surfaceTile
+    var cornerRadius: CGFloat = UPicTheme.tileRadius
+    var haptic: UPicHaptic = .none
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .animation(.snappy(duration: 0.16)) { content in
-                content
-                    .scaleEffect(configuration.isPressed ? 0.982 : 1.0)
-                    .opacity(configuration.isPressed ? 0.92 : 1.0)
-            }
+        UPicTactileButtonStyle(kind, cornerRadius: cornerRadius, haptic: haptic)
+            .makeBody(configuration: configuration)
     }
 }
 
