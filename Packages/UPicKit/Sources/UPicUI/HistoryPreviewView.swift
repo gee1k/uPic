@@ -147,8 +147,11 @@ struct HistoryPreviewView: View {
                         }
                     }
                 }
+                .toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
         }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
+        .presentationBackground(.black)
+        .background(ScopedDarkSheetAppearance().accessibilityHidden(true))
         .task(id: retry) { await load() }
         .task(id: copyRevision) {
             guard copied else { return }
@@ -557,6 +560,41 @@ final class SpaceDismissHostView: NSView {
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
+        }
+    }
+}
+#endif
+
+#if os(iOS)
+/// Scopes dark UIKit interface style strictly to the presented preview sheet's root
+/// controller. Using `.preferredColorScheme(.dark)` inside a `.sheet` bubbles up to
+/// the presenting `UIWindow` and flashes the underlying Light Mode screen dark.
+private struct ScopedDarkSheetAppearance: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ uiViewController: Controller, context: Context) {
+        uiViewController.applyScopedDarkStyle()
+    }
+
+    final class Controller: UIViewController {
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            applyScopedDarkStyle()
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            applyScopedDarkStyle()
+        }
+
+        func applyScopedDarkStyle() {
+            var cursor: UIViewController = self
+            while let parent = cursor.parent {
+                cursor = parent
+            }
+            guard cursor.presentingViewController != nil else { return }
+            if cursor.overrideUserInterfaceStyle != .dark {
+                cursor.overrideUserInterfaceStyle = .dark
+            }
         }
     }
 }
