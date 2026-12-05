@@ -1,4 +1,5 @@
 import AppIntents
+import ImageIO
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -7,36 +8,74 @@ struct UPicRecentUploadsEntry: TimelineEntry {
     let date: Date
     let snapshot: UPicWidgetSnapshot
     let copiedItemID: UUID?
+    let thumbnails: [UUID: CGImage]
 }
 
 struct UPicRecentUploadsProvider: TimelineProvider {
     func placeholder(in context: Context) -> UPicRecentUploadsEntry {
-        UPicRecentUploadsEntry(date: .now, snapshot: Self.sampleSnapshot, copiedItemID: nil)
+        UPicRecentUploadsEntry(date: .now, snapshot: Self.sampleSnapshot, copiedItemID: nil, thumbnails: [:])
     }
 
     func getSnapshot(in context: Context, completion: @escaping (UPicRecentUploadsEntry) -> Void) {
         if context.isPreview {
-            completion(UPicRecentUploadsEntry(date: .now, snapshot: Self.sampleSnapshot, copiedItemID: nil))
+            completion(UPicRecentUploadsEntry(date: .now, snapshot: Self.sampleSnapshot, copiedItemID: nil, thumbnails: [:]))
             return
         }
         let snapshot = UPicWidgetSnapshotStore.loadSnapshot() ?? .empty
         let copiedID = UPicWidgetSnapshotStore.recentCopyFeedback()?.itemID
-        completion(UPicRecentUploadsEntry(date: .now, snapshot: snapshot, copiedItemID: copiedID))
+        let thumbnails = Self.decodeThumbnails(for: snapshot, maxItems: Self.maxVisibleItems(for: context.family))
+        completion(UPicRecentUploadsEntry(date: .now, snapshot: snapshot, copiedItemID: copiedID, thumbnails: thumbnails))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UPicRecentUploadsEntry>) -> Void) {
         let now = Date.now
         let snapshot = UPicWidgetSnapshotStore.loadSnapshot() ?? .empty
         let feedback = UPicWidgetSnapshotStore.recentCopyFeedback(within: 4, now: now)
+        let thumbnails = Self.decodeThumbnails(for: snapshot, maxItems: Self.maxVisibleItems(for: context.family))
         var entries: [UPicRecentUploadsEntry] = [
-            UPicRecentUploadsEntry(date: now, snapshot: snapshot, copiedItemID: feedback?.itemID)
+            UPicRecentUploadsEntry(date: now, snapshot: snapshot, copiedItemID: feedback?.itemID, thumbnails: thumbnails)
         ]
         if let feedback {
             let clearAt = max(now.addingTimeInterval(1), feedback.copiedAt.addingTimeInterval(4))
-            entries.append(UPicRecentUploadsEntry(date: clearAt, snapshot: snapshot, copiedItemID: nil))
+            entries.append(UPicRecentUploadsEntry(date: clearAt, snapshot: snapshot, copiedItemID: nil, thumbnails: thumbnails))
         }
-        let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
-        completion(Timeline(entries: entries, policy: .after(nextRefresh)))
+        completion(Timeline(entries: entries, policy: .never))
+    }
+
+    private static func maxVisibleItems(for family: WidgetFamily) -> Int {
+        switch family {
+        case .systemSmall: 1
+        default: 3
+        }
+    }
+
+    private static func decodeThumbnails(for snapshot: UPicWidgetSnapshot, maxItems: Int) -> [UUID: CGImage] {
+        var decoded: [UUID: CGImage] = [:]
+        for item in snapshot.recentItems.prefix(maxItems) {
+            guard let filename = item.thumbnailFilename,
+                  let url = UPicWidgetSnapshotStore.thumbnailURL(for: filename),
+                  let image = decodeBoundedThumbnail(at: url, maxPixelSize: 160) else {
+                continue
+            }
+            decoded[item.id] = image
+        }
+        return decoded
+    }
+
+    private static func decodeBoundedThumbnail(at url: URL, maxPixelSize: Int) -> CGImage? {
+        let sourceOptions: [CFString: Any] = [
+            kCGImageSourceShouldCache: false
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else {
+            return nil
+        }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary)
     }
 
     private static var sampleSnapshot: UPicWidgetSnapshot {
@@ -140,7 +179,7 @@ private struct UPicRecentUploadsWidgetView: View {
             if let latest = entry.snapshot.recentItems.first {
                 let isCopied = entry.copiedItemID == latest.id
                 HStack(spacing: 8) {
-                    WidgetThumbnailView(item: latest, size: 40)
+                    WidgetThumbnailView(item: latest, thumbnail: entry.thumbnails[latest.id], size: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(latest.filename)
                             .font(.caption.weight(.semibold))
@@ -233,7 +272,7 @@ private struct UPicRecentUploadsWidgetView: View {
                         let isCopied = entry.copiedItemID == item.id
                         Button(intent: CopyRecentUploadLinkIntent(itemID: item.id, formattedLink: item.formattedLink)) {
                             HStack(spacing: 9) {
-                                WidgetThumbnailView(item: item, size: 32)
+                                WidgetThumbnailView(item: item, thumbnail: entry.thumbnails[item.id], size: 32)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.filename)
                                         .font(.caption.weight(.semibold))
@@ -302,14 +341,13 @@ private struct FormatBadge: View {
 
 private struct WidgetThumbnailView: View {
     let item: UPicWidgetSnapshot.Item
+    let thumbnail: CGImage?
     let size: CGFloat
 
     var body: some View {
         Group {
-            if let name = item.thumbnailFilename,
-               let url = UPicWidgetSnapshotStore.thumbnailURL(for: name),
-               let uiImage = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: uiImage)
+            if let thumbnail {
+                Image(decorative: thumbnail, scale: 1)
                     .resizable()
                     .scaledToFill()
             } else {

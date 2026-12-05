@@ -27,8 +27,43 @@ import UPicDomain
     private var lastState: UPicUploadActivityAttributes.ContentState?
     private var armedCopyRegistration: (generation: UUID, handler: @MainActor ([UploadJob]) -> Bool)?
     private var pendingCopyRegistrations: [PendingCopyRegistration] = []
+    private var cachedActivitiesEnabled: Bool?
+    private var authorizationMonitorTask: Task<Void, Never>?
 
-    private init() {}
+    private var areActivitiesEnabled: Bool {
+        cachedActivitiesEnabled ?? false
+    }
+
+    private init() {
+        startAuthorizationMonitoring()
+    }
+
+    /// Refreshes cached Live Activity authorization state off the main thread.
+    func refreshAuthorizationState() {
+        Task.detached(priority: .utility) { [weak self] in
+            let enabled = ActivityAuthorizationInfo().areActivitiesEnabled
+            await MainActor.run { [weak self] in
+                self?.cachedActivitiesEnabled = enabled
+            }
+        }
+    }
+
+    private func startAuthorizationMonitoring() {
+        guard authorizationMonitorTask == nil else { return }
+        authorizationMonitorTask = Task.detached(priority: .utility) { [weak self] in
+            let info = ActivityAuthorizationInfo()
+            let initial = info.areActivitiesEnabled
+            await MainActor.run { [weak self] in
+                self?.cachedActivitiesEnabled = initial
+            }
+            for await enabled in info.activityEnablementUpdates {
+                guard !Task.isCancelled else { break }
+                await MainActor.run { [weak self] in
+                    self?.cachedActivitiesEnabled = enabled
+                }
+            }
+        }
+    }
 
     /// Arms a copy hook right before a quick-action `model.upload(...)` call so even
     /// an upload that finishes during `upload()`'s own `refresh()` binds to its batch IDs.
@@ -98,7 +133,10 @@ import UPicDomain
             return
         }
 
-        guard ActivityAuthorizationInfo().areActivitiesEnabled,
+        if cachedActivitiesEnabled == nil {
+            refreshAuthorizationState()
+        }
+        guard areActivitiesEnabled,
               UIApplication.shared.applicationState == .active else {
             return
         }
@@ -178,7 +216,7 @@ import UPicDomain
         if activeActivityID == nil,
            !state.phase.isTerminal,
            let generation,
-           ActivityAuthorizationInfo().areActivitiesEnabled,
+           areActivitiesEnabled,
            UIApplication.shared.applicationState == .active {
             beginTracking(ids: Array(trackedJobIDs), generation: generation, jobs: jobs, destinations: destinations)
             return

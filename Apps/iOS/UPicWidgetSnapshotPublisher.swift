@@ -28,8 +28,16 @@ import UPicUI
         }
     }
 
+    private struct ThumbnailSignature: Equatable, Sendable {
+        let generation: UUID
+        let updatedAt: Date
+        let sourceThumbName: String
+    }
+
     private var lastFingerprint: Fingerprint?
+    private var publishedThumbnailSignatures: [String: ThumbnailSignature] = [:]
     private var publishTask: Task<Void, Never>?
+    private var publishTaskToken: UUID?
 
     private init() {}
 
@@ -87,17 +95,42 @@ import UPicUI
 
         let previous = publishTask
         previous?.cancel()
-        let task = Task {
+        let token = UUID()
+        publishTaskToken = token
+        let task = Task.detached(priority: .utility) { [weak self] in
             await previous?.value
-            guard !Task.isCancelled else { return }
-            await Self.writeSnapshot(
+            guard !Task.isCancelled else {
+                await MainActor.run { [weak self] in
+                    guard let self, self.publishTaskToken == token else { return }
+                    self.publishTask = nil
+                    self.lastFingerprint = nil
+                }
+                return
+            }
+            let cachedSignatures = await MainActor.run { [weak self] in
+                self?.publishedThumbnailSignatures ?? [:]
+            }
+            let nextSignatures = await Self.writeSnapshot(
                 records: formattedPairs,
                 totalCount: snapshot.records.count,
                 defaultDestinationName: defaultDestinationName,
                 outputFormatCode: formatCode,
                 store: store,
-                generation: generation
+                generation: generation,
+                cachedSignatures: cachedSignatures,
+                forceReload: force
             )
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if let nextSignatures {
+                    self.publishedThumbnailSignatures = nextSignatures
+                } else if self.publishTaskToken == token {
+                    self.lastFingerprint = nil
+                }
+                if self.publishTaskToken == token {
+                    self.publishTask = nil
+                }
+            }
         }
         publishTask = task
     }
@@ -114,32 +147,54 @@ import UPicUI
     }
 
     func cancelPending() {
+        let hadPending = publishTask != nil
         publishTask?.cancel()
         publishTask = nil
+        publishTaskToken = nil
+        if hadPending {
+            lastFingerprint = nil
+        }
     }
 
-    private static func writeSnapshot(
+    private nonisolated static func writeSnapshot(
         records: [(record: UploadRecord, link: String)],
         totalCount: Int,
         defaultDestinationName: String?,
         outputFormatCode: String,
         store: LibraryStore,
-        generation: UUID?
-    ) async {
-        guard !Task.isCancelled else { return }
+        generation: UUID?,
+        cachedSignatures: [String: ThumbnailSignature],
+        forceReload: Bool
+    ) async -> [String: ThumbnailSignature]? {
+        guard !Task.isCancelled else { return nil }
         var items: [UPicWidgetSnapshot.Item] = []
         var thumbnails: [String: Data] = [:]
+        var nextSignatures: [String: ThumbnailSignature] = [:]
 
         for entry in records {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return nil }
             let record = entry.record
             var widgetThumbName: String?
             if let sourceThumbName = record.thumbnailName, let generation {
                 let candidateName = "\(record.id.uuidString.lowercased()).jpg"
-                if let rawBytes = await loadThumbnailBytes(for: record, named: sourceThumbName, store: store, generation: generation),
-                   let compactJPEG = await downsampleToJPEG(rawBytes, maxPixelSize: 160) {
+                let signature = ThumbnailSignature(
+                    generation: generation,
+                    updatedAt: record.updatedAt,
+                    sourceThumbName: sourceThumbName
+                )
+                if canReuseExistingThumbnail(
+                    named: candidateName,
+                    signature: signature,
+                    cachedSignatures: cachedSignatures,
+                    store: store
+                ) {
+                    widgetThumbName = candidateName
+                    nextSignatures[candidateName] = signature
+                } else if let rawBytes = await loadThumbnailBytes(for: record, named: sourceThumbName, store: store, generation: generation),
+                          let compactJPEG = downsampleToJPEG(rawBytes, maxPixelSize: 160) {
                     widgetThumbName = candidateName
                     thumbnails[candidateName] = compactJPEG
+                    nextSignatures[candidateName] = signature
                 }
             }
 
@@ -157,7 +212,7 @@ import UPicUI
             ))
         }
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return nil }
         let widgetSnapshot = UPicWidgetSnapshot(
             updatedAt: .now,
             defaultDestinationName: defaultDestinationName,
@@ -165,12 +220,41 @@ import UPicUI
             totalUploadCount: totalCount,
             recentItems: items
         )
-        await Task.detached(priority: .utility) {
-            UPicWidgetSnapshotStore.saveSnapshot(widgetSnapshot, thumbnails: thumbnails)
-        }.value
+        UPicWidgetSnapshotStore.saveSnapshot(
+            widgetSnapshot,
+            thumbnails: thumbnails,
+            forceReload: forceReload
+        )
+        return nextSignatures
     }
 
-    private static func loadThumbnailBytes(
+    private nonisolated static func canReuseExistingThumbnail(
+        named candidateName: String,
+        signature: ThumbnailSignature,
+        cachedSignatures: [String: ThumbnailSignature],
+        store: LibraryStore
+    ) -> Bool {
+        guard let existingURL = UPicWidgetSnapshotStore.thumbnailURL(for: candidateName) else {
+            return false
+        }
+        if let cached = cachedSignatures[candidateName] {
+            return cached == signature
+        }
+        guard let widgetMtime = (try? existingURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else {
+            return false
+        }
+        if let sourceURL = try? store.thumbnailURL(named: signature.sourceThumbName, expectedGeneration: signature.generation),
+           let sourceMtime = (try? sourceURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+           sourceMtime > widgetMtime {
+            return false
+        }
+        if signature.updatedAt.timeIntervalSince(widgetMtime) > 1.0 {
+            return false
+        }
+        return true
+    }
+
+    private nonisolated static func loadThumbnailBytes(
         for record: UploadRecord,
         named name: String,
         store: LibraryStore,
@@ -183,28 +267,26 @@ import UPicUI
         return try? await store.thumbnailData(for: record, expectedGeneration: generation)
     }
 
-    private static func downsampleToJPEG(_ data: Data, maxPixelSize: Int) async -> Data? {
-        await Task.detached(priority: .utility) { () -> Data? in
-            guard !data.isEmpty,
-                  let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                      kCGImageSourceCreateThumbnailFromImageAlways: true,
-                      kCGImageSourceCreateThumbnailWithTransform: true,
-                      kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-                      kCGImageSourceShouldCacheImmediately: true
-                  ] as CFDictionary) else {
-                return nil
-            }
-            let output = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
-                return nil
-            }
-            CGImageDestinationAddImage(destination, image, [
-                kCGImageDestinationLossyCompressionQuality: 0.72
-            ] as CFDictionary)
-            guard CGImageDestinationFinalize(destination) else { return nil }
-            return output as Data
-        }.value
+    private nonisolated static func downsampleToJPEG(_ data: Data, maxPixelSize: Int) -> Data? {
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                  kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else {
+            return nil
+        }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, [
+            kCGImageDestinationLossyCompressionQuality: 0.72
+        ] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
     }
 }
 #endif

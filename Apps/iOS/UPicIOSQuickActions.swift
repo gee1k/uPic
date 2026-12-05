@@ -119,8 +119,10 @@ import UPicUI
         guard state == .ready else {
             throw UPicError.message(state.uploadIssue)
         }
-        await model.entitlements.refresh()
-        try Task.checkCancellation()
+        if !model.entitlements.canUpload {
+            await model.entitlements.refresh()
+            try Task.checkCancellation()
+        }
         guard model.entitlements.canUpload else {
             model.showPro = true
             throw UPicError.message(L10n.tr("请在 uPic 中开启免费体验或恢复 Pro。"))
@@ -154,7 +156,6 @@ import UPicUI
             guard !formatted.isEmpty, model.copy(formatted) else { return false }
             didCopy = true
             model.uploadNotice = L10n.tr("已复制 \(ordered.count) 个链接")
-            UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
             return true
         }
 
@@ -180,7 +181,7 @@ import UPicUI
         }
 
         while !Task.isCancelled {
-            await model.refresh()
+            await model.refresh(includePlugins: false)
             guard model.snapshotGeneration == generation else { return }
             let jobs = model.snapshot.jobs.filter { tracked.contains($0.id) }
             guard !jobs.isEmpty else { return }
@@ -194,7 +195,7 @@ import UPicUI
                         copiedLinkAvailable: copied
                     )
                 }
-                UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
+                UPicWidgetSnapshotPublisher.shared.publish(from: model)
                 return
             }
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }

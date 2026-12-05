@@ -59,14 +59,7 @@ private struct IOSAppRootContainer: View {
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
             .onChange(of: model.snapshotGeneration) { _, _ in
-                UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
-            }
-            .onChange(of: model.jobs) { _, _ in
-                UPicUploadActivityManager.shared.observe(
-                    jobs: model.snapshot.jobs,
-                    generation: model.snapshotGeneration,
-                    destinations: model.destinations
-                )
+                UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
     }
 }
@@ -84,6 +77,7 @@ private struct IOSAppRootContainer: View {
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
     func beginForegroundActivation(model: AppModel) {
+        UPicUploadActivityManager.shared.refreshAuthorizationState()
         foregroundActivationTask?.cancel()
         foregroundActivationTask = Task { @MainActor [weak self] in
             await model.prepareAutomaticSync()
@@ -116,7 +110,7 @@ private struct IOSAppRootContainer: View {
         backgroundDrainTask = Task { @MainActor [weak self] in
             await model.drainActiveRefresh()
             if !Task.isCancelled {
-                await UPicWidgetSnapshotPublisher.shared.publishAndWait(from: model, force: true)
+                await UPicWidgetSnapshotPublisher.shared.publishAndWait(from: model, force: false)
             }
             self?.backgroundDrainTask = nil
             self?.endBackgroundDrainTask()
@@ -162,7 +156,7 @@ private struct IOSAppRootContainer: View {
                     guard self?.continuedScope?.token == scope.token else { return }
                     await AppEnvironment.model?.uploader.stopForExpiration(ids: scope.jobIDs,
                                                                          expectedGeneration: scope.generation)
-                    await AppEnvironment.model?.refresh()
+                    await AppEnvironment.model?.refresh(includePlugins: false)
                     guard self?.continuedScope?.token == scope.token else { return }
                     self?.continuedScope = nil
                     if AppEnvironment.model?.snapshotGeneration == scope.generation {
@@ -180,7 +174,6 @@ private struct IOSAppRootContainer: View {
                     generation: model.snapshotGeneration,
                     destinations: model.destinations
                 )
-                UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
             guard let scope = self.continuedScope, continued.isActive else { return }
             guard AppEnvironment.model?.snapshotGeneration == scope.generation else {

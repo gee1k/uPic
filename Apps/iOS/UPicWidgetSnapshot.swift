@@ -77,6 +77,17 @@ struct UPicWidgetSnapshot: Codable, Equatable, Sendable {
             recentItems: []
         )
     }
+
+    fileprivate var withoutTimestamp: UPicWidgetSnapshot {
+        UPicWidgetSnapshot(
+            schemaVersion: schemaVersion,
+            updatedAt: Date(timeIntervalSince1970: 0),
+            defaultDestinationName: defaultDestinationName,
+            outputFormatCode: outputFormatCode,
+            totalUploadCount: totalUploadCount,
+            recentItems: recentItems
+        )
+    }
 }
 
 struct UPicWidgetCopyFeedback: Codable, Equatable, Sendable {
@@ -116,7 +127,11 @@ enum UPicWidgetSnapshotStore {
         return snapshot
     }
 
-    static func saveSnapshot(_ snapshot: UPicWidgetSnapshot, thumbnails: [String: Data]) {
+    static func saveSnapshot(
+        _ snapshot: UPicWidgetSnapshot,
+        thumbnails: [String: Data],
+        forceReload: Bool = false
+    ) {
         guard let directory = containerDirectory(),
               let thumbsDir = thumbnailsDirectory() else { return }
         let fm = FileManager.default
@@ -125,9 +140,13 @@ enum UPicWidgetSnapshotStore {
             try fm.createDirectory(at: thumbsDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 
             let validNames = Set(snapshot.recentItems.compactMap(\.thumbnailFilename).filter(isSafeFilename))
+            var thumbnailsChanged = false
             for (name, bytes) in thumbnails where validNames.contains(name) && !bytes.isEmpty && bytes.count <= maxThumbnailBytes {
                 let target = thumbsDir.appendingPathComponent(name)
-                try bytes.write(to: target, options: .atomic)
+                if readSafeRegularFile(at: target, maxBytes: maxThumbnailBytes) != bytes {
+                    try bytes.write(to: target, options: .atomic)
+                    thumbnailsChanged = true
+                }
             }
 
             if let existing = try? fm.contentsOfDirectory(at: thumbsDir, includingPropertiesForKeys: nil) {
@@ -139,10 +158,26 @@ enum UPicWidgetSnapshotStore {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(snapshot)
-            guard data.count <= maxSnapshotBytes else { return }
-            try data.write(to: directory.appendingPathComponent(snapshotFilename), options: .atomic)
-            WidgetCenter.shared.reloadTimelines(ofKind: UPicWidgetKinds.recentUploads)
+
+            let existingSnapshot = loadSnapshot()
+            let payloadChanged: Bool
+            if let existingSnapshot,
+               let existingSemanticData = try? encoder.encode(existingSnapshot.withoutTimestamp),
+               let newSemanticData = try? encoder.encode(snapshot.withoutTimestamp) {
+                payloadChanged = existingSemanticData != newSemanticData
+            } else {
+                payloadChanged = true
+            }
+
+            if payloadChanged || thumbnailsChanged {
+                let data = try encoder.encode(snapshot)
+                guard data.count <= maxSnapshotBytes else { return }
+                try data.write(to: directory.appendingPathComponent(snapshotFilename), options: .atomic)
+            }
+
+            if payloadChanged || thumbnailsChanged || forceReload {
+                WidgetCenter.shared.reloadTimelines(ofKind: UPicWidgetKinds.recentUploads)
+            }
         } catch {
             // Widget snapshot refresh is best-effort and must never interrupt uploads.
         }

@@ -31,7 +31,7 @@ private struct IOSShareWidgetSyncWrapper: View {
                 UPicWidgetSnapshotPublisher.shared.publish(from: model)
             }
             .onDisappear {
-                UPicWidgetSnapshotPublisher.shared.publish(from: model, force: true)
+                UPicWidgetSnapshotPublisher.shared.publish(from: model, force: false)
             }
     }
 }
