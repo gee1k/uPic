@@ -9,20 +9,28 @@ struct UPicUploadLiveActivity: Widget {
                 attributes: context.attributes,
                 state: context.state
             )
-            .activityBackgroundTint(Color(uiColor: .secondarySystemBackground).opacity(0.92))
-            .activitySystemActionForegroundColor(Color(red: 0.04, green: 0.49, blue: 1.0))
+            .activitySystemActionForegroundColor(UPicWidgetBrandPalette.brandAzure)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    HStack(spacing: 6) {
-                        StatusSymbolBadge(phase: context.state.phase, size: 28)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("uPic")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.secondary)
-                            Text(context.attributes.destinationName)
-                                .font(.caption.weight(.semibold))
+                    HStack(spacing: 8) {
+                        UPicWidgetAppIconTile(
+                            size: 36,
+                            badgeSymbol: terminalBadgeSymbol(for: context.state.phase),
+                            badgeColor: dynamicIslandTintColor(for: context.state.phase),
+                            onDarkSurface: true
+                        )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: "uPic")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
                                 .lineLimit(1)
+                            if let destination = formattedDestinationLabel(context.attributes.destinationName) {
+                                Text(destination)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                     .padding(.leading, 4)
@@ -31,15 +39,19 @@ struct UPicUploadLiveActivity: Widget {
                     VStack(alignment: .trailing, spacing: 2) {
                         if context.state.phase.isTerminal {
                             Text(statusShortLabel(for: context.state))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(phaseTintColor(for: context.state.phase))
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(dynamicIslandTintColor(for: context.state.phase))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         } else {
                             Text("\(context.state.progressPercentage)%")
-                                .font(.caption.monospacedDigit().weight(.bold))
-                                .foregroundStyle(phaseTintColor(for: context.state.phase))
+                                .font(.headline.monospacedDigit().weight(.bold))
+                                .foregroundStyle(dynamicIslandTintColor(for: context.state.phase))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         Text("\(context.state.completedCount)/\(max(1, context.state.totalCount))")
-                            .font(.caption2.monospacedDigit())
+                            .font(.caption2.monospacedDigit().weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.trailing, 4)
@@ -49,12 +61,11 @@ struct UPicUploadLiveActivity: Widget {
                         HStack(spacing: 6) {
                             Text(context.state.summaryText)
                                 .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
                             if context.state.phase == .succeeded && context.state.copiedLinkAvailable {
-                                Label("Link Copied", systemImage: "doc.on.doc.fill")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.green)
+                                CopiedLinkCapsule(onDarkSurface: true)
                             }
                         }
                         if !context.state.currentFilename.isEmpty {
@@ -64,81 +75,140 @@ struct UPicUploadLiveActivity: Widget {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
-                        ProgressView(value: context.state.clampedProgress)
-                            .tint(phaseTintColor(for: context.state.phase))
+                        UPicUploadProgressBar(
+                            progress: context.state.clampedProgress,
+                            phase: context.state.phase,
+                            onDarkSurface: true
+                        )
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, 4)
                 }
             } compactLeading: {
-                Image(systemName: symbolName(for: context.state.phase))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(phaseTintColor(for: context.state.phase))
-                    .padding(.leading, 2)
+                UPicWidgetAppIconTile(size: 21, onDarkSurface: true)
+                    .padding(.leading, 1)
             } compactTrailing: {
                 if context.state.phase.isTerminal {
-                    Text("\(context.state.completedCount)/\(max(1, context.state.totalCount))")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(phaseTintColor(for: context.state.phase))
+                    HStack(spacing: 3) {
+                        if let symbol = terminalBadgeSymbol(for: context.state.phase) {
+                            Image(systemName: symbol)
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        Text("\(context.state.completedCount)/\(max(1, context.state.totalCount))")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                    }
+                    .foregroundStyle(dynamicIslandTintColor(for: context.state.phase))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .padding(.trailing, 2)
                 } else {
                     Text("\(context.state.progressPercentage)%")
                         .font(.caption2.monospacedDigit().weight(.bold))
-                        .foregroundStyle(phaseTintColor(for: context.state.phase))
+                        .foregroundStyle(dynamicIslandTintColor(for: context.state.phase))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .padding(.trailing, 2)
                 }
             } minimal: {
-                Image(systemName: symbolName(for: context.state.phase))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(phaseTintColor(for: context.state.phase))
+                MinimalUploadGlyph(
+                    progress: context.state.clampedProgress,
+                    phase: context.state.phase
+                )
             }
             .widgetURL(URL(string: "upic://open"))
-            .keylineTint(phaseTintColor(for: context.state.phase))
+            .keylineTint(dynamicIslandTintColor(for: context.state.phase))
         }
     }
 }
 
 private struct LockScreenUploadBannerView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let attributes: UPicUploadActivityAttributes
     let state: UPicUploadActivityAttributes.ContentState
 
+    private var adaptiveBrandAccent: Color {
+        colorScheme == .dark ? UPicWidgetBrandPalette.islandSky : UPicWidgetBrandPalette.brandAzure
+    }
+
+    private var adaptivePhaseTint: Color {
+        switch state.phase {
+        case .preparing, .uploading: adaptiveBrandAccent
+        case .succeeded: .green
+        case .partialFailure, .failed: .orange
+        case .cancelled: .secondary
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                StatusSymbolBadge(phase: state.phase, size: 36)
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .center, spacing: 12) {
+                UPicWidgetAppIconTile(
+                    size: 42,
+                    badgeSymbol: terminalBadgeSymbol(for: state.phase),
+                    badgeColor: adaptivePhaseTint,
+                    onDarkSurface: colorScheme == .dark
+                )
+
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(state.summaryText)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
                     HStack(spacing: 5) {
-                        Text(attributes.destinationName)
-                            .lineLimit(1)
-                        if !state.currentFilename.isEmpty {
+                        Text(verbatim: "uPic")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(adaptiveBrandAccent)
+                            .fixedSize()
+                        if let destination = formattedDestinationLabel(attributes.destinationName) {
                             Text("·")
-                            Text(state.currentFilename)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(destination)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .truncationMode(.middle)
                         }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(state.completedCount)/\(max(1, state.totalCount))")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                    if state.phase == .succeeded && state.copiedLinkAvailable {
-                        Text("Copied")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.green)
-                    } else if !state.phase.isTerminal {
-                        Text("\(state.progressPercentage)%")
-                            .font(.caption2.monospacedDigit())
+
+                    Text(state.summaryText)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if !state.currentFilename.isEmpty {
+                        Text(state.currentFilename)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
+                }
+                .layoutPriority(1)
+
+                Spacer(minLength: 6)
+
+                VStack(alignment: .trailing, spacing: 4) {
+                    if state.phase == .succeeded && state.copiedLinkAvailable {
+                        CopiedLinkCapsule(onDarkSurface: colorScheme == .dark)
+                    } else if state.phase.isTerminal {
+                        PhaseStatusCapsule(
+                            label: statusShortLabel(for: state),
+                            tint: adaptivePhaseTint,
+                            onDarkSurface: colorScheme == .dark
+                        )
+                    } else {
+                        Text("\(state.progressPercentage)%")
+                            .font(.subheadline.monospacedDigit().weight(.bold))
+                            .foregroundStyle(adaptivePhaseTint)
+                    }
+
+                    Text("\(state.completedCount)/\(max(1, state.totalCount))")
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            ProgressView(value: state.clampedProgress)
-                .tint(phaseTintColor(for: state.phase))
+            UPicUploadProgressBar(
+                progress: state.clampedProgress,
+                phase: state.phase,
+                onDarkSurface: colorScheme == .dark
+            )
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -146,35 +216,133 @@ private struct LockScreenUploadBannerView: View {
     }
 }
 
-private struct StatusSymbolBadge: View {
+private struct MinimalUploadGlyph: View {
+    let progress: Double
     let phase: UPicUploadActivityAttributes.Phase
-    let size: CGFloat
 
     var body: some View {
-        let color = phaseTintColor(for: phase)
+        let tint = dynamicIslandTintColor(for: phase)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(color.opacity(0.16))
-            Image(systemName: symbolName(for: phase))
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(color)
+            Circle()
+                .stroke(tint.opacity(0.28), lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: max(0.08, progress))
+                .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if phase == .succeeded {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(tint)
+            } else if phase == .failed || phase == .partialFailure {
+                Image(systemName: "exclamationmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(tint)
+            } else {
+                UPicCloudGlyphShape()
+                    .fill(tint)
+                    .frame(width: 12, height: 9)
+            }
         }
-        .frame(width: size, height: size)
+        .frame(width: 22, height: 22)
     }
 }
 
-private func symbolName(for phase: UPicUploadActivityAttributes.Phase) -> String {
+private struct UPicUploadProgressBar: View {
+    let progress: Double
+    let phase: UPicUploadActivityAttributes.Phase
+    let onDarkSurface: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let clamped = min(max(progress, 0), 1)
+            let fillWidth = max(proxy.size.height, proxy.size.width * clamped)
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(onDarkSurface ? Color.white.opacity(0.20) : Color.primary.opacity(0.14))
+                Capsule(style: .continuous)
+                    .fill(progressFillStyle)
+                    .frame(width: min(proxy.size.width, fillWidth))
+            }
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
+    }
+
+    private var progressFillStyle: AnyShapeStyle {
+        switch phase {
+        case .preparing, .uploading:
+            AnyShapeStyle(onDarkSurface ? UPicWidgetBrandPalette.islandGradient : UPicWidgetBrandPalette.brandGradient)
+        case .succeeded:
+            AnyShapeStyle(Color.green)
+        case .partialFailure, .failed:
+            AnyShapeStyle(Color.orange)
+        case .cancelled:
+            AnyShapeStyle(Color.secondary)
+        }
+    }
+}
+
+private struct CopiedLinkCapsule: View {
+    let onDarkSurface: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "doc.on.doc.fill")
+                .font(.system(size: 9, weight: .bold))
+            Text("Link Copied")
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(Color.green)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.green.opacity(onDarkSurface ? 0.22 : 0.14))
+        )
+        .fixedSize()
+    }
+}
+
+private struct PhaseStatusCapsule: View {
+    let label: LocalizedStringKey
+    let tint: Color
+    let onDarkSurface: Bool
+
+    var body: some View {
+        Text(label)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(tint.opacity(onDarkSurface ? 0.22 : 0.14))
+            )
+            .fixedSize()
+    }
+}
+
+private func formattedDestinationLabel(_ name: String) -> String? {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.caseInsensitiveCompare("uPic") != .orderedSame else {
+        return nil
+    }
+    return trimmed
+}
+
+private func terminalBadgeSymbol(for phase: UPicUploadActivityAttributes.Phase) -> String? {
     switch phase {
-    case .preparing, .uploading: "icloud.and.arrow.up.fill"
+    case .preparing, .uploading: nil
     case .succeeded: "checkmark.circle.fill"
     case .partialFailure, .failed: "exclamationmark.triangle.fill"
     case .cancelled: "xmark.circle.fill"
     }
 }
 
-private func phaseTintColor(for phase: UPicUploadActivityAttributes.Phase) -> Color {
+private func dynamicIslandTintColor(for phase: UPicUploadActivityAttributes.Phase) -> Color {
     switch phase {
-    case .preparing, .uploading: Color(red: 0.04, green: 0.49, blue: 1.0)
+    case .preparing, .uploading: UPicWidgetBrandPalette.islandSky
     case .succeeded: .green
     case .partialFailure, .failed: .orange
     case .cancelled: .secondary

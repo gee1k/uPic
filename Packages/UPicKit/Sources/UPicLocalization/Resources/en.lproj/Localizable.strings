@@ -1277,3 +1277,10 @@
 "连接本地服务" = "Connect to Local Service";
 "首次使用在终端执行一次，即可为命令行、MCP 与第三方应用保存本机连接（复制含完整密钥）" = "Run once in Terminal to save local credentials for the CLI, MCP, and third-party apps (copies full token)";
 "可选功能，默认关闭。仅监听本机回环地址（127.0.0.1）并要求访问密钥认证，调用记录仅保存在本机。" = "Optional and off by default. Listens only on loopback (127.0.0.1), requires your access token, and keeps activity logs on this Mac.";
+"实时活动" = "Live Activities";
+"灵动岛与实时活动" = "Dynamic Island & Live Activities";
+"锁屏实时活动" = "Lock Screen Live Activities";
+"离开应用继续上传时，在灵动岛和锁屏显示进度与完成状态。可在系统设置中管理。" = "Show upload progress and completion on Dynamic Island and the Lock Screen while uploading in the background. Manage in Settings.";
+"请在系统设置中开启实时活动，离开应用继续上传时即可在灵动岛和锁屏查看进度。" = "Turn on Live Activities in Settings to see upload progress and completion on Dynamic Island and the Lock Screen.";
+"离开应用继续上传时，在锁屏显示进度与完成状态。可在系统设置中管理。" = "Show upload progress and completion on the Lock Screen while uploading in the background. Manage in Settings.";
+"请在系统设置中开启实时活动，离开应用继续上传时即可在锁屏查看进度。" = "Turn on Live Activities in Settings to see upload progress and completion on the Lock Screen.";

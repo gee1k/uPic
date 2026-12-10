@@ -765,6 +765,39 @@ final class UploadSelectionTests: XCTestCase {
         XCTAssertTrue(savings.sizeTransition.contains("→"))
         XCTAssertNil(CompressionSavingsFormatter.summary(for: failedJob))
     }
+
+    @MainActor func testPrepareContinuedUploadReceivesExactAdmittedDestinationBeforeRefresh() async throws {
+        let fixture = try PickerFixture(); defer { fixture.clean() }
+        try await fixture.installPlugin()
+        let model = fixture.model
+        let first = try await fixture.destination("First Target")
+        let second = try await fixture.destination("Cloudflare R2")
+        await fixture.select(first)
+        XCTAssertEqual(model.destinations.first?.id, first.id)
+
+        let file = fixture.directory.appendingPathComponent("diagram.txt")
+        try Data("live activity destination test".utf8).write(to: file)
+
+        var admittedNameDuringHook: String?
+        var hookSawJobsCount: Int?
+        model.prepareContinuedUpload = { [weak model] ids, _ in
+            admittedNameDuringHook = model?.lastAdmittedDestination?.name
+            hookSawJobsCount = model?.jobs.filter { ids.contains($0.id) }.count
+        }
+
+        let ids = await model.performUpload(
+            [file],
+            to: second,
+            expectedGeneration: model.snapshotGeneration,
+            checkEntitlements: false
+        )
+        XCTAssertEqual(ids.count, 1)
+        XCTAssertEqual(admittedNameDuringHook, second.name,
+                       "Continued upload & Live Activity hook must receive the actual admitted destination, not destinations.first")
+        XCTAssertEqual(hookSawJobsCount, 0,
+                       "prepareContinuedUpload runs synchronously before refresh() so lastAdmittedDestination is required")
+        XCTAssertEqual(model.lastAdmittedDestination?.id, second.id)
+    }
 }
 
 @MainActor private struct PickerFixture {

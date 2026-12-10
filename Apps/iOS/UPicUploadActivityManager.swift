@@ -3,6 +3,7 @@ import ActivityKit
 import Foundation
 import UIKit
 import UPicDomain
+import UPicUI
 
 /// Coordinates Dynamic Island & Lock Screen Live Activities for active iOS upload batches.
 /// Works independently of `BGContinuedProcessingTask` so uploads always report live progress
@@ -10,10 +11,19 @@ import UPicDomain
 @MainActor final class UPicUploadActivityManager {
     static let shared = UPicUploadActivityManager()
 
+    private static let lockScreenRetentionSeconds: TimeInterval = 180
+    private static let successIslandHoldDuration: Duration = .seconds(4)
+    private static let failureIslandHoldDuration: Duration = .seconds(6)
+
     private struct PendingCopyRegistration {
         let generation: UUID
         let jobIDs: Set<UUID>
         let handler: @MainActor ([UploadJob]) -> Bool
+    }
+
+    private struct PendingActivityLaunch {
+        let attributes: UPicUploadActivityAttributes
+        var state: UPicUploadActivityAttributes.ContentState
     }
 
     /// Tracks only the Sendable activity identifier on the MainActor; all async
@@ -21,48 +31,33 @@ import UPicDomain
     /// so non-Sendable `Activity` instances never cross isolation boundaries and
     /// older cleanup tasks can never terminate a newly started activity.
     private var activeActivityID: String?
+    private var delayedEndActivityID: String?
+    private var delayedEndTask: Task<Void, Never>?
+    private var completionBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var trackedGeneration: UUID?
     private var trackedJobIDs: Set<UUID> = []
     private var completedBatchSignatures: Set<Set<UUID>> = []
     private var lastState: UPicUploadActivityAttributes.ContentState?
+    private var pendingActivityLaunch: PendingActivityLaunch?
     private var armedCopyRegistration: (generation: UUID, handler: @MainActor ([UploadJob]) -> Bool)?
     private var pendingCopyRegistrations: [PendingCopyRegistration] = []
-    private var cachedActivitiesEnabled: Bool?
-    private var authorizationMonitorTask: Task<Void, Never>?
 
-    private var areActivitiesEnabled: Bool {
-        cachedActivitiesEnabled ?? false
-    }
+    private var settings: IOSLiveActivitySettings { IOSLiveActivitySettings.shared }
 
     private init() {
-        startAuthorizationMonitoring()
+        settings.onSystemEnablementResolved = { [weak self] enabled in
+            guard let self else { return }
+            if enabled {
+                self.tryStartPendingActivityIfReady()
+            } else {
+                self.endVisualActivitiesOnly()
+            }
+        }
     }
 
     /// Refreshes cached Live Activity authorization state off the main thread.
     func refreshAuthorizationState() {
-        Task.detached(priority: .utility) { [weak self] in
-            let enabled = ActivityAuthorizationInfo().areActivitiesEnabled
-            await MainActor.run { [weak self] in
-                self?.cachedActivitiesEnabled = enabled
-            }
-        }
-    }
-
-    private func startAuthorizationMonitoring() {
-        guard authorizationMonitorTask == nil else { return }
-        authorizationMonitorTask = Task.detached(priority: .utility) { [weak self] in
-            let info = ActivityAuthorizationInfo()
-            let initial = info.areActivitiesEnabled
-            await MainActor.run { [weak self] in
-                self?.cachedActivitiesEnabled = initial
-            }
-            for await enabled in info.activityEnablementUpdates {
-                guard !Task.isCancelled else { break }
-                await MainActor.run { [weak self] in
-                    self?.cachedActivitiesEnabled = enabled
-                }
-            }
-        }
+        settings.refreshSystemAuthorization()
     }
 
     /// Arms a copy hook right before a quick-action `model.upload(...)` call so even
@@ -80,9 +75,9 @@ import UPicDomain
 
     /// Ends only stale activities captured synchronously before any new request starts.
     func cleanupStaleActivities() {
-        let keepID = activeActivityID
+        let keepIDs = Set([activeActivityID, delayedEndActivityID].compactMap { $0 })
         let staleIDs = Set(Activity<UPicUploadActivityAttributes>.activities.map(\.id))
-            .filter { $0 != keepID }
+            .subtracting(keepIDs)
         guard !staleIDs.isEmpty else { return }
         Task {
             await Self.endActivities(withIDs: staleIDs)
@@ -108,12 +103,15 @@ import UPicDomain
         ids: [UUID],
         generation: UUID,
         jobs: [UploadJob],
-        destinations: [Destination]
+        destinations: [Destination],
+        preferredDestination: Destination? = nil
     ) {
         guard !ids.isEmpty else { return }
         if let trackedGeneration, trackedGeneration != generation {
             endAllImmediately()
         }
+        cancelDelayedEndAndDismissPreviousIfNeeded()
+
         trackedGeneration = generation
         trackedJobIDs.formUnion(ids)
         if let armed = armedCopyRegistration, armed.generation == generation {
@@ -123,21 +121,15 @@ import UPicDomain
 
         let trackedJobs = jobs.filter { trackedJobIDs.contains($0.id) }
         let destination = trackedJobs.first?.destination
+            ?? preferredDestination
             ?? destinations.first
-        let destinationName = destination?.name ?? "uPic"
+        let rawName = destination?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let destinationName = rawName.isEmpty ? "uPic" : rawName
         let destinationPluginID = destination?.pluginID ?? ""
         let state = buildState(from: trackedJobs, totalExpected: trackedJobIDs.count, copiedLinkAvailable: false)
 
         if let activityID = activeActivityID {
             pushUpdate(state, activityID: activityID, force: true)
-            return
-        }
-
-        if cachedActivitiesEnabled == nil {
-            refreshAuthorizationState()
-        }
-        guard areActivitiesEnabled,
-              UIApplication.shared.applicationState == .active else {
             return
         }
 
@@ -148,21 +140,26 @@ import UPicDomain
             destinationPluginID: destinationPluginID,
             startedAt: .now
         )
-        do {
-            let content = ActivityContent(state: state, staleDate: Date.now.addingTimeInterval(300))
-            let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
-            activeActivityID = activity.id
-            lastState = state
-        } catch {
-            // Live Activities may be denied or unavailable in background/simulator contexts.
-            activeActivityID = nil
+
+        if settings.systemActivitiesEnabled == nil {
+            pendingActivityLaunch = PendingActivityLaunch(attributes: attributes, state: state)
+            settings.refreshSystemAuthorization()
+            return
         }
+
+        guard settings.areActivitiesEnabled,
+              UIApplication.shared.applicationState == .active else {
+            return
+        }
+
+        startActivity(attributes: attributes, state: state)
     }
 
     func observe(
         jobs: [UploadJob],
         generation: UUID?,
         destinations: [Destination] = [],
+        preferredDestination: Destination? = nil,
         copiedLinkAvailable: Bool = false
     ) {
         if let trackedGeneration, generation != trackedGeneration {
@@ -175,7 +172,13 @@ import UPicDomain
             guard let generation, !activeJobs.isEmpty else { return }
             let signature = Set(activeJobs.map(\.id))
             guard !completedBatchSignatures.contains(signature) else { return }
-            beginTracking(ids: activeJobs.map(\.id), generation: generation, jobs: jobs, destinations: destinations)
+            beginTracking(
+                ids: activeJobs.map(\.id),
+                generation: generation,
+                jobs: jobs,
+                destinations: destinations,
+                preferredDestination: preferredDestination
+            )
             return
         }
 
@@ -213,17 +216,27 @@ import UPicDomain
             copiedLinkAvailable: effectiveCopied
         )
 
-        if activeActivityID == nil,
-           !state.phase.isTerminal,
-           let generation,
-           areActivitiesEnabled,
-           UIApplication.shared.applicationState == .active {
-            beginTracking(ids: Array(trackedJobIDs), generation: generation, jobs: jobs, destinations: destinations)
-            return
+        if activeActivityID == nil, !state.phase.isTerminal {
+            if pendingActivityLaunch != nil {
+                pendingActivityLaunch?.state = state
+            }
+            if let generation,
+               settings.areActivitiesEnabled,
+               UIApplication.shared.applicationState == .active {
+                beginTracking(
+                    ids: Array(trackedJobIDs),
+                    generation: generation,
+                    jobs: jobs,
+                    destinations: destinations,
+                    preferredDestination: preferredDestination
+                )
+                return
+            }
         }
 
         guard let activityID = activeActivityID else {
             if state.phase.isTerminal {
+                pendingActivityLaunch = nil
                 completedBatchSignatures.insert(trackedJobIDs)
                 trackedJobIDs.removeAll()
                 trackedGeneration = nil
@@ -239,11 +252,22 @@ import UPicDomain
                 completedBatchSignatures.removeAll()
             }
             activeActivityID = nil
+            pendingActivityLaunch = nil
             trackedJobIDs.removeAll()
             trackedGeneration = nil
             lastState = nil
-            Task {
-                await Self.endActivity(id: activityID, finalState: state, dismissImmediately: dismissImmediately)
+
+            if dismissImmediately {
+                Task {
+                    await Self.endActivity(
+                        id: activityID,
+                        finalState: state,
+                        dismissImmediately: true,
+                        lockScreenRetentionSeconds: Self.lockScreenRetentionSeconds
+                    )
+                }
+            } else {
+                scheduleCompletionFinish(for: activityID, finalState: state)
             }
         } else {
             pushUpdate(state, activityID: activityID, force: false)
@@ -257,7 +281,15 @@ import UPicDomain
         if let currentID = activeActivityID {
             idsToEnd.insert(currentID)
         }
+        if let delayedID = delayedEndActivityID {
+            idsToEnd.insert(delayedID)
+        }
+        delayedEndTask?.cancel()
+        delayedEndTask = nil
+        delayedEndActivityID = nil
+        endCompletionBackgroundTask()
         activeActivityID = nil
+        pendingActivityLaunch = nil
         trackedJobIDs.removeAll()
         trackedGeneration = nil
         lastState = nil
@@ -267,6 +299,150 @@ import UPicDomain
         Task {
             await Self.endActivities(withIDs: idsToEnd)
         }
+    }
+
+    /// Terminates visual Live Activities without dropping tracked completion copy hooks.
+    private func endVisualActivitiesOnly() {
+        var idsToEnd = Set(Activity<UPicUploadActivityAttributes>.activities.map(\.id))
+        if let currentID = activeActivityID {
+            idsToEnd.insert(currentID)
+        }
+        if let delayedID = delayedEndActivityID {
+            idsToEnd.insert(delayedID)
+        }
+        delayedEndTask?.cancel()
+        delayedEndTask = nil
+        delayedEndActivityID = nil
+        endCompletionBackgroundTask()
+        activeActivityID = nil
+        pendingActivityLaunch = nil
+        lastState = nil
+        guard !idsToEnd.isEmpty else { return }
+        Task {
+            await Self.endActivities(withIDs: idsToEnd)
+        }
+    }
+
+    private func startActivity(
+        attributes: UPicUploadActivityAttributes,
+        state: UPicUploadActivityAttributes.ContentState
+    ) {
+        pendingActivityLaunch = nil
+        do {
+            let content = ActivityContent(state: state, staleDate: Date.now.addingTimeInterval(300))
+            let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
+            activeActivityID = activity.id
+            lastState = state
+        } catch {
+            // Live Activities may be denied or unavailable in background/simulator contexts.
+            activeActivityID = nil
+        }
+    }
+
+    private func tryStartPendingActivityIfReady() {
+        guard activeActivityID == nil,
+              !trackedJobIDs.isEmpty,
+              let pending = pendingActivityLaunch,
+              !pending.state.phase.isTerminal,
+              settings.areActivitiesEnabled,
+              UIApplication.shared.applicationState == .active else {
+            return
+        }
+        startActivity(attributes: pending.attributes, state: pending.state)
+    }
+
+    private func cancelDelayedEndAndDismissPreviousIfNeeded() {
+        delayedEndTask?.cancel()
+        delayedEndTask = nil
+        endCompletionBackgroundTask()
+        if let previousID = delayedEndActivityID {
+            delayedEndActivityID = nil
+            Task {
+                await Self.endActivities(withIDs: [previousID])
+            }
+        }
+    }
+
+    private func scheduleCompletionFinish(
+        for activityID: String,
+        finalState: UPicUploadActivityAttributes.ContentState
+    ) {
+        cancelDelayedEndAndDismissPreviousIfNeeded()
+        delayedEndActivityID = activityID
+
+        let notifyWithAlert = UIApplication.shared.applicationState == .background
+        let holdDuration = finalState.phase == .succeeded
+            ? Self.successIslandHoldDuration
+            : Self.failureIslandHoldDuration
+        let retention = Self.lockScreenRetentionSeconds
+
+        var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "uPic Live Activity Completion") { [weak self] in
+            let expiredTaskID = bgTaskID
+            Task { @MainActor [weak self] in
+                guard let self else {
+                    if expiredTaskID != .invalid {
+                        UIApplication.shared.endBackgroundTask(expiredTaskID)
+                    }
+                    return
+                }
+                if self.delayedEndActivityID == activityID {
+                    self.delayedEndTask?.cancel()
+                    self.delayedEndTask = nil
+                    self.delayedEndActivityID = nil
+                    await Self.endActivity(
+                        id: activityID,
+                        finalState: finalState,
+                        dismissImmediately: false,
+                        lockScreenRetentionSeconds: retention
+                    )
+                }
+                self.finishCompletionBackgroundTask(expiredTaskID)
+            }
+        }
+        completionBackgroundTaskID = bgTaskID
+        let capturedBgTaskID = bgTaskID
+
+        delayedEndTask = Task { @MainActor [weak self] in
+            defer {
+                self?.finishCompletionBackgroundTask(capturedBgTaskID)
+            }
+            let alertTitle = notifyWithAlert ? "uPic" : nil
+            let alertBody = notifyWithAlert ? finalState.summaryText : nil
+            await Self.updateActivity(
+                id: activityID,
+                state: finalState,
+                staleDate: Date.now.addingTimeInterval(20),
+                alertTitle: alertTitle,
+                alertBody: alertBody
+            )
+            do {
+                try await Task.sleep(for: holdDuration)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.delayedEndActivityID == activityID else { return }
+            self.delayedEndActivityID = nil
+            self.delayedEndTask = nil
+            await Self.endActivity(
+                id: activityID,
+                finalState: finalState,
+                dismissImmediately: false,
+                lockScreenRetentionSeconds: retention
+            )
+        }
+    }
+
+    private func finishCompletionBackgroundTask(_ id: UIBackgroundTaskIdentifier) {
+        guard id != .invalid else { return }
+        if completionBackgroundTaskID == id {
+            completionBackgroundTaskID = .invalid
+            UIApplication.shared.endBackgroundTask(id)
+        }
+    }
+
+    private func endCompletionBackgroundTask() {
+        finishCompletionBackgroundTask(completionBackgroundTaskID)
     }
 
     private func pushUpdate(
@@ -288,32 +464,52 @@ import UPicDomain
         lastState = state
         let staleDate = Date.now.addingTimeInterval(300)
         Task {
-            await Self.updateActivity(id: activityID, state: state, staleDate: staleDate)
+            await Self.updateActivity(
+                id: activityID,
+                state: state,
+                staleDate: staleDate,
+                alertTitle: nil,
+                alertBody: nil
+            )
         }
     }
 
     @concurrent private static func updateActivity(
         id: String,
         state: UPicUploadActivityAttributes.ContentState,
-        staleDate: Date
+        staleDate: Date,
+        alertTitle: String?,
+        alertBody: String?
     ) async {
         guard let activity = Activity<UPicUploadActivityAttributes>.activities.first(where: { $0.id == id }) else {
             return
         }
         let content = ActivityContent(state: state, staleDate: staleDate)
-        await activity.update(content)
+        if let alertTitle, let alertBody {
+            let alert = AlertConfiguration(
+                title: LocalizedStringResource(stringLiteral: alertTitle),
+                body: LocalizedStringResource(stringLiteral: alertBody),
+                sound: .default
+            )
+            await activity.update(content, alertConfiguration: alert)
+        } else {
+            await activity.update(content)
+        }
     }
 
     @concurrent private static func endActivity(
         id: String,
         finalState: UPicUploadActivityAttributes.ContentState?,
-        dismissImmediately: Bool
+        dismissImmediately: Bool,
+        lockScreenRetentionSeconds: TimeInterval
     ) async {
         guard let activity = Activity<UPicUploadActivityAttributes>.activities.first(where: { $0.id == id }) else {
             return
         }
         let content = finalState.map { ActivityContent(state: $0, staleDate: nil) }
-        let policy: ActivityUIDismissalPolicy = dismissImmediately ? .immediate : .after(.now.addingTimeInterval(15))
+        let policy: ActivityUIDismissalPolicy = dismissImmediately
+            ? .immediate
+            : .after(.now.addingTimeInterval(lockScreenRetentionSeconds))
         await activity.end(content, dismissalPolicy: policy)
     }
 

@@ -197,6 +197,7 @@ import UPicUI
                         jobs: model.jobs,
                         generation: generation,
                         destinations: model.destinations,
+                        preferredDestination: destination,
                         copiedLinkAvailable: copied
                     )
                 }

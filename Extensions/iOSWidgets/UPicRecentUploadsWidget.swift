@@ -167,9 +167,9 @@ private struct UPicRecentUploadsWidgetView: View {
     private var smallView: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "icloud.and.arrow.up.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(UPicWidgetPalette.brandGradient)
+                UPicCloudGlyphShape()
+                    .fill(UPicWidgetBrandPalette.brandGradient)
+                    .frame(width: 16, height: 12)
                 Text("uPic")
                     .font(.caption.weight(.bold))
                 Spacer(minLength: 4)
@@ -231,9 +231,9 @@ private struct UPicRecentUploadsWidgetView: View {
     private var mediumView: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Image(systemName: "icloud.and.arrow.up.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(UPicWidgetPalette.brandGradient)
+                UPicCloudGlyphShape()
+                    .fill(UPicWidgetBrandPalette.brandGradient)
+                    .frame(width: 16, height: 12)
                 Text("Recent Uploads")
                     .font(.caption.weight(.bold))
                 Spacer(minLength: 6)

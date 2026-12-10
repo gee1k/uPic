@@ -20,10 +20,13 @@ let catalog = repository.appendingPathComponent("Apps/Shared/Assets.xcassets", i
 let output = catalog.appendingPathComponent("AppIcon.appiconset", isDirectory: true)
 let finderCatalog = repository.appendingPathComponent("Extensions/macOSFinder/Assets.xcassets", isDirectory: true)
 let finderIconSet = finderCatalog.appendingPathComponent("FinderMenuIcon.imageset", isDirectory: true)
+let widgetCatalog = repository.appendingPathComponent("Extensions/iOSWidgets/Assets.xcassets", isDirectory: true)
+let widgetBrandSet = widgetCatalog.appendingPathComponent("WidgetBrandCloud.imageset", isDirectory: true)
 let uiResources = repository.appendingPathComponent("Packages/UPicKit/Sources/UPicUI/Resources", isDirectory: true)
 let fileManager = FileManager.default
 try fileManager.createDirectory(at: output, withIntermediateDirectories: true)
 try fileManager.createDirectory(at: finderIconSet, withIntermediateDirectories: true)
+try fileManager.createDirectory(at: widgetBrandSet, withIntermediateDirectories: true)
 try fileManager.createDirectory(at: uiResources, withIntermediateDirectories: true)
 let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
@@ -149,4 +152,21 @@ uiCloudCtx.draw(cloud, in: CGRect(x: 0, y: 0, width: 512, height: 512))
 guard let uiCloud = uiCloudCtx.makeImage() else { throw CocoaError(.fileWriteUnknown) }
 try savePNG(uiCloud, to: uiResources.appendingPathComponent("UPicBrandCloud.png"))
 
-print("Generated AppIcon (\(slots.count) PNGs), FinderMenuIcon (2 scales), Store icons, and UPicBrandCloud.png")
+// 5. Render compact transparent cloud icons (48pt @2x/@3x) for iOS Widgets & Live Activities.
+var widgetBrandImages: [[String: String]] = []
+for scale in [2, 3] {
+    let pixels = 48 * scale
+    let ctx = CGContext(data: nil, width: pixels, height: pixels,
+                        bitsPerComponent: 8, bytesPerRow: pixels * 4,
+                        space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.interpolationQuality = .high
+    ctx.draw(cloud, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+    let filename = "WidgetBrandCloud@\(scale)x.png"
+    guard let bitmap = ctx.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+    try savePNG(bitmap, to: widgetBrandSet.appendingPathComponent(filename))
+    widgetBrandImages.append(["filename": filename, "idiom": "universal", "scale": "\(scale)x"])
+}
+try writeJSON(["info": info], to: widgetCatalog.appendingPathComponent("Contents.json"))
+try writeJSON(["info": info, "images": widgetBrandImages], to: widgetBrandSet.appendingPathComponent("Contents.json"))
+
+print("Generated AppIcon (\(slots.count) PNGs), FinderMenuIcon (2 scales), WidgetBrandCloud (2 scales), Store icons, and UPicBrandCloud.png")

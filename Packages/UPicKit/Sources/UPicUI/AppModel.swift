@@ -175,6 +175,7 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var pluginUpdateMessageRevision = UUID()
     @ObservationIgnored private var automaticPluginUpdateChecks: [String: UUID] = [:]
     @ObservationIgnored private var automaticPluginUpdateErrors: [String: String] = [:]
+    public private(set) var lastAdmittedDestination: Destination?
     public var prepareContinuedUpload: (@MainActor ([UUID], UUID) -> Void)?
     public var updateContinuedUpload: (@MainActor ([UploadJob]) -> Void)?
     private struct PendingMonitorEvents {
@@ -737,6 +738,7 @@ public struct ExternalOpenResult {
             }
             if snapshotGeneration != generation {
                 snapshotGeneration = generation
+                lastAdmittedDestination = nil
                 ThumbnailImageCache.shared.invalidate(exceptGeneration: generation)
             }
             // Resolve initial/account selections and deleted targets here, so
@@ -1101,8 +1103,8 @@ public struct ExternalOpenResult {
         await performUpload(files, to: capturedDestination, expectedGeneration: expectedGeneration, checkEntitlements: true)
     }
 
-    private func performUpload(_ files: [URL], to capturedDestination: Destination?,
-                               expectedGeneration: UUID?, checkEntitlements: Bool) async -> [UUID] {
+    func performUpload(_ files: [URL], to capturedDestination: Destination?,
+                       expectedGeneration: UUID?, checkEntitlements: Bool) async -> [UUID] {
         guard !files.isEmpty, !Task.isCancelled else { return [] }
         // Capture before the first suspension. A target changed while opening
         // Files, reading the clipboard or refreshing StoreKit must not silently
@@ -1155,6 +1157,7 @@ public struct ExternalOpenResult {
         uploadNotice = nil
         do {
             let ids = try await uploader.enqueue(files: files, destination: destination, expectedGeneration: generation)
+            lastAdmittedDestination = destination
             prepareContinuedUpload?(ids, generation); await refresh()
             if Task.isCancelled {
                 if uploader.executionScope == .newJobsOnly {
@@ -1188,6 +1191,11 @@ public struct ExternalOpenResult {
         do {
             try await uploader.retry(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate,
                                      useCurrentDestination: useCurrentDestination, expectedGeneration: generation)
+            if let job = jobs.first(where: { $0.id == id }) {
+                lastAdmittedDestination = useCurrentDestination
+                    ? (destinations.first(where: { $0.id == job.destination.id }) ?? job.destination)
+                    : job.destination
+            }
             prepareContinuedUpload?([id], generation); await refresh()
         } catch is CancellationError { return }
         catch let failure as PluginFailure {

@@ -19,8 +19,8 @@ settings:
     SWIFT_VERSION: '6.0'
     DEVELOPMENT_TEAM: W863J6W8DZ
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: 2.1.0
-    CURRENT_PROJECT_VERSION: 136
+    MARKETING_VERSION: 2.1.1
+    CURRENT_PROJECT_VERSION: 137
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: NO
 packages:
@@ -277,6 +277,7 @@ targets:
       - Packages/UPicKit/Tests/UPicUITests/CredentialInputSessionTests.swift
       - Packages/UPicKit/Tests/UPicUITests/NativeOutputClipboardTests.swift
       - Packages/UPicKit/Tests/UPicUITests/IOSDropInteractionTests.swift
+      - Packages/UPicKit/Tests/UPicUITests/IOSLiveActivitySettingsTests.swift
       - Packages/UPicKit/Tests/UPicUITests/ShareCopyFeedbackTests.swift
     dependencies:
       - target: uPic-iOS

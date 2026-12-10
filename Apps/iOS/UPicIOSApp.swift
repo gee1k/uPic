@@ -137,7 +137,8 @@ private struct IOSAppRootContainer: View {
                 ids: ids,
                 generation: generation,
                 jobs: model.jobs,
-                destinations: model.destinations
+                destinations: model.destinations,
+                preferredDestination: model.lastAdmittedDestination ?? model.selectedDestination
             )
             if let scope = self.continuedScope, continued.isActive, scope.generation == generation {
                 scope.jobIDs.formUnion(ids)
@@ -172,7 +173,8 @@ private struct IOSAppRootContainer: View {
                 UPicUploadActivityManager.shared.observe(
                     jobs: jobs,
                     generation: model.snapshotGeneration,
-                    destinations: model.destinations
+                    destinations: model.destinations,
+                    preferredDestination: model.lastAdmittedDestination ?? model.selectedDestination
                 )
             }
             guard let scope = self.continuedScope, continued.isActive else { return }

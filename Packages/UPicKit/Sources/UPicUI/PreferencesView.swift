@@ -102,6 +102,11 @@ import UPicData
 struct PreferencesView: View {
     let model: AppModel
     @Environment(\.locale) private var locale
+    #if os(iOS)
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var liveActivities = IOSLiveActivitySettings.shared
+    #endif
     @State private var state = PreferencesEditorState()
     @State private var importingLegacy = false
     @State private var showingPrivacy = false
@@ -253,6 +258,10 @@ struct PreferencesView: View {
                 }
                 .accessibilityIdentifier("settings.plugins")
             }
+
+            #if os(iOS)
+            liveActivitiesSection
+            #endif
 
             Section {
                 HStack(spacing: 12) {
@@ -414,6 +423,14 @@ struct PreferencesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(UPicTheme.canvasBackground)
         .task(id: model.snapshotGeneration) { await state.load(from: model) }
+        #if os(iOS)
+        .onAppear { liveActivities.refreshSystemAuthorization() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                liveActivities.refreshSystemAuthorization()
+            }
+        }
+        #endif
         .onChange(of: model.preferences) { _, value in
             state.applyExternalUpdate(value, model: model)
         }
@@ -432,6 +449,66 @@ struct PreferencesView: View {
         }
         return version ?? build ?? "1.0"
     }
+
+    #if os(iOS)
+    private var liveActivitiesSection: some View {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let isDisabled = liveActivities.systemActivitiesEnabled == false
+        let rowTitle = isPad ? L10n.tr("锁屏实时活动") : L10n.tr("灵动岛与实时活动")
+        let badgeSymbol = isPad ? "rectangle.topthird.inset.filled" : "platter.filled.top.iphone"
+        let footerText: String = if isPad {
+            isDisabled
+                ? L10n.tr("请在系统设置中开启实时活动，离开应用继续上传时即可在锁屏查看进度。")
+                : L10n.tr("离开应用继续上传时，在锁屏显示进度与完成状态。可在系统设置中管理。")
+        } else {
+            isDisabled
+                ? L10n.tr("请在系统设置中开启实时活动，离开应用继续上传时即可在灵动岛和锁屏查看进度。")
+                : L10n.tr("离开应用继续上传时，在灵动岛和锁屏显示进度与完成状态。可在系统设置中管理。")
+        }
+        return Section {
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    IOSSettingsBadge(
+                        symbol: badgeSymbol,
+                        color: isDisabled ? .orange : UPicTheme.brandAzure
+                    )
+                    Text(rowTitle)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if let enabled = liveActivities.systemActivitiesEnabled {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(enabled ? Color.green : Color.orange)
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                            Text(enabled ? L10n.tr("已启用") : L10n.tr("未启用"))
+                                .font(.subheadline)
+                                .foregroundStyle(enabled ? Color.secondary : Color.orange)
+                                .fixedSize()
+                        }
+                    }
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.automatic)
+            .tint(.primary)
+            .accessibilityIdentifier("settings.liveActivities")
+        } header: {
+            Text(L10n.tr("实时活动"))
+        } footer: {
+            Text(footerText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    #endif
 
     private func settingsRowLabel(_ title: String, symbol: String, color: Color) -> some View {
         HStack(spacing: 12) {

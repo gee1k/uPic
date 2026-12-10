@@ -1,0 +1,18 @@
+{
+  "images" : [
+    {
+      "filename" : "WidgetBrandCloud@2x.png",
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "filename" : "WidgetBrandCloud@3x.png",
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "uPic",
+    "version" : 1
+  }
+}
