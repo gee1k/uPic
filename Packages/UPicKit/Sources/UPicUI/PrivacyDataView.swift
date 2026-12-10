@@ -214,6 +214,8 @@ struct PrivacyDataView: View {
                     L10n.tr("访问凭据保存在本机，并在登录 iCloud 后同步到你的其他设备。"))
                 macPrivacyCard(L10n.tr("第三方插件"), symbol: "puzzlepiece.extension.fill", color: .indigo, id: "plugins",
                     L10n.tr("已信任的插件仅可读取对应目标的凭据，并向已声明的地址发送请求。请只安装可信来源的插件。"))
+                macPrivacyCard(L10n.tr("本地服务"), symbol: "network", color: UPicTheme.brandAzure, id: "localService",
+                    L10n.tr("可选功能，默认关闭。仅监听本机回环地址（127.0.0.1）并要求访问密钥认证，调用记录仅保存在本机。"))
                 macPrivacyCard(L10n.tr("购买"), symbol: "checkmark.seal.fill", color: .green, id: "purchases",
                     L10n.tr("购买与恢复购买由 App Store 处理。"))
 

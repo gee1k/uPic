@@ -211,9 +211,14 @@ run_shortcut_once() {
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     printf '[dry-run]' >&2
-    local arg
+    local arg escaped
     for arg in "${cmd[@]}"; do
-      printf ' %q' "$arg" >&2
+      if [[ "$arg" =~ ^[A-Za-z0-9_./:@+-]+$ ]]; then
+        printf ' %s' "$arg" >&2
+      else
+        escaped="${arg//\'/\'\\\'\'}"
+        printf " '%s'" "$escaped" >&2
+      fi
     done
     printf '\n' >&2
     return 0
@@ -239,6 +244,182 @@ run_shortcut_once() {
   else
     die "shortcut \"$shortcut\" produced no output (ensure it ends with \"Stop and Output\" / \"停止并输出\", or re-add it from uPic -> Settings -> Integrations)."
   fi
+}
+
+# Fast-path: when uPic's built-in Local MCP & CLI Service is enabled and live,
+# stream files directly over 127.0.0.1 without Shortcuts overhead. Falls back
+# transparently to Apple Shortcuts when disabled, unreachable, or when an
+# explicit Shortcut name (-s) is requested.
+LOCAL_SERVICE_HOST=""
+LOCAL_SERVICE_PORT=""
+LOCAL_SERVICE_TOKEN=""
+
+read_local_connection() {
+  # 1. Explicit environment override (matches `upic` CLI and `@upic/mcp`)
+  if [[ -n "${UPIC_MCP_TOKEN:-}" ]]; then
+    local raw_url="${UPIC_MCP_URL:-http://127.0.0.1:27419}"
+    local stripped="${raw_url#http://}"
+    stripped="${stripped#https://}"
+    stripped="${stripped%%/*}"
+    local env_host=""
+    local env_port=""
+    if [[ "$stripped" == \[::1\]* ]]; then
+      env_host="[::1]"
+      local rest="${stripped#\[::1\]}"
+      if [[ "$rest" == :* ]]; then
+        env_port="${rest#:}"
+      fi
+    else
+      env_host="${stripped%%:*}"
+      if [[ "$stripped" == *:* ]]; then
+        env_port="${stripped##*:}"
+      fi
+    fi
+    [[ -z "$env_host" ]] && env_host="127.0.0.1"
+    [[ -z "$env_port" ]] && env_port="27419"
+    if [[ "$env_host" == "127.0.0.1" || "$env_host" == "localhost" || "$env_host" == "[::1]" ]] \
+       && [[ "$env_port" =~ ^[0-9]+$ ]]; then
+      LOCAL_SERVICE_HOST="$env_host"
+      LOCAL_SERVICE_PORT="$env_port"
+      LOCAL_SERVICE_TOKEN="$UPIC_MCP_TOKEN"
+      return 0
+    fi
+  fi
+
+  local candidates=()
+  if [[ -n "${UPIC_CONNECTION_FILE:-}" ]]; then
+    candidates=("$UPIC_CONNECTION_FILE")
+  else
+    candidates=(
+      "$HOME/.config/upic/connection.json"
+      "$HOME/Library/Group Containers/group.svend.uPic/Automation/connection.json"
+    )
+  fi
+
+  local conn_file content port token host
+  for conn_file in "${candidates[@]}"; do
+    [[ -r "$conn_file" ]] || continue
+    content="$(cat -- "$conn_file" 2>/dev/null || true)"
+    [[ -n "$content" ]] || continue
+    [[ "$content" == *'"enabled"'*'true'* ]] || continue
+
+    port="$(printf '%s\n' "$content" | sed -nE 's/.*"port"[[:space:]]*:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+    token="$(printf '%s\n' "$content" | sed -nE 's/.*"token"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+    host="$(printf '%s\n' "$content" | sed -nE 's/.*"host"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+    [[ -z "$host" ]] && host="127.0.0.1"
+    [[ -n "$port" && -n "$token" ]] || continue
+
+    LOCAL_SERVICE_HOST="$host"
+    LOCAL_SERVICE_PORT="$port"
+    LOCAL_SERVICE_TOKEN="$token"
+    return 0
+  done
+  return 1
+}
+
+detect_local_service() {
+  [[ "${UPIC_NO_LOCAL_SERVICE:-0}" == "1" ]] && return 1
+  [[ "$SHORTCUT_EXPLICIT" -eq 1 ]] && return 1
+  [[ "$DRY_RUN" -eq 1 ]] && return 1
+  command -v curl >/dev/null 2>&1 || return 1
+
+  read_local_connection || return 1
+
+  if curl -fsS --max-time 1 "http://${LOCAL_SERVICE_HOST}:${LOCAL_SERVICE_PORT}/v1/health" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  # Local Service is enabled in uPic preferences but uPic is not running yet;
+  # launch uPic quietly in background-service mode and wait briefly for readiness.
+  if [[ "${UPIC_NO_AUTO_LAUNCH:-0}" != "1" ]] && command -v open >/dev/null 2>&1; then
+    open -g -j -b com.svend.uPic.macos --args --background-service >/dev/null 2>&1 \
+      || open -g -j -a uPic --args --background-service >/dev/null 2>&1 \
+      || true
+    local attempt
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      sleep 0.2
+      read_local_connection || continue
+      if curl -fsS --max-time 1 "http://${LOCAL_SERVICE_HOST}:${LOCAL_SERVICE_PORT}/v1/health" >/dev/null 2>&1; then
+        return 0
+      fi
+    done
+  fi
+
+  LOCAL_SERVICE_HOST=""
+  LOCAL_SERVICE_PORT=""
+  LOCAL_SERVICE_TOKEN=""
+  return 1
+}
+
+find_upic_cli() {
+  [[ "${UPIC_NO_LOCAL_SERVICE:-0}" == "1" ]] && return 1
+  [[ "$SHORTCUT_EXPLICIT" -eq 1 ]] && return 1
+  [[ "$DRY_RUN" -eq 1 ]] && return 1
+
+  read_local_connection || return 1
+
+  local candidate
+  if candidate="$(command -v upic 2>/dev/null)" && [[ -x "$candidate" ]]; then
+    printf '%s' "$candidate"
+    return 0
+  fi
+  for candidate in /opt/homebrew/bin/upic /usr/local/bin/upic "$HOME/.npm-global/bin/upic"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+upload_file_via_local_service() {
+  local abs_file="$1"
+  local tmp_dir="$2"
+  local filename encoded_name encoded_path encoded_target format_header resp_file http_code
+  filename="$(basename -- "$abs_file")"
+  encoded_name="$(percent_encode "$filename")"
+  encoded_path="$(percent_encode "$abs_file")"
+  format_header="url"
+  if [[ "$OUTPUT_MODE" == "keep" ]]; then
+    format_header="app_default"
+  fi
+  resp_file="$tmp_dir/local-resp.json"
+  local curl_args=(
+    -sS
+    -o "$resp_file"
+    -w '%{http_code}'
+    -X POST
+    -H "Authorization: Bearer ${LOCAL_SERVICE_TOKEN}"
+    -H "Content-Type: application/octet-stream"
+    -H "X-UPic-Client: upic-upload.sh"
+    -H "X-UPic-Filename: ${encoded_name}"
+    -H "X-UPic-Source-Path: ${encoded_path}"
+    -H "X-UPic-Format: ${format_header}"
+    --data-binary "@${abs_file}"
+  )
+  if [[ -n "$TARGET_NAME" ]]; then
+    encoded_target="$(percent_encode "$TARGET_NAME")"
+    curl_args+=(-H "X-UPic-Destination: ${encoded_target}")
+  fi
+  http_code="$(curl "${curl_args[@]}" "http://${LOCAL_SERVICE_HOST}:${LOCAL_SERVICE_PORT}/v1/upload" 2>/dev/null || printf '000')"
+  if [[ "$http_code" != "200" ]]; then
+    local err_detail=""
+    [[ -f "$resp_file" ]] && err_detail="$(cat -- "$resp_file")"
+    printf 'upic-upload: local service upload failed (HTTP %s): %s\n' "$http_code" "$err_detail" >&2
+    return 1
+  fi
+
+  local key="url"
+  if [[ "$OUTPUT_MODE" == "keep" ]]; then
+    key="formattedLink"
+  fi
+  local extracted
+  extracted="$(sed -nE "s/.*\"${key}\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\1/p" "$resp_file" | head -n 1)"
+  if [[ -z "$extracted" ]]; then
+    extracted="$(sed -nE 's/.*"url"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$resp_file" | head -n 1)"
+  fi
+  [[ -n "$extracted" ]] || return 1
+  printf '%s\n' "$extracted"
 }
 
 # Parse CLI arguments
@@ -385,10 +566,6 @@ case "$ACTION" in
       usage >&2
       exit 1
     fi
-    if [[ "$DRY_RUN" -eq 0 ]]; then
-      command -v shortcuts >/dev/null 2>&1 || die "'shortcuts' CLI not found on this Mac."
-    fi
-
     ABS_FILES=()
     for file in "${FILES[@]}"; do
       [[ -e "$file" ]] || die "file not found: $file"
@@ -398,9 +575,53 @@ case "$ACTION" in
       ABS_FILES+=("$abs")
     done
 
-    RESOLVED_SHORTCUT="$(resolve_shortcut_name)"
     tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/upic-upload.XXXXXX")"
     trap 'rm -rf -- "${tmp_dir:-}"' EXIT
+
+    if [[ "$DRY_RUN" -eq 1 ]] && [[ "${UPIC_NO_LOCAL_SERVICE:-0}" != "1" ]] && [[ "$SHORTCUT_EXPLICIT" -eq 0 ]] && read_local_connection; then
+      printf '[dry-run] POST http://%s:%s/v1/upload' "$LOCAL_SERVICE_HOST" "$LOCAL_SERVICE_PORT" >&2
+      if [[ -n "$TARGET_NAME" ]]; then
+        printf ' (destination: %s)' "$TARGET_NAME" >&2
+      fi
+      for abs_file in "${ABS_FILES[@]}"; do
+        printf ' %s' "$abs_file" >&2
+      done
+      printf '\n' >&2
+      exit 0
+    fi
+
+    if detect_local_service; then
+      LOCAL_LINES=()
+      for abs_file in "${ABS_FILES[@]}"; do
+        line="$(upload_file_via_local_service "$abs_file" "$tmp_dir")" || exit 1
+        LOCAL_LINES+=("$line")
+      done
+      if [[ "$OUTPUT_MODE" == "upic" ]]; then
+        printf 'Output URL:\n'
+      fi
+      for line in "${LOCAL_LINES[@]}"; do
+        printf '%s\n' "$line"
+      done
+      exit 0
+    fi
+
+    if CLI_BIN="$(find_upic_cli)"; then
+      CLI_ARGS=(upload --format "$( [[ "$OUTPUT_MODE" == "keep" ]] && printf 'app_default' || printf 'url' )")
+      if [[ -n "$TARGET_NAME" ]]; then
+        CLI_ARGS+=(--target "$TARGET_NAME")
+      fi
+      CLI_ARGS+=(-- "${ABS_FILES[@]}")
+      if [[ "$OUTPUT_MODE" == "upic" ]]; then
+        printf 'Output URL:\n'
+      fi
+      exec "$CLI_BIN" "${CLI_ARGS[@]}"
+    fi
+
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+      command -v shortcuts >/dev/null 2>&1 || die "'shortcuts' CLI not found on this Mac."
+    fi
+
+    RESOLVED_SHORTCUT="$(resolve_shortcut_name)"
 
     RAW_LINES=()
     if [[ "$BATCH_MODE" -eq 1 ]]; then

@@ -206,7 +206,7 @@ def audit(report_unlocalized: bool = False):
                     if key not in values:
                         errors.append(f"{location}: {language} missing source key {key!r}")
             elif any(HAN.search(part[1]) for part in parts if part[0] == "text"):
-                if path.parent == ROOT / "Apps/Shared" and path.name in ("UploadIntent.swift", "DestinationEntity.swift"):
+                if path.parent == ROOT / "Apps/Shared" and path.name in ("UploadIntent.swift", "DestinationEntity.swift", "UploadRecordEntity.swift"):
                     table, key = system_key(parts)
                     system_calls += 1
                     for (target, language, candidate_table), values in system_catalogs.items():

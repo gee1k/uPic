@@ -1,6 +1,6 @@
 # uPic 工程与发行状态
 
-更新日期：2026-12-05。
+更新日期：2026-12-10。
 
 ## 核心能力
 
@@ -9,7 +9,8 @@
 | 原生主应用（macOS / iOS / iPadOS 26+） | 已完成 | 共享 `UPicKit` 核心与原生界面；macOS 统一 Liquid Glass 标题栏导航，iOS / iPadOS 自适应标签栏布局 |
 | 品牌图标与视觉体系 | 已完成 | 沿用经典蓝云母版（`Brand/Sources/`），覆盖 `AppIcon.icon`、macOS 菜单栏矢量路径、Finder 彩色图标与应用内标识 |
 | 上传流水线、图片处理与历史画廊 | 已完成 | 原生直传与断点恢复、按目标目录与命名模板（`{shortid}` / `{timestamp}` / `{md5}`）、WebP / AVIF / JPEG / PNG 转换压缩与省流统计、网络 URL 转存、URL 路径编码 / CDN 后缀 / 输出模板预设、可选远端删除；历史宫格/表格双视图、批量复制分享、类型筛选、跨目标转存与原图预览 |
-| 系统入口与生态集成 | 已完成 | macOS 菜单栏拖拽与缩略图（`⌥ Option` 复制备用格式）、带缩略图与压缩统计的上传完成通知、内置与第三方截图接入、Finder 右键扩展、系统分享、全局快捷键、「设置 → 集成」引导页（一键导入快捷指令、内置/导出 `upic-upload.sh`，以及官方 Obsidian 插件、Raycast 扩展与 Alfred 工作流 [gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations)，[生态集成指南](integrations/README-cn.md)）；iOS / iPadOS 支持相册/文件/剪贴板/拖拽/URL 转存、系统分享、小组件、控制中心、实时活动与快捷指令 |
+| 原生 AI、MCP 与 CLI（`UPicAutomation`） | 已完成 | macOS 主应用在“设置 → 集成”中融合原生纯 Swift 回环 Streamable HTTP MCP Server（`127.0.0.1` + Bearer 密钥 + Origin/Host 防护 + 授权目录白名单 + 敏感路径硬黑名单 + 三档权限控制 + 审计日志）、AI 客户端一键接入向导（Claude Code / Codex / Cursor / Claude Desktop / VS Code / Cherry Studio / WorkBuddy）与官方 `SKILL.md` 导出；生态仓配套单文件原生 `upic` CLI（Homebrew / Releases）与 `@upic/mcp`（npm 同时提供 `upic` CLI 与 `upic-mcp`），Obsidian / Raycast / Alfred / `upic-upload.sh` 均优先使用 `upic` CLI 或本地服务直传，Apple 快捷指令降为可选备用通道；设计见 [AI、MCP 与 CLI 架构设计](design/ai-mcp-and-cli.md) |
+| 系统入口与生态集成 | 已完成 | macOS 菜单栏拖拽与缩略图（`⌥ Option` 复制备用格式）、带缩略图与压缩统计的上传完成通知、内置与第三方截图接入、Finder 右键扩展、系统分享、全局快捷键、「设置 → 集成」引导页（一键导入快捷指令、内置/导出 `upic-upload.sh`，以及官方 Obsidian 插件、Raycast 扩展、Alfred 工作流、`upic` CLI 与 `@upic/mcp` [gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations)，[生态集成指南](integrations/README-cn.md)）；iOS / iPadOS 与 macOS 共享 8 项 App Intents（上传/转存/列目标/搜历史/取链接/切默认目标），适配 Siri、Apple Intelligence 与快捷指令 |
 | iCloud 同步 | 已完成 | 上传目标、偏好与历史跨设备自动同步；原文件与上传队列留在本机 |
 | 插件系统与 10 个官方插件 | 已完成 | 内置 S3 兼容、OSS、COS、七牛云、GitHub、Imgur、兰空图床、S.EE、WebDAV、自定义 HTTP（7 个支持远端删除），支持 `.upicplugin` 安装与 HTTPS + SHA-256 更新 |
 | 中英文双语 | 已完成 | 主应用、全部系统扩展与 10 个官方插件均提供完整中英文资源（`Scripts/check-localization.py` 校验 0 错误） |

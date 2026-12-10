@@ -5,7 +5,7 @@ Repo-specific invariants and non-obvious traps for AI agents working on uPic. Fo
 ## Project & Git Hygiene
 
 - `project.yml` is the single source of truth for Xcode targets, settings, and build numbers. Never hand-edit `uPic.xcodeproj/project.pbxproj`; edit `project.yml` and run `./Scripts/generate-project.sh`.
-- Keep `MARKETING_VERSION: 2.0.0`. Never revert it to `1.0`—macOS 1.x paid-user Pro grandfathering (`AppTransaction.originalAppVersion`) depends on it.
+- Keep `MARKETING_VERSION >= 2.0.0` (currently `2.1.0`). Never revert it to `1.0`—macOS 1.x paid-user Pro grandfathering (`AppTransaction.originalAppVersion`) depends on it.
 - Xcode builds often dirty `uPic.xcodeproj/xcshareddata/xcschemes/*.xcscheme`. Revert unrelated scheme churn (`git checkout -- uPic.xcodeproj/xcshareddata/xcschemes/`) before committing.
 
 ## Official Plugins Immutability

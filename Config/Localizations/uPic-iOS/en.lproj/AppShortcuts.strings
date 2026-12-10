@@ -3,3 +3,4 @@
 "使用 ${applicationName} 上传剪贴板" = "Upload clipboard with ${applicationName}";
 "使用 ${applicationName} 上传最新截图" = "Upload latest screenshot with ${applicationName}";
 "使用 ${applicationName} 转存网络链接" = "Re-host URL with ${applicationName}";
+"在 ${applicationName} 中搜索上传历史" = "Search upload history in ${applicationName}";

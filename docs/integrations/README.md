@@ -6,28 +6,29 @@
 
 Connect **uPic** with **Typora**, **Obsidian**, **Raycast**, **Alfred**, and **Apple Shortcuts** on macOS, iPhone, and iPad.
 
-## Two Ways to Integrate
+## Three Ways to Integrate
 
-1. **Apple Shortcuts + [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh)** — Upload local files and print links to stdout. Best for **Typora**, **Obsidian**, **Alfred File Actions**, and shell scripts.
-2. **`upic://` URL Schemes** — Trigger clipboard uploads, screenshots, or remote URL re-hosting with a single URL. Best for **Raycast**, **Alfred**, **BetterTouchTool**, and **Keyboard Maestro**.
+1. **Built-In Local Service (Recommended)** — Enable in **uPic → Settings → Integrations → AI & CLI** for local `127.0.0.1` MCP (both `STDIO` and Streamable HTTP) across **Claude Code**, **OpenAI Codex**, **Cursor**, **VS Code / Copilot**, **Claude Desktop**, **Cherry Studio**, and **WorkBuddy**; pair with the `upic` CLI (`brew install gee1k/tap/upic` or `npm install -g @upic/mcp`) or Local Service direct upload for **Typora**, **Obsidian**, **Raycast**, and **Alfred** with named destination targeting and no Shortcut setup.
+2. **Apple Shortcuts + [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh)** — Optional fallback when Local Service is off or when building Apple Shortcuts workflows.
+3. **`upic://` URL Schemes** — Trigger clipboard uploads, screenshots, or remote URL re-hosting with a single URL. Best for **Raycast**, **Alfred**, **BetterTouchTool**, and **Keyboard Maestro**.
 
 > **Menu Bar Tip:** In the macOS menu bar under **Recent Uploads**, each recent item displays its local cached thumbnail, destination, and relative time. Click an item to copy in your active link format, or hold **`⌥ Option`** to copy the alternate format (**URL** when active format is Markdown/HTML/Custom, or **Markdown** when active format is URL).
 
 ---
 
-## 1. One-Click Shortcut Setup (Required for Typora, Obsidian & CLI)
+## 1. Prerequisites: Local Service (Recommended) or Apple Shortcuts
 
-Open **uPic → Settings → Integrations**:
+- **Recommended: Enable Local Service**: Open **uPic → Settings → Integrations → AI & CLI**, turn on **Enable Local Service**, and run `upic login --token <access-token>` once in Terminal (one-click copy in-app) to save your local connection config. **Obsidian**, **Raycast**, **Alfred**, and the bundled helper script then connect directly to Local Service (silently launching uPic in background mode when needed) and support targeting destinations by name with no Shortcut setup.
+- **Optional Fallback: Add Bundled Shortcut**: When Local Service is off, open **uPic → Settings → Integrations → System Automation**, click **Add Shortcut**, and confirm **Add Shortcut** to install **`Upload with uPic`**.
 
-1. Click **Add Shortcut**, then click **Add Shortcut** in the macOS Shortcuts sheet to install the preconfigured **`Upload with uPic`** shortcut.
-2. The upload helper script is already bundled inside `uPic.app` — no download or `chmod +x` required:
+The upload helper script is already bundled inside `uPic.app` — no download or `chmod +x` required:
 
 ```sh
 /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 ```
 
 > To verify from Terminal: `/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh /path/to/sample.png` (prints the uploaded `https://...` URL on stdout).
-> Need a standalone executable script path? Click **Export Upload Script…** in **Settings → Integrations** — uPic saves it with execute permission already set.
+> Need a standalone executable script path? Click **Export Upload Script…** in **Settings → Integrations → System Automation** — uPic saves it with execute permission already set.
 
 ---
 
@@ -46,7 +47,13 @@ Open **uPic → Settings → Integrations**:
 
 ### Targeting a Specific Destination in Typora
 
-Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`Upload to Blog R2`** and select your blog bucket in **Destination**, keeping the trailing **Combine Text** and **Stop and Output** actions), then set Typora's Custom Command to:
+- **When Local Service is on (Recommended)**: Append `-t` with your destination name directly:
+
+```sh
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -t "Blog R2"
+```
+
+- **When Local Service is off (Shortcuts fallback)**: Duplicate **`Upload with uPic`** in the Shortcuts app (for example, name it **`Upload to Blog R2`** and select your blog bucket in **Destination**, keeping the trailing **Combine Text** and **Stop and Output** actions), then set Typora’s Custom Command to:
 
 ```sh
 /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -s "Upload to Blog R2"
@@ -61,8 +68,8 @@ uPic provides an official Obsidian desktop plugin distributed via **[gee1k/obsid
 1. **Install**:
    - **Community Plugins / BRAT (Recommended)**: Search for **uPic** in Obsidian Community Plugins and install directly, or install via **BRAT** using `gee1k/obsidian-upic`.
    - **Manual Install**: Download `manifest.json`, `main.js`, and `styles.css` from [obsidian-upic Releases](https://github.com/gee1k/obsidian-upic/releases/latest) into `<YourVault>/.obsidian/plugins/upic/`, reload Community plugins, and enable **uPic**.
-2. **Verify & Use**: Open **Settings → uPic** — the plugin detects `upic-upload.sh` and your Apple Shortcut automatically (with one-click **Add shortcut** if needed). Click **Test upload** to verify.
-3. **Capabilities**: Auto-upload on paste/drop, File Explorer & editor context menus, **Upload all local images in current note**, **Re-host remote images in current note**, and per-vault Shortcut overrides.
+2. **Verify & Use**: Open **Settings → uPic** — the plugin detects `upic` CLI, Local Service, and the bundled helper/Shortcut automatically (with one-click **Add shortcut** when needed). Click **Test upload** to verify.
+3. **Capabilities**: Auto-upload on paste/drop, File Explorer & editor context menus, **Upload all local images in current note**, **Re-host remote images in current note**, and per-vault destination routing (via Local Service or fallback Shortcut).
 
 > Full plugin documentation: [uPic for Obsidian README](https://github.com/gee1k/obsidian-upic/blob/main/README.md).
 
@@ -170,14 +177,18 @@ printf '%s\n' "$URLS"
 
 ## 6. Apple Shortcuts (macOS, iPhone & iPad)
 
-uPic ships four native App Intents that sync across macOS, iOS, and iPadOS:
+uPic ships eight native App Intents that sync across macOS, iOS, and iPadOS (supporting Siri, Apple Intelligence, and Shortcuts):
 
 | Action Title | Key Parameters | Behavior |
 | --- | --- | --- |
-| **Upload with uPic** | `Files`, `Destination`, `Destination Name`, `Output Format` | Uploads files in input order and returns formatted links (`[String]`) |
-| **Upload Clipboard with uPic** | `Destination`, `Destination Name`, `Output Format` | Uploads clipboard image/file/URL/text, copies formatted link, and returns it |
-| **Upload Latest Screenshot with uPic** | `Destination`, `Destination Name`, `Output Format` | Grabs the most recent screenshot from Photos, uploads, copies & returns the link |
-| **Re-host URL with uPic** | `URL`, `Destination`, `Destination Name`, `Output Format` | Downloads a remote HTTP/HTTPS URL, uploads it to your storage, copies & returns the link |
+| **Upload with uPic** | `Files`, `Destination`, `Destination Name`, `Link Format` | Uploads files in input order and returns formatted links (`[String]`) |
+| **Upload Clipboard with uPic** | `Destination`, `Destination Name`, `Link Format` | Uploads clipboard image/file/URL/text, copies formatted link, and returns it |
+| **Upload Latest Screenshot with uPic** | `Destination`, `Destination Name`, `Link Format` | Grabs the most recent screenshot from Photos, uploads, copies & returns the link |
+| **Re-host URL with uPic** | `URL`, `Destination`, `Destination Name`, `Link Format` | Downloads a remote HTTP/HTTPS URL, uploads it to your storage, copies & returns the link |
+| **List Upload Destinations** | None | Lists configured destinations (public metadata only, never credentials) |
+| **Search Upload History** | `Keyword`, `Limit` | Searches upload records synced across Mac, iPhone, and iPad |
+| **Get History Link** | `Upload Record`, `Link Format`, `Copy to Clipboard` | Formats and optionally copies the link of an existing history record |
+| **Set Default Destination** | `Destination` | Switches uPic’s default upload destination |
 
 `Output Format` options: **App Default**, **URL**, **Markdown**, **HTML**, **Custom Template**.
 
@@ -209,7 +220,8 @@ uPic ships four native App Intents that sync across macOS, iOS, and iPadOS:
 upic-upload.sh [options] <file1> [file2 ...]
 ```
 
-- `-s, --shortcut <name>` — Override the Apple Shortcut name (or set `UPIC_SHORTCUT_NAME`).
+- `-t, --target <name>` — Route uploads to a named uPic destination when Local Service is enabled (or set `UPIC_DESTINATION`).
+- `-s, --shortcut <name>` — Override the Apple Shortcut name when using Shortcuts fallback (or set `UPIC_SHORTCUT_NAME`).
 - `-o, --output <raw|keep|upic>` — `raw` (default) extracts clean `http(s)://` URLs; `keep` preserves the Shortcut output verbatim; `upic` prefixes `Output URL:` for legacy v1 parsers.
 - `-u, --upload` — Accepted for compatibility with legacy uPic CLI arguments.
 - `--batch` — Pass all files in one `shortcuts run` invocation instead of per-file sequential calls.

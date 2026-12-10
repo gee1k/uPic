@@ -6,28 +6,29 @@
 
 将 **uPic** 接入 **Typora**、**Obsidian**、**Raycast**、**Alfred** 与 **Apple 快捷指令**（macOS / iPhone / iPad）。
 
-## 两种接入方式
+## 三种接入方式
 
-1. **Apple 快捷指令 + [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh)**：上传本机文件并在标准输出返回链接，适用于 **Typora**、**Obsidian**、**Alfred 文件操作**与命令行脚本。
-2. **`upic://` URL Scheme**：一行链接触发剪贴板上传、截图上传或网络图片转存，适用于 **Raycast**、**Alfred**、**BetterTouchTool** 与 **Keyboard Maestro**。
+1. **内置本地服务（推荐）**：在 **uPic → 设置 → 集成 → AI 与 CLI** 中开启，提供本机 `127.0.0.1` 认证接口与 Streamable HTTP / STDIO MCP 服务，原生接入 **Claude Code**、**OpenAI Codex**、**Cursor**、**VS Code / Copilot**、**Claude Desktop**、**Cherry Studio**、**WorkBuddy**；配合 `upic` 命令行（`brew install gee1k/tap/upic` 或 `npm install -g @upic/mcp`）或直接启用本地服务后，**Obsidian**、**Raycast**、**Alfred** 与 **Typora** 均可直接高速上传并按名称指定上传目标，无需配置 Apple 快捷指令。
+2. **Apple 快捷指令 + [`Scripts/upic-upload.sh`](../../Scripts/upic-upload.sh)**：上传本机文件并在标准输出返回链接，适用于 **Typora**、**Obsidian**、**Alfred 文件操作**与命令行脚本。
+3. **`upic://` URL Scheme**：一行链接触发剪贴板上传、截图上传或网络图片转存，适用于 **Raycast**、**Alfred**、**BetterTouchTool** 与 **Keyboard Maestro**。
 
 > **菜单栏小技巧**：点击 macOS 菜单栏的 **最近上传**，每条记录都会显示本机缓存缩略图、上传目标与相对时间；直接点击可按当前格式复制链接，**按住 `⌥ Option` 键**可即时切换复制备用格式（当前为 Markdown / HTML / 自定义模板时复制原始 **URL**；当前为 URL 时复制 **Markdown**）。
 
 ---
 
-## 1. 一键配置快捷指令（Typora / Obsidian / CLI 前置步骤）
+## 1. 前置准备：本地服务（推荐）或 Apple 快捷指令
 
-在 uPic 中打开 **设置 → 集成**：
+- **推荐：开启本地服务**：打开 **uPic → 设置 → 集成 → AI 与 CLI**，开启 **“启用本地服务”**，并在终端执行一次 `upic login --token <访问密钥>`（可直接在应用内一键复制）保存本机连接配置。完成后，**Obsidian**、**Raycast**、**Alfred** 与内置上传脚本会自动优先走本地服务直连（并在主应用未运行时静默拉起），支持按名称指定上传目标，无需配置 Apple 快捷指令。
+- **可选回退：一键添加快捷指令**：若暂不开启本地服务，请打开 **uPic → 设置 → 集成 → 系统自动化**，点击 **“一键添加快捷指令”**，在系统窗口中点击 **“添加快捷指令”** 添加预置的 **`通过 uPic 上传`**。
 
-1. 点击 **「一键添加快捷指令」**，在弹出的系统窗口中点击 **「添加快捷指令」**（会自动添加预置好的 **`通过 uPic 上传`**）。
-2. uPic 已内置上传脚本，无需手动下载或执行 `chmod +x`，直接复制下方命令即可使用：
+uPic 已内置上传脚本，无需手动下载或执行 `chmod +x`：
 
 ```sh
 /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh
 ```
 
 > 如需在终端验证，可执行：`/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh /path/to/sample.png`（成功后在 stdout 输出 `https://...`）。
-> 若需要独立的单文件可执行脚本，可在 **设置 → 集成** 点击 **「导出上传脚本…」**，uPic 会自动保存并赋予执行权限。
+> 若需要独立的单文件可执行脚本，可在 **设置 → 集成 → 系统自动化** 点击 **“导出上传脚本…”**，uPic 会自动保存并赋予执行权限。
 
 ---
 
@@ -44,9 +45,15 @@
 
 5. 点击 **验证图片上传选项** 确认上传成功。
 
-### 在 Typora 中指定特定图床
+### 在 Typora 中指定特定上传目标
 
-在「快捷指令」App 中复制 **`通过 uPic 上传`** 并重命名（例如 **`上传到博客 R2`**），把其中 **上传目标** 固定为对应图床（保留末尾的「合并文本」与「停止并输出」动作），然后将 Typora 命令改为：
+- **已开启本地服务（推荐）**：直接在命令后追加 `-t` 指定目标名称（例如 `"博客 R2"`）：
+
+```sh
+/bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -t "博客 R2"
+```
+
+- **未开启本地服务（快捷指令回退）**：在“快捷指令”App 中复制 **`通过 uPic 上传`** 并重命名（例如 **`上传到博客 R2`**），把其中 **上传目标** 固定为对应目标（保留末尾的“合并文本”与“停止并输出”动作），然后将 Typora 命令改为：
 
 ```sh
 /bin/bash /Applications/uPic.app/Contents/Resources/upic-upload.sh -s "上传到博客 R2"
@@ -61,8 +68,8 @@ uPic 提供独立的官方 Obsidian 桌面端插件（分发仓 **[gee1k/obsidia
 1. **安装插件**：
    - **社区插件市场 / BRAT（推荐）**：在 Obsidian 社区插件市场直接搜索 **`uPic`** 安装，也可通过 **BRAT** 添加 `gee1k/obsidian-upic` 安装。
    - **手动安装**：前往 [obsidian-upic Releases](https://github.com/gee1k/obsidian-upic/releases/latest) 下载 `manifest.json`、`main.js`、`styles.css`，放入 `<你的笔记库>/.obsidian/plugins/upic/` 并在第三方插件中启用 **uPic**。
-2. **验证与使用**：打开 Obsidian → **设置 → uPic**，插件会自动检测 `upic-upload.sh` 与快捷指令状态（未添加可直接在设置页点 **「一键添加快捷指令」**），点击 **「测试上传」** 即可开始使用。
-3. **支持能力**：粘贴/拖入图片自动上传、文件列表与编辑器右键上传、命令面板一键 **上传当前笔记中的所有本地图片** 与 **转存当前笔记中的网络图片**，并可按笔记库指定不同快捷指令目标。
+2. **验证与使用**：打开 Obsidian → **设置 → uPic**，插件会自动检测 `upic` CLI、本地服务与内置上传脚本/快捷指令状态（未开启本地服务且未安装快捷指令时可直接点 **“一键添加快捷指令”**），点击 **“测试上传”** 即可开始使用。
+3. **支持能力**：粘贴/拖入图片自动上传、文件列表与编辑器右键上传、命令面板一键 **上传当前笔记中的所有本地图片** 与 **转存当前笔记中的网络图片**，并支持按笔记库指定上传目标（本地服务直连或备用快捷指令）。
 
 > 完整插件文档与源码构建说明见 [uPic Obsidian 官方插件文档](https://github.com/gee1k/obsidian-upic/blob/main/README-cn.md)。
 
@@ -170,14 +177,18 @@ printf '%s\n' "$URLS"
 
 ## 6. Apple 快捷指令（macOS / iPhone / iPad）
 
-uPic 原生内置 4 项跨平台 App Intents，支持 macOS、iOS 与 iPadOS：
+uPic 原生内置 8 项跨平台 App Intents，支持 macOS、iOS 与 iPadOS（适配 Siri、Apple Intelligence 与快捷指令）：
 
 | 操作名称 | 主要参数 | 行为说明 |
 | --- | --- | --- |
-| **通过 uPic 上传** | `文件`、`上传目标`、`目标名称`、`输出格式` | 按输入顺序上传文件并返回格式化链接列表（`[String]`） |
-| **上传剪贴板内容** | `上传目标`、`目标名称`、`输出格式` | 读取剪贴板图片/文件/链接/文本，上传后复制并返回格式化链接 |
-| **上传最新截图** | `上传目标`、`目标名称`、`输出格式` | 自动读取照片图库中最新一张截图，上传后复制并返回链接 |
-| **转存网络图片链接** | `链接地址`、`上传目标`、`目标名称`、`输出格式` | 下载远程 HTTP/HTTPS 资源并转存至自有图床，复制并返回链接 |
+| **通过 uPic 上传** | `文件`、`上传目标`、`目标名称`、`链接格式` | 按输入顺序上传文件并返回格式化链接列表（`[String]`） |
+| **上传剪贴板内容** | `上传目标`、`目标名称`、`链接格式` | 读取剪贴板图片/文件/链接/文本，上传后复制并返回格式化链接 |
+| **上传最新截图** | `上传目标`、`目标名称`、`链接格式` | 自动读取照片图库中最新一张截图，上传后复制并返回链接 |
+| **转存网络链接** | `链接地址`、`上传目标`、`目标名称`、`链接格式` | 下载远程 HTTP/HTTPS 资源并转存至自有图床，复制并返回链接 |
+| **列出上传目标** | 无 | 返回已配置的上传目标列表（仅公开元数据，不含凭据） |
+| **搜索上传历史** | `关键词`、`数量限制` | 按文件名或上传目标检索跨设备同步的上传记录 |
+| **获取历史链接** | `上传记录`、`链接格式`、`复制到剪贴板` | 按指定链接格式生成并可选复制历史记录链接 |
+| **切换默认上传目标** | `上传目标` | 更新 uPic 当前默认上传目标 |
 
 **输出格式**可选：**跟随应用设置**、**URL**、**Markdown**、**HTML**、**自定义模板**。
 
@@ -209,7 +220,8 @@ uPic 原生内置 4 项跨平台 App Intents，支持 macOS、iOS 与 iPadOS：
 upic-upload.sh [选项] <文件1> [文件2 ...]
 ```
 
-- `-s, --shortcut <名称>`：指定要运行的 Apple 快捷指令名称（也可通过环境变量 `UPIC_SHORTCUT_NAME` 指定）。
+- `-t, --target <名称>`：在已开启本地服务时按名称指定上传目标（也可通过环境变量 `UPIC_DESTINATION` 指定）。
+- `-s, --shortcut <名称>`：指定要运行的 Apple 快捷指令名称（未开启本地服务或显式指定快捷指令时生效，也可通过环境变量 `UPIC_SHORTCUT_NAME` 指定）。
 - `-o, --output <raw|keep|upic>`：`raw`（默认）自动提取纯 `http(s)://` 链接；`keep` 原样保留快捷指令输出；`upic` 附带 `Output URL:` 头以兼容旧版工具。
 - `-u, --upload`：兼容旧版 uPic CLI 参数风格。
 - `--batch`：在单次 `shortcuts run` 调用中传入全部文件（默认逐个顺序执行）。

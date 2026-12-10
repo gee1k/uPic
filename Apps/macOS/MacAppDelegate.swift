@@ -20,6 +20,7 @@ import UPicUI
     private var finderRequestTask: Task<Void, Never>?
     private var pendingFinderRequests: [FinderUploadRequest] = []
     let launchedForBackgroundUpload = ProcessInfo.processInfo.arguments.contains("--background-upload")
+        || ProcessInfo.processInfo.arguments.contains("--background-service")
         || ((try? FinderUploadInbox.shared().hasPendingReceipt()) == true)
         || MacAppDelegate.hasPendingShareNotification()
     private(set) var receivedBackgroundUpload = false
@@ -101,6 +102,7 @@ import UPicUI
                 AppEnvironment.model?.showUploadTasks = true
                 self?.showMainWindow()
             })
+            MacAutomationController.shared.attach(model: model)
         }
         Task { await AppEnvironment.model?.start() }
         // A suppressed menu-bar scene can remain in .background until a window
@@ -141,6 +143,7 @@ import UPicUI
         showMainWindow(); return false
     }
     func applicationWillTerminate(_ notification: Notification) {
+        MacAutomationController.shared.stopForTermination()
         stopObservingMainWindow()
         MacKeyboardShortcuts.shared.stop()
         screenshotPreparationTask?.cancel()

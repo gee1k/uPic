@@ -4,6 +4,44 @@ import UPicData
 import UPicDomain
 import UPicPlugins
 
+/// Per-file outcome produced by `UploadInvocation.uploadBatch`.
+/// Preserves exact input order so partial batch failures never discard
+/// already-uploaded links.
+public struct UploadBatchItemOutcome: Sendable, Equatable {
+    public let jobID: UUID
+    public let filename: String
+    public let uploadFilename: String
+    public let state: UploadState
+    public let url: String?
+    public let originalByteCount: Int64?
+    public let uploadedByteCount: Int64?
+    public let errorMessage: String?
+
+    public init(
+        jobID: UUID,
+        filename: String,
+        uploadFilename: String,
+        state: UploadState,
+        url: String?,
+        originalByteCount: Int64?,
+        uploadedByteCount: Int64?,
+        errorMessage: String?
+    ) {
+        self.jobID = jobID
+        self.filename = filename
+        self.uploadFilename = uploadFilename
+        self.state = state
+        self.url = url
+        self.originalByteCount = originalByteCount
+        self.uploadedByteCount = uploadedByteCount
+        self.errorMessage = errorMessage
+    }
+
+    public var succeeded: Bool {
+        state == .succeeded && url != nil
+    }
+}
+
 /// One caller owns only the attempts it admits. A main-app retry may reuse a
 /// job ID, but cannot replace this invocation's result or cancellation scope.
 public struct UploadInvocation: Sendable {
@@ -18,6 +56,61 @@ public struct UploadInvocation: Sendable {
     /// The caller checks upload access before admission. Durable jobs, receipts
     /// and checkpoints remain available to the main app for explicit recovery.
     public func upload(files: [URL], destination: Destination, expectedGeneration generation: UUID) async throws -> [String] {
+        let ownJobs = try await executeJobs(files: files, destination: destination, expectedGeneration: generation)
+        let failed = ownJobs.filter { $0.state != .succeeded }
+        guard failed.isEmpty else {
+            let successes = ownJobs.filter { $0.state == .succeeded }.count
+            throw UPicError.message(L10n.tr("\(successes) 个文件已上传，\(failed.count) 个未完成。已完成链接已保留在 uPic 历史中：\(failed.first?.errorMessage ?? L10n.tr("请查看任务状态"))"))
+        }
+        return try UploadInvocationResults.successfulLinks(from: ownJobs)
+    }
+
+    /// Uploads a batch and returns one structured outcome per file in exact input
+    /// order. Partial failures preserve successful links instead of throwing away
+    /// the whole batch.
+    public func uploadBatch(files: [URL], destination: Destination, expectedGeneration generation: UUID) async throws -> [UploadBatchItemOutcome] {
+        let ownJobs = try await executeJobs(files: files, destination: destination, expectedGeneration: generation)
+        return ownJobs.map { job in
+            if job.state == .succeeded, let link = job.resultURL, !link.isEmpty {
+                do {
+                    try PluginNetworkPolicy.validateResultURL(link)
+                    return UploadBatchItemOutcome(
+                        jobID: job.id,
+                        filename: job.filename,
+                        uploadFilename: job.effectiveUploadFilename,
+                        state: .succeeded,
+                        url: link,
+                        originalByteCount: job.originalByteCount,
+                        uploadedByteCount: job.uploadedByteCount,
+                        errorMessage: nil
+                    )
+                } catch {
+                    return UploadBatchItemOutcome(
+                        jobID: job.id,
+                        filename: job.filename,
+                        uploadFilename: job.effectiveUploadFilename,
+                        state: .failed,
+                        url: nil,
+                        originalByteCount: job.originalByteCount,
+                        uploadedByteCount: job.uploadedByteCount,
+                        errorMessage: L10n.tr("上传结果中有文件缺少有效链接，请在 uPic 中检查任务和历史。")
+                    )
+                }
+            }
+            return UploadBatchItemOutcome(
+                jobID: job.id,
+                filename: job.filename,
+                uploadFilename: job.effectiveUploadFilename,
+                state: job.state,
+                url: nil,
+                originalByteCount: job.originalByteCount,
+                uploadedByteCount: job.uploadedByteCount,
+                errorMessage: job.errorMessage ?? job.state.label
+            )
+        }
+    }
+
+    private func executeJobs(files: [URL], destination: Destination, expectedGeneration generation: UUID) async throws -> [UploadJob] {
         try Task.checkCancellation()
         guard !files.isEmpty else { throw UPicError.message(L10n.tr("请提供至少一个文件。")) }
         let transfer = try NativeTransfer(directory: store.directory.appendingPathComponent("Receipts"))
@@ -51,12 +144,7 @@ public struct UploadInvocation: Sendable {
                 }
                 let ownJobs = try results.observe(jobs)
                 if ownJobs.allSatisfy(\.state.isTerminal) {
-                    let failed = ownJobs.filter { $0.state != .succeeded }
-                    guard failed.isEmpty else {
-                        let successes = ownJobs.filter { $0.state == .succeeded }.count
-                        throw UPicError.message(L10n.tr("\(successes) 个文件已上传，\(failed.count) 个未完成。已完成链接已保留在 uPic 历史中：\(failed.first?.errorMessage ?? L10n.tr("请查看任务状态"))"))
-                    }
-                    return try UploadInvocationResults.successfulLinks(from: ownJobs)
+                    return ownJobs
                 }
                 try await wakeup.wait(timeout: .seconds(2))
             }

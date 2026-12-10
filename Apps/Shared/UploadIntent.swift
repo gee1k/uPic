@@ -233,6 +233,111 @@ struct UploadRemoteURLIntent: AppIntent {
     }
 }
 
+struct ListDestinationsIntent: AppIntent {
+    static let title: LocalizedStringResource = "列出上传目标"
+    static let description = IntentDescription("获取 uPic 中已配置的上传目标列表。")
+    static let supportedModes: IntentModes = .background
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("列出 uPic 上传目标")
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<[DestinationEntity]> {
+        let choices = try await DestinationEntityQuery().suggestedEntities()
+        return .result(value: choices)
+    }
+}
+
+struct SearchUploadHistoryIntent: AppIntent {
+    static let title: LocalizedStringResource = "搜索上传历史"
+    static let description = IntentDescription("按文件名或上传目标搜索 uPic 上传记录。")
+    static let supportedModes: IntentModes = .background
+
+    @Parameter(title: "关键词") var query: String?
+    @Parameter(title: "数量限制", default: 10) var limit: Int?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("在 uPic 历史中搜索 \(\.$query)") {
+            \.$limit
+        }
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<[UploadRecordEntity]> {
+        let clampedLimit = min(max(limit ?? 10, 1), 50)
+        let records = try await UploadRecordEntityQuery.records(matching: query, limit: clampedLimit)
+        return .result(value: records)
+    }
+}
+
+struct FormatHistoryLinkIntent: AppIntent {
+    static let title: LocalizedStringResource = "获取历史链接"
+    static let description = IntentDescription("按指定链接格式返回并可选复制一条历史上传记录的链接。")
+    static let supportedModes: IntentModes = .background
+
+    @Parameter(title: "上传记录") var record: UploadRecordEntity
+    @Parameter(title: "链接格式", default: .appDefault) var outputFormat: UploadOutputFormatOption?
+    @Parameter(title: "复制到剪贴板", default: true) var copyToClipboard: Bool
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("获取 \(\.$record) 的链接") {
+            \.$outputFormat
+            \.$copyToClipboard
+        }
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        guard let model = AppEnvironment.model else {
+            throw UPicError.message(L10n.tr("无法打开 uPic 资料库。"))
+        }
+        await model.prepareAutomaticSync()
+        let generation = try await model.store.accountGeneration()
+        let snapshot = try await model.store.snapshot(expectedGeneration: generation)
+        guard let stored = snapshot.records.first(where: { $0.id == record.id && $0.deletedAt == nil }) else {
+            throw UPicError.message(L10n.tr("找不到对应的历史记录。"))
+        }
+        let resolvedFormat = (outputFormat ?? .appDefault).resolvedFormat(preferences: snapshot.preferences)
+        let suffix = snapshot.destinations.first(where: { $0.id == stored.destinationID })?.urlSuffix ?? ""
+        let formatted = resolvedFormat.render(
+            url: stored.url,
+            filename: stored.filename,
+            template: snapshot.preferences.outputTemplate,
+            encodeURLPath: snapshot.preferences.encodeURLPath,
+            urlSuffix: suffix
+        )
+        if copyToClipboard {
+            _ = model.copy(formatted)
+        }
+        return .result(value: formatted)
+    }
+}
+
+struct SetDefaultDestinationIntent: AppIntent {
+    static let title: LocalizedStringResource = "切换默认上传目标"
+    static let description = IntentDescription("将指定的上传目标设为 uPic 默认上传目标。")
+    static let supportedModes: IntentModes = .background
+
+    @Parameter(title: "上传目标") var target: DestinationEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("将 \(\.$target) 设为默认上传目标")
+    }
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<DestinationEntity> {
+        guard let model = AppEnvironment.model else {
+            throw UPicError.message(L10n.tr("无法打开 uPic 资料库。"))
+        }
+        await model.prepareAutomaticSync()
+        let generation = try await model.store.accountGeneration()
+        let snapshot = try await model.store.snapshot(expectedGeneration: generation)
+        guard snapshot.destinations.contains(where: { $0.id == target.id }) else {
+            throw UPicError.message(L10n.tr("所选上传目标已不存在。"))
+        }
+        try await model.store.updatePreferences(changes: [.defaultDestinationID(target.id)], expectedGeneration: generation)
+        await model.refresh()
+        return .result(value: target)
+    }
+}
+
 struct UPicShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         // Siri phrases use AppShortcuts.strings and the system application-name
@@ -260,6 +365,12 @@ struct UPicShortcuts: AppShortcutsProvider {
             phrases: ["使用 \(.applicationName) 转存网络链接"],
             shortTitle: "转存链接",
             systemImageName: "link.badge.plus"
+        )
+        AppShortcut(
+            intent: SearchUploadHistoryIntent(),
+            phrases: ["在 \(.applicationName) 中搜索上传历史"],
+            shortTitle: "搜索上传历史",
+            systemImageName: "clock.arrow.circlepath"
         )
     }
 }

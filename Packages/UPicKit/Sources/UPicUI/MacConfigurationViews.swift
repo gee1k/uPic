@@ -337,7 +337,7 @@ struct MacPreferencesView: View {
                     Group {
                         switch pane {
                         case .general: general
-                        case .integrations: MacIntegrationsView()
+                        case .integrations: MacIntegrationsView(model: model)
                         case .sync: synchronization
                         case .data: dataManagement
                         case .about: about
