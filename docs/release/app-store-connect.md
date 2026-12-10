@@ -11,7 +11,7 @@
 | iOS `com.svend.uPic.ios.pro` | 非消耗型，美区 US$4.99／中国大陆 ¥28（国区定向定价），无家庭共享 |
 | macOS `com.svend.uPic.macos.pro` | 非消耗型，美区 US$7.99／中国大陆 ¥48（国区定向定价），无家庭共享 |
 
-四个内购商品的双语元数据、价格计划、审核备注与未裁剪购买页截图均已上传并通过后台校验，已与最终构建（macOS Build 133 / iOS Build 134）的 2.0.0 版本一起正式提交 App Review 审核（`WAITING_FOR_REVIEW`，发布方式为手动发布 `MANUAL`）；尚未改变两个现有线上 App 的下载价格。
+四个内购商品的双语元数据、价格计划、审核备注与未裁剪购买页截图均已随 2.0.0 通过审核并正式上线（macOS / iOS 2.0.0 均已 `可分发`）。当前 2.1.0（macOS Build `136` / iOS Build `136`）已提交 App Review 审核（`WAITING_FOR_REVIEW`，手动发布 `MANUAL`）：macOS 补充了 `com.apple.security.network.server` 的审核备注与 App 沙盒权限说明（仅限可选回环本地服务 `127.0.0.1`），iOS 补充了 4K `标题`（`3840×1646`）与 `搜索结果`（`3840×2560`）产品页创意素材，两端均内置 Imgur `1.1.0` 插件（`upload.steps`）；未改变现有线上价格。
 
 ## 1. 核对工程对应的 App 身份
 
@@ -19,10 +19,10 @@
 | --- | --- | --- |
 | 主 App Bundle ID | `com.svend.uPic.macos` | `com.svend.uPic.ios` |
 | 分享扩展 Bundle ID | `com.svend.uPic.macos.uPicShareExtension` | `com.svend.uPic.ios.share` |
-| Finder Sync 扩展 Bundle ID | `com.svend.uPic.macos.FinderExtension` | 无 |
+| Finder Sync 扩展 / 小组件扩展 | `com.svend.uPic.macos.FinderExtension` | `com.svend.uPic.ios.widgets` |
 | 永久 Pro 商品 ID | `com.svend.uPic.macos.pro` | `com.svend.uPic.ios.pro` |
 | 新增免费试用商品 ID | `com.svend.uPic.macos.trial7` | `com.svend.uPic.ios.trial7` |
-| 当前市场版本 | `2.0.0` | `2.0.0` |
+| 当前提交市场版本 / Build | `2.1.0` (`136`) | `2.1.0` (`136`) |
 | 最低系统 | macOS 26 | iOS / iPadOS 26 |
 
 项目团队为 `W863J6W8DZ`，两端共享 App Group `group.svend.uPic` 和 CloudKit 容器 `iCloud.com.svend.uPic.ios`。现有 Keychain access group 使用 `$(AppIdentifierPrefix)com.svend.uPic.shared`；发行 profile 中的实际 App ID Prefix 以开发者后台为准，不能只把 Team ID 拼进去。
