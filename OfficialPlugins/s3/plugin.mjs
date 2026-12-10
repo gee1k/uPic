@@ -11,7 +11,8 @@ import { signRequest } from './signing.mjs';
  */
 export function prepareUpload(ctx) {
   validateFile(ctx);
-  const destination = target(field(ctx, 'endpoint'), ctx.objectKey);
+  const destination = target(field(ctx, 'endpoint').trim(), ctx.objectKey);
+  const region = field(ctx, 'region', 'us-east-1').trim().toLowerCase();
   /** @type {Record<string, string>} */
   const headers = { host: destination.host, 'content-type': ctx.file.mimeType, 'content-md5': hexBase64(ctx.file.md5),
     'x-amz-date': utcTimestamp(ctx.nowSeconds), 'x-amz-content-sha256': ctx.file.sha256 };
@@ -19,10 +20,10 @@ export function prepareUpload(ctx) {
   if (token) headers['x-amz-security-token'] = token;
   headers.authorization = signRequest({ method: 'PUT', path: destination.path, headers,
     payloadHash: ctx.file.sha256, timestamp: headers['x-amz-date'],
-    region: field(ctx, 'region', 'us-east-1'), accessKey: secret(ctx, 'accessKey'),
+    region, accessKey: secret(ctx, 'accessKey'),
     secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
-    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL'), ctx.objectKey).url };
+    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
 
 /**
@@ -50,14 +51,15 @@ export function prepareDelete(ctx) {
   const key = safePath(ctx.record?.remoteKey || ctx.record?.remoteID || '');
   const nowSeconds = Number.isSafeInteger(ctx.nowSeconds) && /** @type {number} */ (ctx.nowSeconds) >= 0
     ? /** @type {number} */ (ctx.nowSeconds) : Math.floor(Date.now() / 1000);
-  const destination = target(field(ctx, 'endpoint'), key);
+  const destination = target(field(ctx, 'endpoint').trim(), key);
+  const region = field(ctx, 'region', 'us-east-1').trim().toLowerCase();
   /** @type {Record<string, string>} */
   const headers = { host: destination.host, 'x-amz-date': utcTimestamp(nowSeconds), 'x-amz-content-sha256': EMPTY_SHA256 };
   const token = optionalSecret(ctx, 'sessionToken');
   if (token) headers['x-amz-security-token'] = token;
   headers.authorization = signRequest({ method: 'DELETE', path: destination.path, headers,
     payloadHash: EMPTY_SHA256, timestamp: headers['x-amz-date'],
-    region: field(ctx, 'region', 'us-east-1'), accessKey: secret(ctx, 'accessKey'),
+    region, accessKey: secret(ctx, 'accessKey'),
     secretKey: secret(ctx, 'secretKey') }).authorization;
   return { method: 'DELETE', url: destination.url, headers };
 }

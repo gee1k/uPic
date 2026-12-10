@@ -25,7 +25,7 @@ func officialPackagesExecuteInRealQuickJS(name: String) async throws {
     #expect(prepared.method == "PUT" || prepared.method == "POST")
     let response: PluginResponse
     switch name {
-    case "see": response = PluginResponse(status: 200, body: #"{"code":0,"data":{"url":"https://cdn.example/cat.png","hash":"filehash"}}"#)
+    case "see": response = PluginResponse(status: 200, body: #"{"code":200,"success":true,"message":"success","data":{"url":"https://i.see.you/cat.png","hash":"filehash","file_id":42}}"#)
     case "imgur": response = PluginResponse(status: 200, body: #"{"success":true,"data":{"link":"https://i.imgur.com/cat.png","id":"cat"}}"#)
     case "qiniu": response = PluginResponse(status: 200, body: #"{"key":"folder/照片 +%.png","hash":"etag"}"#)
     default: response = PluginResponse(status: 200, body: "")
@@ -64,7 +64,9 @@ func officialUpgradeRetainsPinned014WhileSelectingCurrent(name: String) async th
         let prepared = try await runtime.prepare(plugin: package, context: context)
         let response: PluginResponse
         switch name {
-        case "see": response = PluginResponse(status: 200, body: #"{"code":0,"data":{"url":"https://cdn.example/a.png","hash":"filehash"}}"#)
+        case "see":
+            let code = package.manifest.version == "0.1.4" ? 0 : 200
+            response = PluginResponse(status: 200, body: #"{"code":\#(code),"data":{"url":"https://i.see.you/a.png","hash":"filehash","file_id":42}}"#)
         case "imgur": response = PluginResponse(status: 200, body: #"{"success":true,"data":{"link":"https://i.imgur.com/a.png","id":"asset"}}"#)
         case "qiniu": response = PluginResponse(status: 200, body: #"{"key":"folder/a.png","hash":"etag"}"#)
         default: response = PluginResponse(status: 200, body: "")

@@ -58,6 +58,37 @@ import UPicLocalization
         #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: r2, values: ["region": "us-east-1"]).map(\.id) == ["endpoint", "region"])
     }
 
+    @Test func s3ServiceHelpAndPlaceholdersStayScopedToSelectedService() {
+        let endpoint = PluginField(id: "endpoint", label: "Endpoint", type: .text, required: true,
+                                   placeholder: "https://s3.example.com/my-bucket",
+                                   help: "Fallback endpoint help")
+        let region = PluginField(id: "region", label: "Region", type: .text, required: true,
+                                 help: "Fallback region help")
+        let publicBaseURL = PluginField(id: "publicBaseURL", label: "Public URL", type: .text, required: true,
+                                        help: "Fallback public URL help")
+        let presets = Dictionary(uniqueKeysWithValues: StorageService.presets.map { ($0.id, $0) })
+
+        for (serviceID, forbiddenTerms, split) in [
+            ("r2", ["MinIO", "Amazon", "AWS"], true),
+            ("minio", ["R2", "Amazon", "AWS"], true),
+            ("amazon", ["R2", "MinIO"], false),
+            ("s3", ["R2", "MinIO", "Amazon", "AWS"], false)
+        ] {
+            let service = presets[serviceID]
+            let combined = [
+                DestinationFieldPolicy.fieldHelp(for: endpoint, service: service, splitEndpoint: split),
+                DestinationFieldPolicy.fieldHelp(for: region, service: service, splitEndpoint: split),
+                DestinationFieldPolicy.fieldHelp(for: publicBaseURL, service: service, splitEndpoint: split)
+            ].compactMap { $0 }.joined(separator: "\n")
+            #expect(!combined.isEmpty)
+            for term in forbiddenTerms {
+                #expect(!combined.contains(term), "Unexpected term \(term) in \(serviceID) help: \(combined)")
+            }
+        }
+        #expect(DestinationFieldPolicy.fieldPlaceholder(for: endpoint, service: presets["s3"]) == "https://s3.example.com/my-bucket")
+        #expect(DestinationFieldPolicy.fieldPlaceholder(for: endpoint, service: presets["amazon"]) == "https://my-bucket.s3.us-east-1.amazonaws.com")
+    }
+
     @Test func syncStatusPresentationMapsEveryPhaseDirectlyWithoutStringMatching() {
         let phases: [LibrarySyncStatus.Phase?] = [nil, .localOnly, .waitingForAccount, .ready, .syncing, .error]
         for phase in phases {

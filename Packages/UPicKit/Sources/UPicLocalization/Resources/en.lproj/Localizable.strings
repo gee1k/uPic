@@ -324,6 +324,7 @@
 "存为预设" = "Save Preset";
 "存储区域" = "Region";
 "存储服务不支持此文件类型" = "The storage service does not support this file type";
+"存储服务无法处理此请求，可能是同名文件已存在或参数无效" = "The storage service could not process the request; a file with the same name may already exist or the parameters may be invalid";
 "存储服务发生内部错误" = "The storage service encountered an internal error";
 "存储服务响应超过允许的大小，无法确认上传结果。" = "The storage response exceeds the size limit. The upload result cannot be confirmed.";
 "存储服务拒绝访问，请检查访问凭据和上传权限" = "The storage service denied access; check credentials and upload permissions";
@@ -1284,3 +1285,14 @@
 "请在系统设置中开启实时活动，离开应用继续上传时即可在灵动岛和锁屏查看进度。" = "Turn on Live Activities in Settings to see upload progress and completion on Dynamic Island and the Lock Screen.";
 "离开应用继续上传时，在锁屏显示进度与完成状态。可在系统设置中管理。" = "Show upload progress and completion on the Lock Screen while uploading in the background. Manage in Settings.";
 "请在系统设置中开启实时活动，离开应用继续上传时即可在锁屏查看进度。" = "Turn on Live Activities in Settings to see upload progress and completion on the Lock Screen.";
+"从 R2 控制台复制包含存储桶的 S3 API 地址。" = "Copy the R2 S3 API endpoint including the bucket name.";
+"Cloudflare R2 通常填写 auto。" = "Cloudflare R2 usually uses auto.";
+"公开访问或自定义域名（HTTPS）。" = "Public or custom HTTPS domain.";
+"填写 MinIO 的 S3 API 地址（非管理控制台地址）。" = "Enter the MinIO S3 API address, not the console URL.";
+"填写包含存储桶的 MinIO S3 API 地址。" = "Enter the MinIO S3 API address including the bucket name.";
+"区域需与 MinIO 服务端配置一致。" = "Match the region configured on your MinIO server.";
+"公开访问或 CDN 地址（HTTPS）。" = "Public or CDN HTTPS address.";
+"包含存储桶与区域的 HTTPS 访问地址。" = "HTTPS bucket endpoint including its region.";
+"填写存储桶所在的 AWS 区域（如 us-east-1）。" = "Enter the bucket’s AWS region (such as us-east-1).";
+"包含存储桶的 S3 API HTTPS 地址。" = "HTTPS S3 API endpoint including the bucket.";
+"填写服务端配置的签名区域。" = "Enter the signing region configured on your service.";

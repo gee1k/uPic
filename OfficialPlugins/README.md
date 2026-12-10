@@ -19,14 +19,14 @@ npm --prefix PluginSDK run package
 
 | 插件 | ID | 版本 | 命名能力 | 远端删除 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `s3` | `app.upic.s3` | `1.0.1` | `objectKey` | 支持 | Cloudflare R2 / Amazon S3 / MinIO 等 S3 兼容存储（SigV4 + `Content-MD5`） |
-| `oss` | `app.upic.oss` | `1.0.1` | `objectKey` | 支持 | 阿里云 OSS（OSS4-HMAC-SHA256） |
-| `cos` | `app.upic.cos` | `1.0.1` | `objectKey` | 支持 | 腾讯云 COS（XML API） |
-| `qiniu` | `app.upic.qiniu` | `1.0.0` | `objectKey` | 支持 | 七牛云 Kodo 表单上传与管理接口删除 |
+| `s3` | `app.upic.s3` | `1.0.2` | `objectKey` | 支持 | Cloudflare R2 / Amazon S3 / MinIO 等 S3 兼容存储（SigV4 + `Content-MD5`） |
+| `oss` | `app.upic.oss` | `1.0.2` | `objectKey` | 支持 | 阿里云 OSS（OSS4-HMAC-SHA256） |
+| `cos` | `app.upic.cos` | `1.0.2` | `objectKey` | 支持 | 腾讯云 COS（XML API） |
+| `qiniu` | `app.upic.qiniu` | `1.0.1` | `objectKey` | 支持 | 七牛云 Kodo 表单上传与管理接口删除 |
 | `github` | `app.upic.github` | `1.0.1` | `objectKey` | 支持 | GitHub Contents API，支持 jsDelivr / 自定义 CDN |
-| `imgur` | `app.upic.imgur` | `1.0.1` | `serverAssigned` | 不支持 | Imgur Client ID / Access Token 图片上传 |
+| `imgur` | `app.upic.imgur` | `1.1.0` | `serverAssigned` | 不支持 | Imgur Client ID / Access Token / Refresh Token 与相册图片上传 |
 | `lsky` | `app.upic.lsky` | `1.0.1` | `serverAssigned` | 支持 | 兰空图床 Lsky Pro v2 API |
-| `see` | `app.upic.see` | `1.0.0` | `serverAssigned` | 不支持 | S.EE 文件上传 |
+| `see` | `app.upic.see` | `1.0.1` | `serverAssigned` | 不支持 | S.EE 文件上传 |
 | `webdav` | `app.upic.webdav` | `1.0.1` | `objectKey` | 支持 | WebDAV Basic 认证 PUT + 可选 `MKCOL` 建目录 |
 | `custom-http` | `app.upic.custom-http` | `1.0.1` | `serverAssigned` | 不支持 | 自定义 HTTPS 接口（POST/PUT、multipart/binary/json-base64、JSON 路径提取） |
 

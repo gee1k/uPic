@@ -21,7 +21,7 @@
 - **阿里云 OSS**：依据 [OSS V4 签名文档](https://help.aliyun.com/en/oss/developer-reference/recommend-to-use-signature-version-4) 与官方 Python/Swift SDK。Canonical URI 始终包含 `/bucket/object`，发送 `UNSIGNED-PAYLOAD` 与 `Content-MD5`。（注：阿里云文档示例的中间派生密钥展示值与字面密钥复算值不一致，`tests/reference-vectors.py` 按规范使用 Python 独立复算验证。）
 - **腾讯云 COS**：依据 [COS 请求签名](https://cloud.tencent.com/document/product/436/7778) 与 `cos-js-sdk-v5`。签名 URI 使用解码对象键，网络 URL 使用编码路径，第二轮 HMAC 使用第一轮十六进制字符串作为 UTF-8 密钥。
 - **七牛云 Kodo**：依据 [上传凭证](https://developer.qiniu.com/kodo/manual/upload-token) 与 [表单上传](https://developer.qiniu.com/kodo/api/1312/upload)。URL-safe Base64 保留 `=` 补位，上传凭证有效期 3600 秒，scope 指定 `bucket:key` 允许同名覆盖。
-- **S.EE 与 Imgur**：S.EE 依据 [S.EE Upload File](https://s.ee/docs/api/UploadFile/) 直接在 `Authorization` 发送原始 API Key，校验 `code === 0` 并返回 `data.url`。Imgur 依据 [v3 Image API](https://api.imgur.com/endpoints/image) 与 [OAuth 文档](https://api.imgur.com/oauth2)，仅上传图片，不支持 OAuth 自动续期或远端删除。
+- **S.EE 与 Imgur**：S.EE 依据 [S.EE Upload File](https://s.ee/docs/api/UploadFile/) 直接在 `Authorization` 发送原始 API Key，校验 `code === 200` 并返回 `data.url`。Imgur 依据 [v3 Image API](https://api.imgur.com/endpoints/image) 与 [OAuth 文档](https://api.imgur.com/oauth2)，仅上传图片，不支持 OAuth 自动续期或远端删除。
 - **GitHub**：依据 [Contents API](https://docs.github.com/en/rest/repos/contents) 以 `json-base64` 提交文件，将 40–64 位十六进制 Blob SHA 存为 `remoteID` 供远端删除使用；未设自定义 CDN 时输出 `raw.githubusercontent.com` 直链。
 - **Lsky Pro**：调用 v2 接口，校验 `status === true`，提取 `data.links.url`（或 `data.url`）与 `data.key`。
 - **WebDAV**：遵循 RFC 4918 与 RFC 7617，开启建目录且路径含子目录时按层级顺序生成 `MKCOL` `preflight` 请求。

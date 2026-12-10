@@ -466,6 +466,7 @@ struct DestinationTestUploader: Sendable {
         case 404: reason = L10n.tr("存储服务未找到上传地址，请检查服务地址和存储桶")
         case 413: reason = L10n.tr("文件超过存储服务允许的大小")
         case 415: reason = L10n.tr("存储服务不支持此文件类型")
+        case 422: reason = L10n.tr("存储服务无法处理此请求，可能是同名文件已存在或参数无效")
         case 429: reason = L10n.tr("上传请求过于频繁，请稍后重试")
         case 500: reason = L10n.tr("存储服务发生内部错误")
         case 502: reason = L10n.tr("存储服务的网关响应异常")

@@ -10,7 +10,7 @@ import { signRequest } from './signing.mjs';
  */
 export function prepareUpload(ctx) {
   validateFile(ctx);
-  const base = field(ctx, 'endpoint');
+  const base = field(ctx, 'endpoint').trim();
   if (endpoint(base).path) throw new Error('Use a COS bucket endpoint without a path');
   const destination = target(base, ctx.objectKey);
   /** @type {Record<string, string>} */
@@ -21,7 +21,7 @@ export function prepareUpload(ctx) {
   headers.authorization = signRequest({ method: 'PUT', rawPath: destination.rawPath, headers,
     keyTime: `${ctx.nowSeconds - 60};${expiry}`, accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
-    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL'), ctx.objectKey).url };
+    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
 
 /**
@@ -44,7 +44,7 @@ export function finishUpload(ctx) {
  */
 export function prepareDelete(ctx) {
   const key = safePath(ctx.record?.remoteKey || ctx.record?.remoteID || '');
-  const base = field(ctx, 'endpoint');
+  const base = field(ctx, 'endpoint').trim();
   if (endpoint(base).path) throw new Error('Use a COS bucket endpoint without a path');
   const nowSeconds = Number.isSafeInteger(ctx.nowSeconds) && /** @type {number} */ (ctx.nowSeconds) >= 0
     ? /** @type {number} */ (ctx.nowSeconds) : Math.floor(Date.now() / 1000);

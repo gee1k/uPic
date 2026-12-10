@@ -329,4 +329,68 @@ enum DestinationFieldPolicy {
         }
         return false
     }
+
+    static func fieldHelp(for field: PluginField, service: StorageService?, splitEndpoint: Bool) -> String? {
+        guard service?.pluginID == "app.upic.s3", let serviceID = service?.id else {
+            return field.help?.isEmpty == true ? nil : field.help
+        }
+        switch (serviceID, field.id) {
+        case ("r2", "endpoint") where splitEndpoint:
+            return L10n.tr("从 R2 控制台复制 S3 API 地址，不需要附加存储桶名称。")
+        case ("r2", "endpoint"):
+            return L10n.tr("从 R2 控制台复制包含存储桶的 S3 API 地址。")
+        case ("r2", "region"):
+            return L10n.tr("Cloudflare R2 通常填写 auto。")
+        case ("r2", "publicBaseURL"):
+            return L10n.tr("公开访问或自定义域名（HTTPS）。")
+        case ("minio", "endpoint") where splitEndpoint:
+            return L10n.tr("填写 MinIO 的 S3 API 地址（非管理控制台地址）。")
+        case ("minio", "endpoint"):
+            return L10n.tr("填写包含存储桶的 MinIO S3 API 地址。")
+        case ("minio", "region"):
+            return L10n.tr("区域需与 MinIO 服务端配置一致。")
+        case ("minio", "publicBaseURL"):
+            return L10n.tr("公开访问或 CDN 地址（HTTPS）。")
+        case ("amazon", "endpoint"):
+            return L10n.tr("包含存储桶与区域的 HTTPS 访问地址。")
+        case ("amazon", "region"):
+            return L10n.tr("填写存储桶所在的 AWS 区域（如 us-east-1）。")
+        case ("amazon", "publicBaseURL"):
+            return L10n.tr("公开访问或 CDN 地址（HTTPS）。")
+        case ("s3", "endpoint"):
+            return L10n.tr("包含存储桶的 S3 API HTTPS 地址。")
+        case ("s3", "region"):
+            return L10n.tr("填写服务端配置的签名区域。")
+        case ("s3", "publicBaseURL"):
+            return L10n.tr("公开访问或 CDN 地址（HTTPS）。")
+        default:
+            return field.help?.isEmpty == true ? nil : field.help
+        }
+    }
+
+    static func fieldPlaceholder(for field: PluginField, service: StorageService?) -> String? {
+        guard service?.pluginID == "app.upic.s3", let serviceID = service?.id else {
+            return field.placeholder
+        }
+        switch (serviceID, field.id) {
+        case ("r2", "endpoint"):
+            return "https://account-id.r2.cloudflarestorage.com/my-bucket"
+        case ("r2", "region"):
+            return "auto"
+        case ("minio", "endpoint"):
+            return "https://minio.example.com/my-bucket"
+        case ("minio", "region"):
+            return "us-east-1"
+        case ("amazon", "endpoint"):
+            return "https://my-bucket.s3.us-east-1.amazonaws.com"
+        case ("amazon", "region"):
+            return "us-east-1"
+        case ("s3", "endpoint"):
+            return "https://s3.example.com/my-bucket"
+        case ("s3", "region"):
+            return "us-east-1"
+        default:
+            return field.placeholder
+        }
+    }
 }

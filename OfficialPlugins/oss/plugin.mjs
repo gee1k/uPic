@@ -3,6 +3,17 @@ import { endpoint, expectStatus, field, hexBase64, optionalSecret, resultURL, sa
 import { signRequest } from './signing.mjs';
 
 /**
+ * Normalize an Alibaba Cloud OSS V4 signing region (trimmed, lowercase, without accidental `oss-` prefix).
+ * @param {string} raw Configured region value (e.g. `cn-hangzhou` or `oss-cn-hangzhou`).
+ * @returns {string} Canonical OSS V4 signing region.
+ */
+function normalizeRegion(raw) {
+  const normalized = raw.trim().replace(/^oss-/i, '').toLowerCase();
+  if (!normalized || !/^[a-z0-9-]+$/.test(normalized)) throw new Error('Invalid OSS region');
+  return normalized;
+}
+
+/**
  * Prepare OSS PutObject with bucket-inclusive canonical URI and an optional STS token.
  * @param {import('@upic/plugin-sdk').UPicContext} ctx Immutable upload task snapshot.
  * @returns {import('@upic/plugin-sdk').UPicPreparedUpload} Signed file request with a 15-minute start deadline.
@@ -10,8 +21,9 @@ import { signRequest } from './signing.mjs';
  */
 export function prepareUpload(ctx) {
   validateFile(ctx);
-  const base = field(ctx, 'endpoint'), bucket = field(ctx, 'bucket');
+  const base = field(ctx, 'endpoint').trim(), bucket = field(ctx, 'bucket').trim();
   if (endpoint(base).path || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Use an OSS bucket endpoint and a valid bucket name');
+  const region = normalizeRegion(field(ctx, 'region'));
   const destination = target(base, ctx.objectKey);
   /** @type {Record<string, string>} */
   const headers = { 'content-type': ctx.file.mimeType, 'content-md5': hexBase64(ctx.file.md5),
@@ -19,10 +31,10 @@ export function prepareUpload(ctx) {
   const token = optionalSecret(ctx, 'sessionToken');
   if (token) headers['x-oss-security-token'] = token;
   headers.authorization = signRequest({ method: 'PUT', path: `/${bucket}${destination.path}`,
-    headers, timestamp: headers['x-oss-date'], region: field(ctx, 'region'),
+    headers, timestamp: headers['x-oss-date'], region,
     accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
-    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL'), ctx.objectKey).url };
+    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
 
 /**
@@ -45,8 +57,9 @@ export function finishUpload(ctx) {
  */
 export function prepareDelete(ctx) {
   const key = safePath(ctx.record?.remoteKey || ctx.record?.remoteID || '');
-  const base = field(ctx, 'endpoint'), bucket = field(ctx, 'bucket');
+  const base = field(ctx, 'endpoint').trim(), bucket = field(ctx, 'bucket').trim();
   if (endpoint(base).path || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Use an OSS bucket endpoint and a valid bucket name');
+  const region = normalizeRegion(field(ctx, 'region'));
   const nowSeconds = Number.isSafeInteger(ctx.nowSeconds) && /** @type {number} */ (ctx.nowSeconds) >= 0
     ? /** @type {number} */ (ctx.nowSeconds) : Math.floor(Date.now() / 1000);
   const destination = target(base, key);
@@ -55,7 +68,7 @@ export function prepareDelete(ctx) {
   const token = optionalSecret(ctx, 'sessionToken');
   if (token) headers['x-oss-security-token'] = token;
   headers.authorization = signRequest({ method: 'DELETE', path: `/${bucket}${destination.path}`,
-    headers, timestamp: headers['x-oss-date'], region: field(ctx, 'region'),
+    headers, timestamp: headers['x-oss-date'], region,
     accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
   return { method: 'DELETE', url: destination.url, headers };
 }

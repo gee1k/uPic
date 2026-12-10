@@ -250,7 +250,7 @@ struct DestinationEditor: View {
             let editorPluginID = pluginID
             MultilineConfigurationEditor(
                 title: fieldLabel(field, in: context.localizedFieldsByID),
-                help: fieldHelp(field, in: context.localizedFieldsByID),
+                help: fieldHelp(field, in: context),
                 isSecret: field.type == .secret,
                 value: values[field.id] ?? ""
             ) { text in
@@ -1190,8 +1190,8 @@ struct DestinationEditor: View {
             multilineConfigurationField(field, context: context)
         } else {
             let label = fieldLabel(field, in: context.localizedFieldsByID)
-            let help = fieldHelp(field, in: context.localizedFieldsByID)
-            let inlineHelp = inlineFieldHelp(field, in: context.localizedFieldsByID)
+            let help = fieldHelp(field, in: context)
+            let inlineHelp = inlineFieldHelp(field, in: context)
             switch field.type {
             case .secret:
                 let revealed = isCredentialRevealed(field)
@@ -1210,7 +1210,7 @@ struct DestinationEditor: View {
                         .accessibilityIdentifier("destination.reveal.\(field.id)")
                 )) {
                     MacCredentialTextField(text: value(field.id), isRevealed: revealed,
-                                           label: label, placeholder: fieldPlaceholder(field),
+                                           label: label, placeholder: fieldPlaceholder(field, service: context.service),
                                            identifier: "destination.field.\(field.id)")
                 }
                 #else
@@ -1218,7 +1218,7 @@ struct DestinationEditor: View {
                     HStack(spacing: 8) {
                         CredentialTextField(text: value(field.id), isRevealed: revealed,
                                             isIdentifier: isCredentialIdentifier(field), label: label,
-                                            placeholder: fieldPlaceholder(field),
+                                            placeholder: fieldPlaceholder(field, service: context.service),
                                             identifier: "destination.field.\(field.id)", session: credentialInputs)
                         if canRevealCredential(field) {
                             Button {
@@ -1243,7 +1243,7 @@ struct DestinationEditor: View {
                     TextField(
                         label,
                         text: value(field.id),
-                        prompt: Text(verbatim: fieldPlaceholder(field))
+                        prompt: Text(verbatim: fieldPlaceholder(field, service: context.service))
                             .foregroundStyle(Color(uiColor: .placeholderText))
                     )
                         .foregroundStyle(Color.primary)
@@ -1253,7 +1253,7 @@ struct DestinationEditor: View {
                         .focused($focusedInput, equals: .pluginField(field.id))
                         .accessibilityIdentifier("destination.field.\(field.id)")
                     #else
-                    TextField(label, text: value(field.id), prompt: Text(verbatim: fieldPlaceholder(field)))
+                    TextField(label, text: value(field.id), prompt: Text(verbatim: fieldPlaceholder(field, service: context.service)))
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("destination.field.\(field.id)")
                     #endif
@@ -1284,10 +1284,10 @@ struct DestinationEditor: View {
 
     private func multilineConfigurationField(_ field: PluginField, context: ResolvedContext) -> some View {
         let label = fieldLabel(field, in: context.localizedFieldsByID)
-        return ConfigurationFieldRow(label, help: inlineFieldHelp(field, in: context.localizedFieldsByID), longValue: true) {
+        return ConfigurationFieldRow(label, help: inlineFieldHelp(field, in: context), longValue: true) {
             HStack(spacing: 12) {
                 let text = values[field.id] ?? ""
-                Text(text.isEmpty ? fieldPlaceholder(field) : L10n.tr("已设置 · \(max(1, text.split(whereSeparator: \.isNewline).count)) 行"))
+                Text(text.isEmpty ? fieldPlaceholder(field, service: context.service) : L10n.tr("已设置 · \(max(1, text.split(whereSeparator: \.isNewline).count)) 行"))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("destination.field.\(field.id)")
                 Spacer(minLength: 8)
@@ -1319,8 +1319,9 @@ struct DestinationEditor: View {
         DestinationFieldPolicy.isFieldRequired(field, pluginID: pluginID, configuration: values)
     }
 
-    private func fieldPlaceholder(_ field: PluginField) -> String {
-        field.placeholder ?? (fieldIsRequired(field) ? L10n.tr("必填") : L10n.tr("可选"))
+    private func fieldPlaceholder(_ field: PluginField, service: StorageService?) -> String {
+        DestinationFieldPolicy.fieldPlaceholder(for: field, service: service)
+            ?? (fieldIsRequired(field) ? L10n.tr("必填") : L10n.tr("可选"))
     }
 
     private func validationValue(_ id: String, in draft: EditorDraft) -> String {
@@ -1332,22 +1333,23 @@ struct DestinationEditor: View {
         return draft.values[id] ?? ""
     }
 
-    private func fieldHelp(_ field: PluginField, in localizedFieldsByID: [String: PluginField]) -> String? {
-        let help = localizedFieldsByID[field.id]?.help ?? field.help
-        return help?.isEmpty == true ? nil : help
+    private func fieldHelp(_ field: PluginField, in context: ResolvedContext) -> String? {
+        let localizedField = context.localizedFieldsByID[field.id] ?? field
+        return DestinationFieldPolicy.fieldHelp(for: localizedField, service: context.service, splitEndpoint: splitEndpoint)
     }
 
-    private func inlineFieldHelp(_ field: PluginField, in localizedFieldsByID: [String: PluginField]) -> String? {
+    private func inlineFieldHelp(_ field: PluginField, in context: ResolvedContext) -> String? {
         #if os(macOS)
-        fieldHelp(field, in: localizedFieldsByID)
+        fieldHelp(field, in: context)
         #else
         nil
         #endif
     }
 
     private func bucketEndpointHelp(for service: StorageService?) -> String {
-        service?.id == "r2" ? L10n.tr("从 R2 控制台复制 S3 API 地址，不需要附加存储桶名称。")
-            : L10n.tr("填写 MinIO 的 S3 API 地址，通常与管理控制台地址不同。")
+        let endpointField = PluginField(id: "endpoint", label: "", type: .text, required: true)
+        return DestinationFieldPolicy.fieldHelp(for: endpointField, service: service, splitEndpoint: true)
+            ?? L10n.tr("填写 MinIO 的 S3 API 地址（非管理控制台地址）。")
     }
 
     private func inlineBucketHelp(for service: StorageService?) -> String? {
@@ -1364,7 +1366,7 @@ struct DestinationEditor: View {
                 if field.id == "endpoint" && splitEndpoint {
                     Text(bucketEndpointHelp(for: context.service))
                         .accessibilityIdentifier("destination.help.\(field.id)")
-                } else if let help = fieldHelp(field, in: context.localizedFieldsByID) {
+                } else if let help = fieldHelp(field, in: context) {
                     Text(help)
                         .accessibilityLabel(L10n.tr("\(fieldLabel(field, in: context.localizedFieldsByID))：\(help)"))
                         .accessibilityIdentifier("destination.help.\(field.id)")

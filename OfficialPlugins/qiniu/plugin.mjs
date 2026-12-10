@@ -10,15 +10,15 @@ import { encodedEntryURI, manageToken, uploadToken } from './signing.mjs';
  */
 export function prepareUpload(ctx) {
   validateFile(ctx);
-  const destination = endpoint(field(ctx, 'endpoint'));
+  const destination = endpoint(field(ctx, 'endpoint').trim());
   if (destination.path) throw new Error('Use a Qiniu upload endpoint without a path');
-  const bucket = field(ctx, 'bucket');
+  const bucket = field(ctx, 'bucket').trim();
   if (bucket.includes(':')) throw new Error('Invalid Qiniu bucket name');
   const expiry = ctx.nowSeconds + 3600;
   const token = uploadToken(secret(ctx, 'accessKey'), secret(ctx, 'secretKey'), { scope: `${bucket}:${ctx.objectKey}`, deadline: expiry });
   return { url: `${destination.origin}/`, method: 'POST', headers: {},
     body: { kind: 'multipart', fileField: 'file', fields: { key: ctx.objectKey, token } },
-    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL'), ctx.objectKey).url };
+    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
 
 /**
@@ -43,7 +43,7 @@ const QINIU_RS_HOST = 'rs.qiniuapi.com';
  */
 export function prepareDelete(ctx) {
   const key = safePath(ctx.record?.remoteKey || ctx.record?.remoteID || '');
-  const bucket = field(ctx, 'bucket');
+  const bucket = field(ctx, 'bucket').trim();
   if (bucket.includes(':')) throw new Error('Invalid Qiniu bucket name');
   const path = `/delete/${encodedEntryURI(bucket, key)}`;
   const authorization = manageToken(secret(ctx, 'accessKey'), secret(ctx, 'secretKey'),

@@ -236,8 +236,8 @@ for (const name of plugins) {
 }
 test('S3 includes bucket path, session token and exact file hash, without an ACL change', async () => {
   const plugin = await load('s3'), ctx = context();
-  ctx.config.endpoint = 'https://account.r2.cloudflarestorage.com/photos';
-  ctx.config.region = 'auto'; ctx.secrets.sessionToken = 'temporary';
+  ctx.config.endpoint = ' https://account.r2.cloudflarestorage.com/photos ';
+  ctx.config.region = ' AUTO '; ctx.secrets.sessionToken = 'temporary';
   const prepared = plugin.prepareUpload(ctx);
   assert.equal(prepared.url, 'https://account.r2.cloudflarestorage.com/photos/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
   assert.equal(prepared.headers['x-amz-content-sha256'], ctx.file.sha256);
@@ -246,12 +246,16 @@ test('S3 includes bucket path, session token and exact file hash, without an ACL
   assert.equal(prepared.headers['x-amz-acl'], undefined);
   assert.equal(prepared.expiresAt, ctx.nowSeconds + 900);
 });
-test('OSS requires the bucket in canonical URI and signs its security token', async () => {
+test('OSS requires the bucket in canonical URI, normalizes oss- region prefix, and signs its security token', async () => {
   const plugin = await load('oss'), ctx = context(); ctx.config.region = 'cn-hangzhou'; ctx.secrets.sessionToken = 'temporary';
   const prepared = plugin.prepareUpload(ctx);
   assert.equal(prepared.headers['content-md5'], 'kAFQmDzST7DWlj99KOF/cg==');
   assert.equal(prepared.headers['x-oss-security-token'], 'temporary');
   assert.equal(prepared.headers['x-oss-content-sha256'], 'UNSIGNED-PAYLOAD');
+  const prefixed = structuredClone(ctx); prefixed.config.region = ' OSS-cn-hangzhou ';
+  assert.equal(plugin.prepareUpload(prefixed).headers.authorization, prepared.headers.authorization);
+  const delCtx = deleteContext(); delCtx.config.region = 'oss-cn-hangzhou';
+  assert.match(plugin.prepareDelete(delCtx).headers.authorization, /\/cn-hangzhou\/oss\/aliyun_v4_request/);
   const changed = structuredClone(ctx); changed.config.bucket = 'another-bucket';
   assert.notEqual(plugin.prepareUpload(changed).headers.authorization, prepared.headers.authorization);
 });
@@ -282,19 +286,57 @@ test('Qiniu scopes token to UTF-8 key and validates returned key/hash', async ()
 test('S.EE uses documented raw API key and returns data.url instead of share page', async () => {
   const plugin = await load('see'), ctx = context(), prepared = plugin.prepareUpload(ctx);
   assert.equal(prepared.headers.Authorization, 'test-see');
+  assert.equal(prepared.headers.Accept, 'application/json');
   assert.equal(prepared.body.fields.is_private, '0');
+  assert.equal(prepared.body.fields.domain, undefined);
   assert.equal(prepared.idempotent, false);
-  assert.deepEqual(plain(plugin.finishUpload({ ...ctx, prepared, response: response({ code: 0, data: { url: 'https://cdn.example/a.png', page: 'https://s.ee/share', file_id: 42 } }) })),
-    { url: 'https://cdn.example/a.png', remoteID: '42' });
-  assert.throws(() => plugin.finishUpload({ ...ctx, prepared, response: response({ code: 1, data: { url: 'https://cdn.example/a.png' } }) }), /did not confirm/);
+
+  // Strip accidental Bearer prefix / surrounding whitespace from apiKey and scheme/slash from optional domain.
+  const messy = context();
+  messy.secrets.apiKey = '  Bearer test-see  ';
+  messy.config.domain = ' https://i.see.li/ ';
+  const messyPrepared = plugin.prepareUpload(messy);
+  assert.equal(messyPrepared.headers.Authorization, 'test-see');
+  assert.equal(messyPrepared.body.fields.domain, 'i.see.li');
+
+  const blankDomain = context();
+  blankDomain.config.domain = '   ';
+  assert.equal(plugin.prepareUpload(blankDomain).body.fields.domain, undefined);
+
+  for (const badDomain of ['https://', 'https://i.see.li/path', 'i.see.li?a=1', 'bad..domain', 'user@i.see.li']) {
+    const invalid = context();
+    invalid.config.domain = badDomain;
+    assert.throws(() => plugin.prepareUpload(invalid), /Invalid S\.EE share domain/);
+  }
+
+  assert.deepEqual(plain(plugin.finishUpload({
+    ...ctx,
+    prepared,
+    response: response({
+      code: 200,
+      success: true,
+      message: 'success',
+      data: { url: 'https://i.see.you/2026/02/11/dm3K/a.png', page: 'https://s.ee/share', file_id: 42 },
+    }),
+  })), { url: 'https://i.see.you/2026/02/11/dm3K/a.png', remoteID: '42' });
+
+  for (const badBody of [
+    { code: 0, data: { url: 'https://cdn.example/a.png' } },
+    { code: -1, message: 'Unauthorized', data: '' },
+    { code: 400, data: { url: 'https://cdn.example/a.png' } },
+    { code: 200, success: false, data: { url: 'https://cdn.example/a.png' } },
+    { code: 200, data: null },
+  ]) {
+    assert.throws(() => plugin.finishUpload({ ...ctx, prepared, response: response(badBody) }), /did not confirm/);
+  }
   for (const fileID of ['', {}, [], false, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => plugin.finishUpload({ ...ctx, prepared,
-      response: response({ code: 0, data: { url: 'https://cdn.example/a.png', file_id: fileID } }) }), /invalid file ID/);
+      response: response({ code: 200, data: { url: 'https://cdn.example/a.png', file_id: fileID } }) }), /invalid file ID/);
   }
   assert.equal(plugin.finishUpload({ ...ctx, prepared,
-    response: response({ code: 0, data: { url: 'https://cdn.example/a.png', file_id: 'file-42' } }) }).remoteID, 'file-42');
+    response: response({ code: 200, data: { url: 'https://cdn.example/a.png', file_id: 'file-42' } }) }).remoteID, 'file-42');
   assert.equal(plugin.finishUpload({ ...ctx, prepared,
-    response: response({ code: 0, data: { url: 'https://cdn.example/a.png' } }) }).remoteID, undefined);
+    response: response({ code: 200, data: { url: 'https://cdn.example/a.png' } }) }).remoteID, undefined);
 });
 test('Imgur supports Client-ID, Access Token, OAuth2 Refresh Token renewal, and album targeting', async () => {
   const plugin = await load('imgur'), ctx = context();

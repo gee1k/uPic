@@ -2,11 +2,11 @@
   "plugin.name": "Qiniu Kodo",
   "plugin.description": "Upload to Qiniu Kodo and share direct file links.",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Regional HTTPS upload endpoint for your bucket.",
+  "fields.endpoint.help": "Regional HTTPS upload domain (such as upload.qiniup.com or upload-z2.qiniup.com).",
   "fields.endpoint.placeholder": "https://upload.qiniup.com",
   "fields.bucket.label": "Bucket Name",
   "fields.publicBaseURL.label": "Public URL",
-  "fields.publicBaseURL.help": "Public HTTPS or CDN URL bound to this bucket.",
+  "fields.publicBaseURL.help": "Public or CDN HTTPS address.",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key"
