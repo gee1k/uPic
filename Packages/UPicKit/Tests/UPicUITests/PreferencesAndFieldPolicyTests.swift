@@ -9,20 +9,41 @@ import UPicLocalization
     @Test func imgurConditionalSecretRequirementAndVisibilityStayInSync() throws {
         let authMode = PluginField(id: "authMode", label: "Auth", type: .choice, required: true, defaultValue: "clientID")
         let clientID = PluginField(id: "clientID", label: "Client ID", type: .secret, required: false, credentialRole: .identifier)
+        let clientSecret = PluginField(id: "clientSecret", label: "Client Secret", type: .secret, required: false, credentialRole: .secret)
+        let refreshToken = PluginField(id: "refreshToken", label: "Refresh Token", type: .secret, required: false, credentialRole: .secret)
         let accessToken = PluginField(id: "accessToken", label: "Access Token", type: .secret, required: false, credentialRole: .secret)
-        let manifest = PluginManifest(id: "app.upic.imgur", name: "Imgur", version: "0.1.6", publisher: "uPic",
-                                      fields: [authMode, clientID, accessToken])
+        let albumMode = PluginField(id: "albumMode", label: "Album", type: .choice, required: false, defaultValue: "none")
+        let album = PluginField(id: "album", label: "Album ID or Name", type: .text, required: false)
+        let albumPrivacy = PluginField(id: "albumPrivacy", label: "Album Privacy", type: .choice, required: false, defaultValue: "hidden")
+        let manifest = PluginManifest(
+            id: "app.upic.imgur", name: "Imgur", version: "1.1.0", publisher: "uPic",
+            fields: [authMode, clientID, clientSecret, refreshToken, accessToken, albumMode, album, albumPrivacy]
+        )
         let package = PluginPackage(manifest: manifest, directory: URL(fileURLWithPath: "/tmp/imgur"), isBundled: true)
+        let imgurService = StorageService.presets.first { $0.id == "imgur" }
 
-        let defaultConfig = ["authMode": "clientID"]
+        let defaultConfig = ["authMode": "clientID", "albumMode": "none"]
         #expect(DestinationFieldPolicy.visibleSecretFields(for: package, pluginID: "app.upic.imgur", values: defaultConfig).map(\.id) == ["clientID"])
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: imgurService, values: defaultConfig).map(\.id) == ["authMode", "albumMode"])
         #expect(DestinationFieldPolicy.isFieldRequired(clientID, pluginID: "app.upic.imgur", configuration: defaultConfig))
         #expect(!DestinationFieldPolicy.isFieldRequired(accessToken, pluginID: "app.upic.imgur", configuration: defaultConfig))
+        #expect(!DestinationFieldPolicy.isFieldRequired(album, pluginID: "app.upic.imgur", configuration: defaultConfig))
 
-        let tokenConfig = ["authMode": "accessToken"]
+        let tokenConfig = ["authMode": "accessToken", "albumMode": "id"]
         #expect(DestinationFieldPolicy.visibleSecretFields(for: package, pluginID: "app.upic.imgur", values: tokenConfig).map(\.id) == ["accessToken"])
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: imgurService, values: tokenConfig).map(\.id) == ["authMode", "albumMode", "album"])
         #expect(!DestinationFieldPolicy.isFieldRequired(clientID, pluginID: "app.upic.imgur", configuration: tokenConfig))
         #expect(DestinationFieldPolicy.isFieldRequired(accessToken, pluginID: "app.upic.imgur", configuration: tokenConfig))
+        #expect(DestinationFieldPolicy.isFieldRequired(album, pluginID: "app.upic.imgur", configuration: tokenConfig))
+
+        let refreshConfig = ["authMode": "refreshToken", "albumMode": "title"]
+        #expect(DestinationFieldPolicy.visibleSecretFields(for: package, pluginID: "app.upic.imgur", values: refreshConfig).map(\.id) == ["clientID", "clientSecret", "refreshToken"])
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: imgurService, values: refreshConfig).map(\.id) == ["authMode", "albumMode", "album", "albumPrivacy"])
+        #expect(DestinationFieldPolicy.isFieldRequired(clientID, pluginID: "app.upic.imgur", configuration: refreshConfig))
+        #expect(DestinationFieldPolicy.isFieldRequired(clientSecret, pluginID: "app.upic.imgur", configuration: refreshConfig))
+        #expect(DestinationFieldPolicy.isFieldRequired(refreshToken, pluginID: "app.upic.imgur", configuration: refreshConfig))
+        #expect(!DestinationFieldPolicy.isFieldRequired(accessToken, pluginID: "app.upic.imgur", configuration: refreshConfig))
+        #expect(DestinationFieldPolicy.isFieldRequired(album, pluginID: "app.upic.imgur", configuration: refreshConfig))
     }
 
     @Test func r2HidesAutoRegionWhilePreservingCustomRegion() {

@@ -156,6 +156,7 @@ Declare any optional runtime capabilities in `manifest.json` under `requiredCapa
 | Capability | Purpose | Spec |
 | --- | --- | --- |
 | `upload.naming` | Client-controlled `filename` or `objectKey` via `fileSaveCapability` | [FILE-SAVING.md](docs/FILE-SAVING.md) |
+| `upload.steps` | Bounded pre-upload HTTPS preparation steps (up to 4, e.g. OAuth2 token refresh or album lookup/creation) | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |
 | `metadata.localization` | Bundled `locales/*.json` UI translations | [LOCALIZATION.md](docs/LOCALIZATION.md) |
 | `config.multiline` | Multiline `text` / `secret` editor fields (e.g. PEM, JSON) | [MULTILINE.md](docs/MULTILINE.md) |
 | `object.delete` | Remote deletion hooks (`prepareDelete` / `finishDelete`) | [OBJECT-DELETE.md](docs/OBJECT-DELETE.md) |

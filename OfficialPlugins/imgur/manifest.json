@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
+  "version": "1.1.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -22,6 +22,10 @@
         {
           "value": "accessToken",
           "label": "Access Token（账号）"
+        },
+        {
+          "value": "refreshToken",
+          "label": "Refresh Token（自动刷新）"
         }
       ]
     },
@@ -30,21 +34,89 @@
       "label": "Client ID",
       "type": "secret",
       "required": false,
-      "help": "使用 Client ID 认证时填写。",
+      "help": "使用 Client ID 或 Refresh Token 认证时填写。",
       "credentialRole": "identifier"
+    },
+    {
+      "id": "clientSecret",
+      "label": "Client Secret",
+      "type": "secret",
+      "required": false,
+      "help": "使用 Refresh Token 自动刷新时填写。",
+      "credentialRole": "secret"
+    },
+    {
+      "id": "refreshToken",
+      "label": "Refresh Token",
+      "type": "secret",
+      "required": false,
+      "help": "使用 Refresh Token 自动刷新时填写，每次上传前自动换取新的 Access Token。",
+      "credentialRole": "secret"
     },
     {
       "id": "accessToken",
       "label": "Access Token",
       "type": "secret",
       "required": false,
-      "help": "使用 Access Token 认证时填写，不支持自动刷新。",
+      "help": "使用固定 Access Token 认证时填写；如需自动续期请改用 Refresh Token。",
       "credentialRole": "secret"
+    },
+    {
+      "id": "albumMode",
+      "label": "相册设置",
+      "type": "choice",
+      "required": false,
+      "defaultValue": "none",
+      "help": "按名称查找或创建相册仅支持账号认证（Access Token 或 Refresh Token）。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不指定相册"
+        },
+        {
+          "value": "id",
+          "label": "按相册 ID"
+        },
+        {
+          "value": "title",
+          "label": "按相册名称（自动查找或创建）"
+        }
+      ]
+    },
+    {
+      "id": "album",
+      "label": "相册 ID 或名称",
+      "type": "text",
+      "required": false,
+      "placeholder": "例如 abc1234 或 uPic 上传记录",
+      "help": "按 ID 模式填相册 ID（匿名模式可填相册 deletehash）；按名称模式填相册标题，不存在时自动创建。"
+    },
+    {
+      "id": "albumPrivacy",
+      "label": "新建相册可见性",
+      "type": "choice",
+      "required": false,
+      "defaultValue": "hidden",
+      "help": "仅在按相册名称自动创建新相册时生效。",
+      "options": [
+        {
+          "value": "hidden",
+          "label": "仅凭链接可见（Hidden）"
+        },
+        {
+          "value": "public",
+          "label": "公开（Public）"
+        },
+        {
+          "value": "secret",
+          "label": "私密（Secret）"
+        }
+      ]
     }
   ],
   "id": "app.upic.imgur",
   "name": "Imgur",
-  "description": "匿名上传图片，或使用访问令牌上传到 Imgur 账号。",
+  "description": "匿名或账号上传图片到 Imgur，支持 Refresh Token 自动刷新与指定相册上传。",
   "homepage": "https://apidocs.imgur.com/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.imgur.json",
   "defaultLocale": "zh-Hans",
@@ -53,6 +125,7 @@
     "zh-Hans": "locales/zh-Hans.json"
   },
   "requiredCapabilities": [
-    "metadata.localization"
+    "metadata.localization",
+    "upload.steps"
   ]
 }

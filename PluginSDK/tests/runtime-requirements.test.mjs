@@ -19,7 +19,8 @@ test('legacy declarations remain compatible and requirements use protocol 2 to f
     assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities }));
   }
   assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: ['crypto.sha512'] }), /protocol sdkVersion 2/);
-  assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: ['crypto.sha384', 'crypto.sha512'] }));
+  assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: ['upload.steps'] }), /protocol sdkVersion 2/);
+  assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: ['crypto.sha384', 'crypto.sha512', 'upload.steps'] }));
   for (const sdkVersion of [0, 3, 99, '2', null, undefined]) assert.throws(() => validateRuntimeRequirements({ sdkVersion }), /protocol/);
 });
 

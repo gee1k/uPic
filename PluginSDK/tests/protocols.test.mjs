@@ -168,7 +168,7 @@ const expectedCapabilities = {
   cos: ['upload.naming', 'metadata.localization', 'object.delete'],
   qiniu: ['upload.naming', 'metadata.localization', 'object.delete'],
   see: ['metadata.localization'],
-  imgur: ['metadata.localization'],
+  imgur: ['metadata.localization', 'upload.steps'],
   github: ['upload.naming', 'metadata.localization', 'object.delete'],
   lsky: ['metadata.localization', 'object.delete'],
   webdav: ['upload.naming', 'metadata.localization', 'object.delete'],
@@ -296,9 +296,20 @@ test('S.EE uses documented raw API key and returns data.url instead of share pag
   assert.equal(plugin.finishUpload({ ...ctx, prepared,
     response: response({ code: 0, data: { url: 'https://cdn.example/a.png' } }) }).remoteID, undefined);
 });
-test('Imgur Client-ID and Bearer use separate secrets, no refresh/client-secret assumption', async () => {
+test('Imgur supports Client-ID, Access Token, OAuth2 Refresh Token renewal, and album targeting', async () => {
   const plugin = await load('imgur'), ctx = context();
   assert.equal(plugin.prepareUpload(ctx).headers.Authorization, 'Client-ID test-client');
+  assert.equal(plugin.prepareUpload(ctx).body.fields.album, undefined);
+
+  // Anonymous Client-ID mode supports explicit album ID / deletehash, rejects title lookup.
+  const anonAlbum = context();
+  anonAlbum.config.albumMode = 'id';
+  anonAlbum.config.album = 'anonDeleteHash123';
+  assert.equal(plugin.prepareUpload(anonAlbum).body.fields.album, 'anonDeleteHash123');
+  anonAlbum.config.albumMode = 'title';
+  assert.throws(() => plugin.prepareUpload(anonAlbum), /Access Token or Refresh Token/);
+
+  // Static Access Token mode (no album / by ID).
   ctx.config.authMode = 'accessToken';
   assert.throws(() => plugin.prepareUpload(ctx), /accessToken is required/);
   ctx.secrets.accessToken = 'test-token';
@@ -309,6 +320,71 @@ test('Imgur Client-ID and Bearer use separate secrets, no refresh/client-secret 
   assert.equal(prepared.idempotent, false);
   assert.deepEqual(plain(plugin.finishUpload({ ...ctx, prepared, response: response({ success: true, data: { id: 'abc', link: 'https://i.imgur.com/abc.png', deletehash: 'sensitive-delete-key' } }) })),
     { url: 'https://i.imgur.com/abc.png', remoteID: 'abc' });
+
+  // Refresh Token + Album Name (existing album found).
+  const refreshCtx = context();
+  refreshCtx.config.authMode = 'refreshToken';
+  refreshCtx.config.albumMode = 'title';
+  refreshCtx.config.album = 'uPic 上传记录';
+  refreshCtx.config.albumPrivacy = 'public';
+  assert.throws(() => plugin.prepareUpload(refreshCtx), /clientSecret is required/);
+  refreshCtx.secrets.clientSecret = 'test-secret';
+  assert.throws(() => plugin.prepareUpload(refreshCtx), /refreshToken is required/);
+  refreshCtx.secrets.refreshToken = 'test-refresh';
+
+  const step0 = plugin.prepareUpload(refreshCtx);
+  assert.equal(step0.nextRequest.method, 'POST');
+  assert.equal(step0.nextRequest.url, 'https://api.imgur.com/oauth2/token');
+  assert.match(step0.nextRequest.body, /grant_type=refresh_token/);
+  assert.match(step0.nextRequest.body, /client_id=test-client/);
+  assert.match(step0.nextRequest.body, /client_secret=test-secret/);
+  assert.match(step0.nextRequest.body, /refresh_token=test-refresh/);
+
+  const step1 = plugin.prepareUpload({
+    ...refreshCtx,
+    step: { index: 1, state: step0.state, response: response({ access_token: 'fresh-access-1', token_type: 'bearer' }) },
+  });
+  assert.equal(step1.nextRequest.method, 'GET');
+  assert.equal(step1.nextRequest.url, 'https://api.imgur.com/3/account/me/albums');
+  assert.equal(step1.nextRequest.headers.Authorization, 'Bearer fresh-access-1');
+
+  const hitUpload = plugin.prepareUpload({
+    ...refreshCtx,
+    step: {
+      index: 2,
+      state: step1.state,
+      response: response({ success: true, data: [{ id: 'other1', title: 'Other' }, { id: 'alb42', title: 'uPic 上传记录' }] }),
+    },
+  });
+  assert.equal(hitUpload.url, 'https://api.imgur.com/3/image');
+  assert.equal(hitUpload.headers.Authorization, 'Bearer fresh-access-1');
+  assert.equal(hitUpload.body.fields.album, 'alb42');
+
+  // Refresh Token + Album Name (missing album -> auto-create -> upload).
+  const step2Create = plugin.prepareUpload({
+    ...refreshCtx,
+    step: { index: 2, state: step1.state, response: response({ success: true, data: [{ id: 'other1', title: 'Other' }] }) },
+  });
+  assert.equal(step2Create.nextRequest.method, 'POST');
+  assert.equal(step2Create.nextRequest.url, 'https://api.imgur.com/3/album');
+  assert.equal(step2Create.nextRequest.headers.Authorization, 'Bearer fresh-access-1');
+  assert.match(step2Create.nextRequest.body, /privacy=public/);
+  assert.match(step2Create.nextRequest.body, /title=uPic/);
+
+  const createdUpload = plugin.prepareUpload({
+    ...refreshCtx,
+    step: { index: 3, state: step2Create.state, response: response({ success: true, data: { id: 'newAlb99' } }) },
+  });
+  assert.equal(createdUpload.url, 'https://api.imgur.com/3/image');
+  assert.equal(createdUpload.headers.Authorization, 'Bearer fresh-access-1');
+  assert.equal(createdUpload.body.fields.album, 'newAlb99');
+
+  // OAuth failure never reflects provider body.
+  assert.throws(
+    () => plugin.prepareUpload({ ...refreshCtx, step: { index: 1, state: step0.state, response: response('SECRET_OAUTH_ERR', 401) } }),
+    error => !error.message.includes('SECRET_OAUTH_ERR')
+  );
+
   ctx.file.mimeType = 'application/pdf';
   assert.throws(() => plugin.prepareUpload(ctx), /images only/);
 });

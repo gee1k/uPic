@@ -55,6 +55,7 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     public var fileSaveCapability: FileSaveCapability?
     public var effectiveFileSaveCapability: FileSaveCapability { fileSaveCapability ?? .serverAssigned }
     public var supportsRemoteDelete: Bool { requiredCapabilities?.contains("object.delete") == true }
+    public var supportsUploadSteps: Bool { requiredCapabilities?.contains("upload.steps") == true }
     public var publisher: String
     public var description: String
     /// BCP-47 language of the inline display copy. Required when catalogs are declared.
@@ -111,6 +112,15 @@ public struct UploadFileInfo: Codable, Equatable, Sendable {
     }
 }
 
+public struct PluginStepContext: Codable, Equatable, Sendable {
+    public var index: Int
+    public var state: String?
+    public var response: PluginResponse
+    public init(index: Int, state: String? = nil, response: PluginResponse) {
+        self.index = index; self.state = state; self.response = response
+    }
+}
+
 public struct PluginContext: Codable, Sendable {
     public var config: [String: String]
     public var secrets: [String: String]
@@ -119,11 +129,14 @@ public struct PluginContext: Codable, Sendable {
     public var objectKey: String
     public var timestamp: String
     public var nowSeconds: Int64
+    /// Present only on subsequent `prepareUpload` turns after a `upload.steps` host HTTP step.
+    public var step: PluginStepContext?
     public init(config: [String: String], secrets: [String: String], file: UploadFileInfo,
-                objectKey: String, now: Date = .now) {
+                objectKey: String, now: Date = .now, step: PluginStepContext? = nil) {
         self.config = config; self.secrets = secrets; self.file = file; self.objectKey = objectKey
         self.timestamp = ISO8601DateFormatter().string(from: now)
         self.nowSeconds = Int64(now.timeIntervalSince1970)
+        self.step = step
     }
 }
 
@@ -139,6 +152,29 @@ public struct UploadBody: Codable, Equatable, Sendable {
     public init(kind: Kind, fields: [String: String]? = nil, fileField: String? = nil) {
         self.kind = kind; self.fields = fields; self.fileField = fileField
     }
+}
+
+public struct PreparedStepRequest: Codable, Equatable, Sendable {
+    public var method: String
+    public var url: String
+    public var headers: [String: String]
+    public var body: String?
+    public init(method: String, url: String, headers: [String: String] = [:], body: String? = nil) {
+        self.method = method; self.url = url; self.headers = headers; self.body = body
+    }
+    private enum CodingKeys: String, CodingKey { case method, url, headers, body }
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        method = try values.decode(String.self, forKey: .method)
+        url = try values.decode(String.self, forKey: .url)
+        headers = try values.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+        body = try values.decodeIfPresent(String.self, forKey: .body)
+    }
+}
+
+public enum PluginPrepareOutcome: Equatable, Sendable {
+    case upload(PreparedUpload)
+    case request(PreparedStepRequest, state: String?)
 }
 
 public struct PreparedPreflightRequest: Codable, Equatable, Sendable {
@@ -238,6 +274,7 @@ public struct DeleteResult: Codable, Equatable, Sendable {
 
 public protocol PluginExecuting: Sendable {
     func prepare(plugin: PluginPackage, context: PluginContext) async throws -> PreparedUpload
+    func prepareStep(plugin: PluginPackage, context: PluginContext) async throws -> PluginPrepareOutcome
     func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload,
                 response: PluginResponse) async throws -> UploadResult
     func prepareDelete(plugin: PluginPackage, context: DeleteContext) async throws -> PreparedDelete
@@ -246,6 +283,9 @@ public protocol PluginExecuting: Sendable {
 }
 
 public extension PluginExecuting {
+    func prepareStep(plugin: PluginPackage, context: PluginContext) async throws -> PluginPrepareOutcome {
+        try await .upload(prepare(plugin: plugin, context: context))
+    }
     func prepareDelete(plugin: PluginPackage, context: DeleteContext) async throws -> PreparedDelete {
         throw UPicError.message(L10n.tr("此存储服务插件不支持删除远端文件。"))
     }

@@ -24,13 +24,44 @@ public struct QuickJSPluginRuntime: PluginExecuting {
     public init(catalog: PluginCatalog, limits: PluginRuntimeLimits = .default) {
         self.catalog = catalog; self.limits = limits
     }
+    private struct PreparedStepEnvelope: Decodable {
+        let nextRequest: PreparedStepRequest
+        let state: String?
+    }
+
     public func prepare(plugin: PluginPackage, context: PluginContext) async throws -> PreparedUpload {
+        switch try await prepareStep(plugin: plugin, context: context) {
+        case .upload(let prepared):
+            return prepared
+        case .request:
+            throw PluginFailure.invalidRequest
+        }
+    }
+
+    public func prepareStep(plugin: PluginPackage, context: PluginContext) async throws -> PluginPrepareOutcome {
         let data = try await invoke(plugin: plugin, hook: "prepareUpload", input: JSONEncoder().encode(context))
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           object["nextRequest"] != nil {
+            guard plugin.manifest.supportsUploadSteps else {
+                throw PluginFailure.unsupportedCapabilities(["upload.steps"])
+            }
+            guard object["url"] == nil, object["body"] == nil else {
+                throw PluginFailure.invalidRequest
+            }
+            let envelope: PreparedStepEnvelope
+            do { envelope = try JSONDecoder().decode(PreparedStepEnvelope.self, from: data) }
+            catch { throw PluginFailure.executionFailed }
+            if let state = envelope.state, state.utf8.count > 65_536 {
+                throw PluginFailure.resourceLimit
+            }
+            try PluginNetworkPolicy.validate(envelope.nextRequest, plugin: plugin, configuration: context.config)
+            return .request(envelope.nextRequest, state: envelope.state)
+        }
         let prepared: PreparedUpload
         do { prepared = try JSONDecoder().decode(PreparedUpload.self, from: data) }
         catch { throw PluginFailure.executionFailed }
         try PluginNetworkPolicy.validate(prepared, plugin: plugin, configuration: context.config)
-        return prepared
+        return .upload(prepared)
     }
     private struct FinishUploadPayload: Encodable {
         let config: [String: String]

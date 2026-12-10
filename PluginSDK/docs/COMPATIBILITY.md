@@ -17,6 +17,7 @@
 | 能力名称 | 宿主提供的能力 | 说明 |
 | --- | --- | --- |
 | `upload.naming` | 按目标目录/命名规则生成上传文件名或完整对象键（`fileSaveCapability`） | [FILE-SAVING.md](FILE-SAVING.md) |
+| `upload.steps` | 上传前最多 4 次有界 HTTPS 准备步骤（如 OAuth2 `refresh_token` 续期、按名称查询/创建相册），由宿主同步重入 `prepareUpload` 并校验 `allowedHosts` / `endpointFields` | [types.d.ts](../types.d.ts) |
 | `metadata.localization` | 插件包自带的静态多语言显示文案（`locales/*.json`） | [LOCALIZATION.md](LOCALIZATION.md) |
 | `config.multiline` | `text` / `secret` 字段的原生多行编辑与原样保存（`multiline: true`） | [MULTILINE.md](MULTILINE.md) |
 | `object.delete` | 可选远端对象删除钩子 `prepareDelete` / `finishDelete` | [OBJECT-DELETE.md](OBJECT-DELETE.md) |

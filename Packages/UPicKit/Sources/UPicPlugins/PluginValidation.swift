@@ -142,6 +142,19 @@ public enum PluginNetworkPolicy {
         if let result = prepared.resultURL { try validateResultURL(result) }
     }
 
+    public static func validate(_ step: PreparedStepRequest, plugin: PluginPackage,
+                                configuration: [String: String]) throws {
+        guard ["GET", "POST", "PUT", "PATCH"].contains(step.method),
+              step.headers.count <= 64, step.url.utf8.count <= 8192,
+              hasNoForbiddenRawURLCharacters(step.url),
+              let url = URL(string: step.url) else { throw PluginFailure.invalidRequest }
+        try validate(url: url, plugin: plugin, configuration: configuration)
+        try validateHeaders(step.headers, url: url)
+        if let body = step.body {
+            guard body.utf8.count <= 262_144 else { throw PluginFailure.resourceLimit }
+        }
+    }
+
     public static func validate(_ prepared: PreparedDelete, plugin: PluginPackage,
                                 configuration: [String: String]) throws {
         guard ["DELETE", "POST"].contains(prepared.method),

@@ -11,7 +11,7 @@ import UPicDomain
         ("cos", "app.upic.cos", "1.0.1"),
         ("custom-http", "app.upic.custom-http", "1.0.1"),
         ("github", "app.upic.github", "1.0.1"),
-        ("imgur", "app.upic.imgur", "1.0.1"),
+        ("imgur", "app.upic.imgur", "1.1.0"),
         ("lsky", "app.upic.lsky", "1.0.1"),
         ("oss", "app.upic.oss", "1.0.1"),
         ("qiniu", "app.upic.qiniu", "1.0.0"),

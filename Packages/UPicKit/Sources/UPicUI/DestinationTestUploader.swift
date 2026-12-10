@@ -166,7 +166,13 @@ struct DestinationTestUploader: Sendable {
             objectKey: location.objectKey,
             now: currentDate
         )
-        let prepared = try await runtime.prepare(plugin: plugin, context: context)
+        let prepared = try await PluginUploadStepper.prepare(
+            plugin: plugin,
+            context: context,
+            runtime: runtime,
+            authorize: { try await authorize(plugin) },
+            send: { req in try await httpExecutor(req, nil) }
+        )
         try PluginNetworkPolicy.validate(prepared, plugin: plugin, configuration: splitConfig.values)
         try Task.checkCancellation()
 

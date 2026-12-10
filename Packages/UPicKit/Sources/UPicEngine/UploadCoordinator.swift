@@ -20,6 +20,7 @@ public actor UploadCoordinator {
     private let runtime: any PluginExecuting
     private let checkpoints: any UploadCheckpointing
     private let fileActivity: FileRuntimeActivity.Factory
+    private let stepExecutor: @Sendable (URLRequest) async throws -> PluginResponse
     public nonisolated let transfer: NativeTransfer
     private var processing: Set<UUID> = []
     private var processingTasks: [UUID: Task<Void, Never>] = [:]
@@ -46,12 +47,14 @@ public actor UploadCoordinator {
                 transfer: NativeTransfer,
                 checkpoints: any UploadCheckpointing = MemoryUploadCheckpointStore(),
                 executionScope: UploadExecutionScope = .library,
-                fileActivity: @escaping FileRuntimeActivity.Factory = FileRuntimeActivity.begin) {
+                fileActivity: @escaping FileRuntimeActivity.Factory = FileRuntimeActivity.begin,
+                stepExecutor: (@Sendable (URLRequest) async throws -> PluginResponse)? = nil) {
         self.store = store; self.catalog = catalog; self.runtime = runtime
         self.transfer = transfer
         self.checkpoints = checkpoints
         self.executionScope = executionScope
         self.fileActivity = fileActivity
+        self.stepExecutor = stepExecutor ?? { try await NoRedirectHTTPClient.send($0) }
         transfer.setProgressHandler { [weak self] id, progress in
             Task { await self?.updateProgress(id, progress) }
         }
@@ -631,7 +634,13 @@ public actor UploadCoordinator {
                 guard [.queued, .preparing].contains(admittedState) else {
                     throw UPicError.message(L10n.tr("无法确认此次上传是否已完成，请检查远端文件后再决定是否重试。"))
                 }
-                prepared = try await runtime.prepare(plugin: package, context: context)
+                prepared = try await PluginUploadStepper.prepare(
+                    plugin: package,
+                    context: context,
+                    runtime: runtime,
+                    authorize: { [catalog] in try await catalog.requireExecutionAuthorization(for: package) },
+                    send: stepExecutor
+                )
                 try Task.checkCancellation()
                 // Persist .preparing + hasCheckpoint=true before writing to Keychain so an
                 // interrupted upload always recovers its checkpoint instead of colliding on retry.

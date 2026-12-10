@@ -269,8 +269,21 @@ enum DestinationFieldPolicy {
 
     static func visibleConnectionFields(for fields: [PluginField], service: StorageService?,
                                         values: [String: String]) -> [PluginField] {
-        fields.filter {
-            $0.type != .secret && !($0.id == "region" && service?.id == "r2" && values["region"] == "auto")
+        fields.filter { field in
+            guard field.type != .secret else { return false }
+            if field.id == "region" && service?.id == "r2" && values["region"] == "auto" {
+                return false
+            }
+            if service?.pluginID == "app.upic.imgur" {
+                let albumMode = values["albumMode"] ?? "none"
+                if field.id == "album" {
+                    return albumMode == "id" || albumMode == "title"
+                }
+                if field.id == "albumPrivacy" {
+                    return albumMode == "title"
+                }
+            }
+            return true
         }
     }
 
@@ -290,7 +303,14 @@ enum DestinationFieldPolicy {
                                     configuration: [String: String]) -> Bool {
         guard field.type == .secret else { return false }
         if pluginID == "app.upic.imgur" {
-            return field.id == (configuration["authMode"] == "accessToken" ? "accessToken" : "clientID")
+            switch configuration["authMode"] {
+            case "accessToken":
+                return field.id == "accessToken"
+            case "refreshToken":
+                return field.id == "clientID" || field.id == "clientSecret" || field.id == "refreshToken"
+            default:
+                return field.id == "clientID"
+            }
         }
         return true
     }
@@ -298,6 +318,15 @@ enum DestinationFieldPolicy {
     static func isFieldRequired(_ field: PluginField, pluginID: String,
                                 configuration: [String: String]) -> Bool {
         if field.required { return true }
-        return pluginID == "app.upic.imgur" && isActiveSecretField(field, pluginID: pluginID, configuration: configuration)
+        if pluginID == "app.upic.imgur" {
+            if isActiveSecretField(field, pluginID: pluginID, configuration: configuration) {
+                return true
+            }
+            if field.id == "album" {
+                let albumMode = configuration["albumMode"] ?? "none"
+                return albumMode == "id" || albumMode == "title"
+            }
+        }
+        return false
     }
 }

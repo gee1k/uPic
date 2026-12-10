@@ -1,7 +1,7 @@
 /** Hook ABI 1, used by manifest protocols 1 and 2. JSON values cross the native/JavaScript boundary. */
 
 /** Native additions explicitly enforced by manifest protocol 2; these grant no permissions. */
-export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization' | 'object.delete';
+export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization' | 'object.delete' | 'upload.steps';
 
 /** Service-controlled naming, a client-chosen basename, or a complete decoded object key. */
 export type UPicFileSaveCapability = 'serverAssigned' | 'filename' | 'objectKey';
@@ -263,6 +263,16 @@ export interface UPicFileInfo {
   md5: string;
 }
 
+/** Result of one host-mediated `upload.steps` preparation request delivered to the next prepareUpload turn. */
+export interface UPicStepContext {
+  /** 1-based step index of the completed preparation request. */
+  index: number;
+  /** Optional opaque UTF-8 state string returned alongside the previous nextRequest (max 65536 bytes). */
+  state?: string;
+  /** Bounded HTTP response returned by the host for the previous nextRequest. */
+  response: UPicResponse;
+}
+
 /** Immutable task input; hooks can run in different fresh JavaScript instances. */
 export interface UPicContext {
   /** Ordinary manifest configuration values; supplied values are strings, optional keys may be absent. */
@@ -277,6 +287,28 @@ export interface UPicContext {
   timestamp: string;
   /** Task clock in Unix seconds; use instead of Date.now() for deterministic signing. */
   nowSeconds: number;
+  /** Present on subsequent prepareUpload turns after a host-mediated `upload.steps` HTTP request. */
+  step?: UPicStepContext;
+}
+
+/** One bounded host-mediated preparation HTTP request (requires protocol 2 capability upload.steps). */
+export interface UPicStepRequest {
+  /** Permitted preparation method. */
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  url: string;
+  /** Explicit request headers. */
+  headers: Record<string, string>;
+  /** Optional UTF-8 request body (at most 262144 bytes). */
+  body?: string;
+}
+
+/** Intermediate preparation result requesting one bounded host HTTP step before the final upload transfer. */
+export interface UPicPreparedStep {
+  /** Bounded HTTP request executed by the native host with redirects disabled. */
+  nextRequest: UPicStepRequest;
+  /** Optional opaque UTF-8 state string echoed back on ctx.step.state in the next turn (max 65536 bytes). */
+  state?: string;
 }
 
 /** Optional pre-upload setup request executed before the main transfer (for example WebDAV MKCOL). */
@@ -339,12 +371,13 @@ export interface UPicFinishContext extends UPicContext {
 }
 
 /**
- * Prepare one synchronous JSON request. No I/O, promises, mutable cross-hook state or file access.
+ * Prepare one synchronous JSON request (or an intermediate `upload.steps` request when declared).
+ * No I/O, promises, mutable cross-hook state or file access.
  * @param ctx Immutable host task snapshot.
- * @returns Request plan executed and persisted by the host.
+ * @returns Request plan executed and persisted by the host, or an intermediate `upload.steps` request.
  * @throws A fixed, safe user-facing Error when configuration cannot produce a request.
  */
-export type UPicPrepareUpload = (ctx: UPicContext) => UPicPreparedUpload;
+export type UPicPrepareUpload = (ctx: UPicContext) => UPicPreparedUpload | UPicPreparedStep;
 /**
  * Interpret the response synchronously; this may run in a fresh VM after process restart.
  * @param ctx Original context, request and received response.
@@ -555,7 +588,7 @@ declare global {
   /** Host-injected capability; the SDK does not replace or extend it. */
   const uPic: UPicHost;
   /** Standalone ABI entry generated from the plugin's ESM export. */
-  function prepareUpload(ctx: UPicContext): UPicPreparedUpload;
+  function prepareUpload(ctx: UPicContext): UPicPreparedUpload | UPicPreparedStep;
   /** Standalone ABI completion entry; never returns a Promise. */
   function finishUpload(ctx: UPicFinishContext): UPicResult;
 }
