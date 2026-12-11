@@ -67,7 +67,7 @@ struct FileSaveOptionsEditor: View {
                             }
                         }
                         if options.directoryMode == .custom {
-                            IOSFormDivider(hasLeadingIcon: true)
+                            IOSFormDivider()
                             iosTemplateField(
                                 L10n.tr("目录模板"),
                                 text: $options.directoryTemplate,
@@ -75,7 +75,7 @@ struct FileSaveOptionsEditor: View {
                                 kind: .directory
                             )
                         }
-                        IOSFormDivider(hasLeadingIcon: true)
+                        IOSFormDivider(hasLeadingIcon: options.directoryMode != .custom)
                     }
                     IOSFormMenuPickerRow(
                         title: L10n.tr("文件命名"),
@@ -91,7 +91,7 @@ struct FileSaveOptionsEditor: View {
                         }
                     }
                     if options.nameMode == .custom {
-                        IOSFormDivider(hasLeadingIcon: true)
+                        IOSFormDivider()
                         iosTemplateField(
                             L10n.tr("名称模板"),
                             text: $options.nameTemplate,
@@ -99,24 +99,22 @@ struct FileSaveOptionsEditor: View {
                             kind: .name
                         )
                     }
-                    IOSFormDivider()
-                    preview
-                        .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
-                        .padding(.vertical, 12)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.tr("以“旅行照片.jpg”为例"))
+                VStack(alignment: .leading, spacing: 6) {
+                    preview
                     if options.nameMode == .custom {
                         Text(L10n.tr("扩展名会按实际上传格式自动补齐。"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     if mayReplaceExistingFile {
                         Text(L10n.tr("同名文件可能被替换。使用随机名称或随机后缀可减少重名。"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                             .accessibilityIdentifier("destination.fileSave.overwriteHint")
                     }
                 }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
             }
@@ -382,64 +380,54 @@ struct FileSaveOptionsEditor: View {
         switch sampleLocation {
         case let .success(location):
             #if os(iOS)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: capability == .objectKey ? "folder" : "doc.text")
-                        .font(.caption2.weight(.semibold))
-                    Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
-                        .font(.caption.weight(.medium))
-                }
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.tr("以“旅行照片.jpg”为例："))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 Text(location.objectKey)
                     .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.primary.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(UPicTheme.elevatedSurface)
-                    )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
                     .accessibilityValue(location.objectKey)
                     .accessibilityIdentifier("destination.fileSave.preview")
             }
-            .padding(.vertical, 4)
             #else
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 5) {
-                    Image(systemName: capability == .objectKey ? "folder" : "doc.text")
-                        .font(.caption2.weight(.semibold))
-                    Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
-                        .font(.caption.weight(.medium))
-                }
-                .foregroundStyle(.secondary)
-                Text(location.objectKey)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(.primary)
+            HStack(alignment: .top, spacing: 12) {
+                Text(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                    .lineLimit(3)
+                    .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.primary.opacity(0.045))
-                    )
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
-                    .accessibilityValue(location.objectKey)
-                    .accessibilityIdentifier("destination.fileSave.preview")
-                Text(L10n.tr("以“旅行照片.jpg”为例"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(width: 116, alignment: .trailing)
+                    .padding(.top, 7)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(location.objectKey)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.045))
+                        )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(capability == .objectKey ? L10n.tr("保存位置预览") : L10n.tr("文件名预览"))
+                        .accessibilityValue(location.objectKey)
+                        .accessibilityIdentifier("destination.fileSave.preview")
+                    Text(L10n.tr("以“旅行照片.jpg”为例。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 30)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
-            .padding(.leading, 128)
-            .padding(.trailing, 30)
+            .padding(.top, 2)
             #endif
         case let .failure(error):
             HStack(alignment: .top, spacing: 8) {

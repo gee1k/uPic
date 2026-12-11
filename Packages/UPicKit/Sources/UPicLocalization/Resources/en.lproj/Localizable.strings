@@ -141,7 +141,8 @@
 "从网址安装" = "Install from URL";
 "从网址安装…" = "Install from URL…";
 "从网络链接转存…" = "Re-host from URL…";
-"以“旅行照片.jpg”为例" = "Example: “Travel Photo.jpg”";
+"以“旅行照片.jpg”为例。" = "Example: “Travel Photo.jpg”.";
+"以“旅行照片.jpg”为例：" = "Example for “Travel Photo.jpg”:";
 "任务已取消，远端文件可能已经存在。" = "Upload cancelled. The remote file may already exist.";
 "任务操作" = "Task Actions";
 "任务状态已改变，请刷新后重试。" = "The upload status changed. Refresh and try again.";
