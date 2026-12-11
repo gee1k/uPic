@@ -13,6 +13,16 @@ import UIKit
         if isFinished { field.text = "" }
     }
 
+    func focus(identifier: String) {
+        guard !isFinished else { return }
+        for field in fields.allObjects where field.accessibilityIdentifier == identifier {
+            if !field.isFirstResponder {
+                field.becomeFirstResponder()
+            }
+            return
+        }
+    }
+
     /// Clear native buffers before removing the sheet. Setting UITextField.text
     /// does not send editingChanged, so it never overwrites the saved model or
     /// SwiftUI draft. Keep secure entry enabled throughout dismissal.

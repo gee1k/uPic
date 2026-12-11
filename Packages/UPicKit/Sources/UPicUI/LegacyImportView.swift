@@ -80,6 +80,9 @@ struct LegacyImportView: View {
     @State private var existingItemCountInPreview = 0
     @State private var didAutoLoad = false
     @State private var registeredErrorPresenter = false
+    #if !os(macOS)
+    @State private var showingEpochOptions = false
+    #endif
 
     private var isLoadingOrImporting: Bool { busy || cleaningUp || readTask != nil || previewTask != nil }
 
@@ -340,234 +343,299 @@ struct LegacyImportView: View {
     #endif
 
     #if !os(macOS)
+    private var epochDisplayLabel: String {
+        switch epoch {
+        case "unix": L10n.tr("Unix · 1970 年")
+        case "apple": L10n.tr("Apple · 2001 年")
+        default: L10n.tr("不转换数字日期")
+        }
+    }
+
     private var formContent: some View {
-        Form {
-            if let onDeviceSummary {
-                onDeviceSection(summary: onDeviceSummary)
-            }
-            if let completed {
-                Section {
-                    Label(completed, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.callout)
+        ScrollView {
+            VStack(alignment: .leading, spacing: IOSFormStyle.sectionSpacing) {
+                if let onDeviceSummary {
+                    onDeviceSection(summary: onDeviceSummary)
                 }
-            }
-            if let error {
-                Section {
-                    Label(error, systemImage: "exclamationmark.circle.fill")
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                }
-            }
-            if isLoadingOrImporting {
-                Section {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text(cleaningUp ? L10n.tr("正在清理本机旧版数据…") : busy ? L10n.tr("正在导入…") : L10n.tr("正在读取旧版数据…")).foregroundStyle(.secondary)
+                if let completed {
+                    IOSFormCard(radius: IOSFormStyle.fieldRadius) {
+                        Label(completed, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                            .padding(.vertical, 12)
                     }
                 }
+                if let error {
+                    IOSFormCard(radius: IOSFormStyle.fieldRadius) {
+                        Label(error, systemImage: "exclamationmark.circle.fill")
+                            .foregroundStyle(.red)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                            .padding(.vertical, 12)
+                    }
+                }
+                if isLoadingOrImporting {
+                    IOSFormCard(radius: IOSFormStyle.fieldRadius) {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(UPicTheme.brandAzure)
+                            Text(cleaningUp ? L10n.tr("正在清理本机旧版数据…") : busy ? L10n.tr("正在导入…") : L10n.tr("正在读取旧版数据…"))
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                        .padding(.vertical, IOSFormStyle.rowVerticalPadding)
+                        .frame(maxWidth: .infinity, minHeight: IOSFormStyle.rowMinHeight, alignment: .leading)
+                    }
+                }
+                if source == .onDevice, let preview {
+                    previewSection(preview)
+                }
+                jsonFileSection(hasOnDeviceOption: onDeviceSummary != nil)
+                if source != .onDevice, let preview {
+                    previewSection(preview)
+                }
             }
-            if source == .onDevice, let preview {
-                previewSection(preview)
-            }
-            jsonFileSection(hasOnDeviceOption: onDeviceSummary != nil)
-            if source != .onDevice, let preview {
-                previewSection(preview)
-            }
-        }.formStyle(.grouped)
+            .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
+            .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+        }
+        .background(UPicTheme.canvasBackground.ignoresSafeArea())
     }
 
     @ViewBuilder
     private func onDeviceSection(summary: LegacyOnDeviceSummary) -> some View {
-        Section {
-            HStack(alignment: .top, spacing: 14) {
-                IOSTintedSymbolBadge(symbol: "arrow.down.doc.fill", color: UPicTheme.brandAzure, size: 46)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.tr("发现本机旧版 uPic 数据"))
-                        .font(.headline)
-                    Text(onDeviceDescription(for: summary))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.vertical, 4)
-
-            Button { loadOnDeviceData() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.body.weight(.semibold))
-                    Text(source == .onDevice ? L10n.tr("重新读取本机数据") : L10n.tr("读取本机旧版数据"))
-                        .font(.subheadline.weight(.semibold))
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 14, haptic: .mediumImpact))
-            .disabled(isLoadingOrImporting)
-            .padding(.vertical, 2)
-            .accessibilityIdentifier("legacyImport.readOnDevice")
-
-            if canOfferCleanup(for: summary) {
-                Button(role: .destructive) { confirmingCleanup = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "trash")
-                            .font(.subheadline.weight(.semibold))
-                        Text(cleanupButtonTitle(for: summary))
-                            .font(.subheadline.weight(.medium))
+        IOSFormSection {
+            IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top, spacing: 14) {
+                        IOSTintedSymbolBadge(symbol: "arrow.down.doc.fill", color: UPicTheme.brandAzure, size: 46)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L10n.tr("发现本机旧版 uPic 数据"))
+                                .font(.headline)
+                            Text(onDeviceDescription(for: summary))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, minHeight: 42)
-                    .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    Button { loadOnDeviceData() } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.body.weight(.semibold))
+                            Text(source == .onDevice ? L10n.tr("重新读取本机数据") : L10n.tr("读取本机旧版数据"))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(UPicTheme.brandGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(UPicTactileButtonStyle(.primaryHero, cornerRadius: 14, haptic: .mediumImpact))
+                    .disabled(isLoadingOrImporting)
+                    .accessibilityIdentifier("legacyImport.readOnDevice")
+
+                    if canOfferCleanup(for: summary) {
+                        Button(role: .destructive) { confirmingCleanup = true } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "trash")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(cleanupButtonTitle(for: summary))
+                                    .font(.subheadline.weight(.medium))
+                            }
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 14, haptic: .warning))
+                        .disabled(isLoadingOrImporting)
+                        .accessibilityIdentifier("legacyImport.cleanupOnDevice")
+                    }
                 }
-                .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 14, haptic: .warning))
-                .disabled(isLoadingOrImporting)
-                .padding(.vertical, 2)
-                .accessibilityIdentifier("legacyImport.cleanupOnDevice")
+                .padding(16)
             }
         }
     }
 
     @ViewBuilder
     private func jsonFileSection(hasOnDeviceOption: Bool) -> some View {
-        Section {
-            if !hasOnDeviceOption {
-                HStack(alignment: .top, spacing: 14) {
-                    IOSTintedSymbolBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 46)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.tr("带回旧版配置与历史"))
-                            .font(.headline)
-                        Text(L10n.tr("选择旧版导出的 JSON 备份，预览后再导入；已有项目会自动跳过。"))
+        IOSFormSection(hasOnDeviceOption ? L10n.tr("或从 JSON 文件导入") : nil) {
+            IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !hasOnDeviceOption {
+                        HStack(alignment: .top, spacing: 14) {
+                            IOSTintedSymbolBadge(symbol: "square.and.arrow.down.fill", color: .orange, size: 46)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.tr("带回旧版配置与历史"))
+                                    .font(.headline)
+                                Text(L10n.tr("选择旧版导出的 JSON 备份，预览后再导入；已有项目会自动跳过。"))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    } else {
+                        Text(L10n.tr("如果你在旧版导出过 JSON 备份，也可以从文件导入。"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                }
-                .padding(.vertical, 4)
-            } else {
-                Text(L10n.tr("如果你在旧版导出过 JSON 备份，也可以从文件导入。"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
 
-            Button { choosing = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.fill")
-                        .font(.body.weight(.semibold))
-                    Text(selectedFileName == nil ? L10n.tr("选择 JSON 文件…") : L10n.tr("重新选择文件…"))
-                        .font(.subheadline.weight(.semibold))
-                }
-                .foregroundStyle(UPicTheme.brandAzure)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(UPicTheme.brandAzure.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 14, haptic: .lightImpact))
-            .disabled(isLoadingOrImporting)
-            .padding(.vertical, 2)
-
-            if let selectedFileName {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.text.fill")
-                        .font(.caption)
+                    Button { choosing = true } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.fill")
+                                .font(.body.weight(.semibold))
+                            Text(selectedFileName == nil ? L10n.tr("选择 JSON 文件…") : L10n.tr("重新选择文件…"))
+                                .font(.subheadline.weight(.semibold))
+                        }
                         .foregroundStyle(UPicTheme.brandAzure)
-                    Text(selectedFileName)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(UPicTheme.brandAzure.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: 14, haptic: .lightImpact))
+                    .disabled(isLoadingOrImporting)
+
+                    if let selectedFileName {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.text.fill")
+                                .font(.caption)
+                                .foregroundStyle(UPicTheme.brandAzure)
+                            Text(selectedFileName)
+                                .font(.footnote.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
+                .padding(16)
             }
 
-            DisclosureGroup {
-                Picker(L10n.tr("数字日期的起点"), selection: $epoch) {
-                    Text(L10n.tr("不转换数字日期")).tag("auto")
-                    Text(L10n.tr("Unix · 1970 年")).tag("unix")
-                    Text(L10n.tr("Apple · 2001 年")).tag("apple")
-                }.disabled(isLoadingOrImporting)
-                Text(L10n.tr("通常无需调整。只有导出文件以数字保存日期时，才需要选择对应起点。"))
-                    .font(.caption).foregroundStyle(.secondary)
-            } label: {
-                HStack(spacing: 12) {
-                    IOSSettingsBadge(symbol: "calendar.badge.clock", color: .indigo, size: 28)
-                    Text(L10n.tr("日期格式（可选）"))
+            VStack(alignment: .leading, spacing: IOSFormStyle.surfaceToNoteSpacing) {
+                IOSFormCard(radius: showingEpochOptions ? IOSFormStyle.cardRadius : IOSFormStyle.fieldRadius) {
+                    IOSFormDisclosureRow(
+                        title: L10n.tr("日期格式（可选）"),
+                        isExpanded: $showingEpochOptions,
+                        symbol: "calendar.badge.clock"
+                    )
+                    if showingEpochOptions {
+                        IOSFormDivider(hasLeadingIcon: true)
+                        IOSFormMenuPickerRow(
+                            title: L10n.tr("数字日期的起点"),
+                            value: epochDisplayLabel
+                        ) {
+                            Picker(L10n.tr("数字日期的起点"), selection: $epoch) {
+                                Text(L10n.tr("不转换数字日期")).tag("auto")
+                                Text(L10n.tr("Unix · 1970 年")).tag("unix")
+                                Text(L10n.tr("Apple · 2001 年")).tag("apple")
+                            }
+                        }
+                        .disabled(isLoadingOrImporting)
+                    }
                 }
-            }
-        } header: {
-            if hasOnDeviceOption {
-                Text(L10n.tr("或从 JSON 文件导入"))
+                if showingEpochOptions {
+                    Text(L10n.tr("通常无需调整。只有导出文件以数字保存日期时，才需要选择对应起点。"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 6)
+                }
             }
         }
     }
 
+    private func iosPreviewStatRow(symbol: String, title: String, value: String, monospaced: Bool = false) -> some View {
+        HStack(spacing: IOSFormStyle.iconTextSpacing) {
+            IOSFormRowIcon(symbol: symbol)
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(monospaced ? .subheadline.monospacedDigit() : .subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+        .padding(.vertical, IOSFormStyle.rowVerticalPadding)
+        .frame(maxWidth: .infinity, minHeight: IOSFormStyle.rowMinHeight, alignment: .leading)
+    }
+
     @ViewBuilder
     private func previewSection(_ preview: LegacyImportPreview) -> some View {
-        Section {
-            if let sourceLabel = sourceDisplayLabel {
-                LabeledContent {
-                    Text(sourceLabel).foregroundStyle(.secondary).lineLimit(1)
-                } label: {
+        let existing = existingItemCountInPreview
+        IOSFormSection(L10n.tr("导入预览")) {
+            IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                if let sourceLabel = sourceDisplayLabel {
+                    iosPreviewStatRow(
+                        symbol: source == .onDevice ? "iphone.and.arrow.left.and.arrow.right" : "doc.text",
+                        title: L10n.tr("数据来源"),
+                        value: sourceLabel
+                    )
+                    IOSFormDivider(hasLeadingIcon: true)
+                }
+                iosPreviewStatRow(
+                    symbol: "externaldrive",
+                    title: L10n.tr("上传目标"),
+                    value: String(preview.destinations.count),
+                    monospaced: true
+                )
+                IOSFormDivider(hasLeadingIcon: true)
+                iosPreviewStatRow(
+                    symbol: "clock",
+                    title: L10n.tr("历史记录"),
+                    value: String(preview.records.count),
+                    monospaced: true
+                )
+                IOSFormDivider(hasLeadingIcon: true)
+                iosPreviewStatRow(
+                    symbol: "key",
+                    title: L10n.tr("访问凭据"),
+                    value: String(preview.credentialCount),
+                    monospaced: true
+                )
+                ForEach(preview.destinations.prefix(30)) { destination in
+                    let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
+                    let service = StorageService.identify(destination, plugin: plugin)
+                    IOSFormDivider()
                     HStack(spacing: 12) {
-                        IOSSettingsBadge(symbol: source == .onDevice ? "iphone.and.arrow.left.and.arrow.right" : "doc.text.fill", color: .gray, size: 28)
-                        Text(L10n.tr("数据来源"))
-                    }
-                }
-            }
-            LabeledContent {
-                Text(String(preview.destinations.count)).monospacedDigit().foregroundStyle(.secondary)
-            } label: {
-                HStack(spacing: 12) {
-                    IOSSettingsBadge(symbol: "externaldrive.fill", color: UPicTheme.brandAzure, size: 28)
-                    Text(L10n.tr("上传目标"))
-                }
-            }
-            LabeledContent {
-                Text(String(preview.records.count)).monospacedDigit().foregroundStyle(.secondary)
-            } label: {
-                HStack(spacing: 12) {
-                    IOSSettingsBadge(symbol: "clock.fill", color: .teal, size: 28)
-                    Text(L10n.tr("历史记录"))
-                }
-            }
-            LabeledContent {
-                Text(String(preview.credentialCount)).monospacedDigit().foregroundStyle(.secondary)
-            } label: {
-                HStack(spacing: 12) {
-                    IOSSettingsBadge(symbol: "key.fill", color: .orange, size: 28)
-                    Text(L10n.tr("访问凭据"))
-                }
-            }
-            ForEach(preview.destinations.prefix(30)) { destination in
-                let plugin = model.plugins.first { $0.manifest.id == destination.pluginID }
-                let service = StorageService.identify(destination, plugin: plugin)
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(UPicTheme.elevatedSurface)
-                            .frame(width: 38, height: 38)
-                        StorageServiceIcon(service: service, size: 24)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(destination.name).font(.body.weight(.medium))
-                        if let subtitle = previewSubtitle(for: destination, service: service) {
-                            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(UPicTheme.elevatedSurface)
+                                .frame(width: 38, height: 38)
+                            StorageServiceIcon(service: service, size: 24)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(destination.name).font(.body.weight(.medium))
+                            if let subtitle = previewSubtitle(for: destination, service: service) {
+                                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 2)
             }
-        } header: {
-            Text(L10n.tr("导入预览"))
         } footer: {
-            let existing = existingItemCountInPreview
             if existing > 0 {
                 Text(L10n.tr("其中 \(existing) 项已存在于当前资料库，导入时会自动跳过。"))
             }
         }
         if !preview.warnings.isEmpty {
-            Section(L10n.tr("需要核对")) {
-                ForEach(Array(preview.warnings.prefix(50).enumerated()), id: \.offset) {
-                    Text($0.element).font(.callout)
+            IOSFormSection(L10n.tr("需要核对")) {
+                IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                    ForEach(Array(preview.warnings.prefix(50).enumerated()), id: \.offset) { index, warning in
+                        if index > 0 { IOSFormDivider() }
+                        Text(warning)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }

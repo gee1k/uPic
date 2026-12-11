@@ -163,10 +163,10 @@ test('URL encoding preserves slashes, percent literals, Unicode and repeated sep
 });
 
 const expectedCapabilities = {
-  s3: ['upload.naming', 'metadata.localization', 'object.delete'],
-  oss: ['upload.naming', 'metadata.localization', 'object.delete'],
-  cos: ['upload.naming', 'metadata.localization', 'object.delete'],
-  qiniu: ['upload.naming', 'metadata.localization', 'object.delete'],
+  s3: ['upload.naming', 'metadata.localization', 'object.delete', 'config.presets'],
+  oss: ['upload.naming', 'metadata.localization', 'object.delete', 'config.presets'],
+  cos: ['upload.naming', 'metadata.localization', 'object.delete', 'config.presets'],
+  qiniu: ['upload.naming', 'metadata.localization', 'object.delete', 'config.presets'],
   see: ['metadata.localization'],
   imgur: ['metadata.localization', 'upload.steps'],
   github: ['upload.naming', 'metadata.localization', 'object.delete'],

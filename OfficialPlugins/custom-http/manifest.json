@@ -1,10 +1,10 @@
 {
   "id": "app.upic.custom-http",
   "name": "自定义 HTTP 接口",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "连接任意自定义 HTTPS 上传接口，支持 POST/PUT、自定义请求头与 JSON 结果提取。",
+  "description": "自定义 HTTPS 上传接口",
   "homepage": "https://github.com/gee1k/uPic/tree/main/OfficialPlugins/custom-http",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.custom-http.json",
   "entry": "plugin.js",
@@ -36,7 +36,6 @@
       "type": "choice",
       "required": true,
       "defaultValue": "POST",
-      "help": "上传请求的 HTTP 方法。",
       "options": [
         {
           "value": "POST",
@@ -77,7 +76,7 @@
       "required": false,
       "defaultValue": "file",
       "placeholder": "file",
-      "help": "Multipart 或 JSON Base64 模式的字段名（二进制模式忽略）。"
+      "help": "Multipart 或 Base64 JSON 模式的字段名。"
     },
     {
       "id": "authorization",

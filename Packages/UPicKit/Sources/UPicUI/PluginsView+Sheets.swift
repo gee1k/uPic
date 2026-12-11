@@ -228,81 +228,21 @@ extension PluginsView {
         #if os(macOS)
         desktopURLInstall
         #else
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 14) {
-                        IOSTintedSymbolBadge(
-                            symbol: repairTarget == nil ? "link.badge.plus" : "arrow.clockwise.circle.fill",
-                            color: UPicTheme.brandAzure,
-                            size: 44
-                        )
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(repairTarget == nil ? L10n.tr("通过 HTTPS 安装插件") : L10n.tr("恢复指定版本插件"))
-                                .font(.headline)
-                            Text(L10n.tr("下载 .upicplugin 插件包后需核对来源与访问权限，确认后才会启用。"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    TextField(
-                        L10n.tr("HTTPS 插件包地址"),
-                        text: $remoteURL,
-                        prompt: Text(verbatim: "https://example.com/plugin.upicplugin")
-                            .foregroundStyle(Color(uiColor: .placeholderText))
-                    )
-                        .font(.callout.monospaced())
-                        .foregroundStyle(Color.primary)
-                        .accessibilityIdentifier("plugin.install.url")
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        .disabled(installing)
-                    if let urlValidationMessage {
-                        Label(urlValidationMessage, systemImage: "exclamationmark.circle.fill")
-                            .font(.footnote).foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(urlValidationMessage)
-                            .accessibilityIdentifier("plugin.install.url.validation")
-                    } else if let urlInstallError {
-                        Label(urlInstallError, systemImage: "exclamationmark.circle.fill")
-                            .font(.footnote).foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(urlInstallError)
-                            .accessibilityIdentifier("plugin.install.error")
-                    }
-                    if installing {
-                        HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text(L10n.tr("正在安装…"))
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } footer: {
-                    if let instruction = repairTarget?.instruction {
-                        Text(instruction)
-                    }
+        IOSPluginURLInstallSheet(
+            remoteURL: $remoteURL,
+            installing: installing,
+            repairTarget: repairTarget,
+            validationMessage: urlValidationMessage,
+            installError: urlInstallError,
+            canInstall: !installing && packageURL(remoteURL) != nil,
+            onClearError: { urlInstallError = nil },
+            onCancel: { cancelInstallation(); showingURLInstall = false },
+            onInstall: {
+                if let url = packageURL(remoteURL) {
+                    install(url, repair: repairTarget)
                 }
             }
-            .formStyle(.grouped)
-            .onChange(of: remoteURL) { _, _ in urlInstallError = nil }
-            .navigationTitle(repairTarget.map { L10n.tr("恢复版本 \($0.version)") } ?? L10n.tr("从网址安装"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.tr("取消")) { cancelInstallation(); showingURLInstall = false }
-                        .accessibilityIdentifier("plugin.install.cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(repairTarget == nil ? L10n.tr("安装") : L10n.tr("恢复此版本")) { if let url = packageURL(remoteURL) { install(url, repair: repairTarget) } }
-                        .disabled(installing || packageURL(remoteURL) == nil)
-                }
-            }
-        }.interactiveDismissDisabled(installing)
+        )
         #endif
     }
 
@@ -1028,6 +968,103 @@ private struct DesktopPluginDetailRowStyle: LabeledContentStyle {
                 configuration.content.fixedSize(horizontal: false, vertical: true)
             }
         }.frame(minHeight: 24)
+    }
+}
+#endif
+
+#if !os(macOS)
+private struct IOSPluginURLInstallSheet: View {
+    @Binding var remoteURL: String
+    let installing: Bool
+    let repairTarget: PluginRepairTarget?
+    let validationMessage: String?
+    let installError: String?
+    let canInstall: Bool
+    let onClearError: () -> Void
+    let onCancel: () -> Void
+    let onInstall: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: IOSFormStyle.sectionSpacing) {
+                    IOSFormSection {
+                        IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                            HStack(alignment: .top, spacing: 14) {
+                                IOSTintedSymbolBadge(
+                                    symbol: repairTarget == nil ? "link.badge.plus" : "arrow.clockwise.circle.fill",
+                                    color: UPicTheme.brandAzure,
+                                    size: 44
+                                )
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(repairTarget == nil ? L10n.tr("通过 HTTPS 安装插件") : L10n.tr("恢复指定版本插件"))
+                                        .font(.headline)
+                                    Text(L10n.tr("下载 .upicplugin 插件包后需核对来源与访问权限，确认后才会启用。"))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                            .padding(.vertical, 14)
+                        }
+
+                        IOSFormTextField(
+                            L10n.tr("HTTPS 插件包地址"),
+                            text: $remoteURL,
+                            symbol: "link",
+                            example: "https://example.com/plugin.upicplugin",
+                            font: .callout.monospaced(),
+                            keyboardType: .URL,
+                            textContentType: .URL,
+                            submitLabel: .go,
+                            isDisabled: installing,
+                            errorMessage: validationMessage ?? installError,
+                            errorIdentifier: validationMessage != nil ? "plugin.install.url.validation" : "plugin.install.error",
+                            help: repairTarget?.instruction,
+                            accessibilityIdentifier: "plugin.install.url",
+                            onSubmit: {
+                                if canInstall { onInstall() }
+                            }
+                        )
+                    }
+
+                    if installing {
+                        IOSFormCard(radius: IOSFormStyle.fieldRadius) {
+                            HStack(spacing: 12) {
+                                ProgressView().tint(UPicTheme.brandAzure)
+                                Text(L10n.tr("正在安装…"))
+                                    .font(.body)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                            .padding(.vertical, IOSFormStyle.rowVerticalPadding)
+                            .frame(maxWidth: .infinity, minHeight: IOSFormStyle.rowMinHeight, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+            }
+            .background(UPicTheme.canvasBackground.ignoresSafeArea())
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: remoteURL) { _, _ in onClearError() }
+            .navigationTitle(repairTarget.map { L10n.tr("恢复版本 \($0.version)") } ?? L10n.tr("从网址安装"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("取消")) { onCancel() }
+                        .accessibilityIdentifier("plugin.install.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(repairTarget == nil ? L10n.tr("安装") : L10n.tr("恢复此版本")) { onInstall() }
+                        .disabled(!canInstall)
+                }
+            }
+        }
+        .interactiveDismissDisabled(installing)
     }
 }
 #endif

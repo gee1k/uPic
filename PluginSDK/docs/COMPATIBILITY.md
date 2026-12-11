@@ -20,6 +20,7 @@
 | `upload.steps` | 上传前最多 4 次有界 HTTPS 准备步骤（如 OAuth2 `refresh_token` 续期、按名称查询/创建相册），由宿主同步重入 `prepareUpload` 并校验 `allowedHosts` / `endpointFields` | [types.d.ts](../types.d.ts) |
 | `metadata.localization` | 插件包自带的静态多语言显示文案（`locales/*.json`） | [LOCALIZATION.md](LOCALIZATION.md) |
 | `config.multiline` | `text` / `secret` 字段的原生多行编辑与原样保存（`multiline: true`） | [MULTILINE.md](MULTILINE.md) |
+| `config.presets` | 多变体服务预设（`presets`）、文本字段可编辑预设下拉（`options`）与声明式上传地址拼装（`endpointComposer`） | [types.d.ts](../types.d.ts) |
 | `object.delete` | 可选远端对象删除钩子 `prepareDelete` / `finishDelete` | [OBJECT-DELETE.md](OBJECT-DELETE.md) |
 | `crypto.sha384` / `crypto.sha512` | UTF-8 文本 SHA-384 / SHA-512 摘要与 HMAC | [HELPERS.md](HELPERS.md) |
 | `crypto.bytes` | 显式编码小数据二进制摘要与 HMAC（最多 32 KiB） | [BINARY-CRYPTO.md](BINARY-CRYPTO.md) |

@@ -488,11 +488,112 @@ public actor PluginCatalog {
 
     public static func requiresUpgradeApproval(from old: PluginManifest, to new: PluginManifest) -> Bool {
         old.id != new.id || old.publisher != new.publisher || old.updateURL != new.updateURL ||
-        old.sdkVersion != new.sdkVersion || old.fields != new.fields ||
+        old.sdkVersion != new.sdkVersion ||
+        !fieldsAreUpgradeCompatible(from: old.fields, to: new.fields, endpointFields: Set(old.endpointFields).union(new.endpointFields)) ||
+        !composerIsUpgradeCompatible(from: old.endpointComposer, to: new.endpointComposer) ||
+        !presetsAreUpgradeCompatible(from: old.presets, to: new.presets, fields: new.fields, endpointFields: Set(old.endpointFields).union(new.endpointFields)) ||
         old.effectiveFileSaveCapability != new.effectiveFileSaveCapability ||
         !Set(new.requiredCapabilities ?? []).isSubset(of: Set(old.requiredCapabilities ?? [])) ||
         !Set(new.allowedHosts).isSubset(of: Set(old.allowedHosts)) ||
         !Set(new.endpointFields).isSubset(of: Set(old.endpointFields))
+    }
+
+    /// Structural/security field comparison: updating display-only copy or editable preset
+    /// `options` on a non-endpoint `.text` field (e.g. a cloud provider adding a new region)
+    /// stays eligible for silent automatic updates, whereas any change to IDs, types, secrets,
+    /// defaults, multiline/credentialRole, choice options, or endpointField options requires approval.
+    private static func fieldsAreUpgradeCompatible(
+        from old: [PluginField],
+        to new: [PluginField],
+        endpointFields: Set<String>
+    ) -> Bool {
+        guard old.count == new.count else { return false }
+        for (lhs, rhs) in zip(old, new) {
+            guard lhs.id == rhs.id,
+                  lhs.type == rhs.type,
+                  lhs.required == rhs.required,
+                  lhs.defaultValue == rhs.defaultValue,
+                  lhs.credentialRole == rhs.credentialRole,
+                  lhs.multiline == rhs.multiline else {
+                return false
+            }
+            if lhs.type != .text || endpointFields.contains(lhs.id) {
+                if lhs.options != rhs.options { return false }
+            }
+        }
+        return true
+    }
+
+    /// Composer security boundary: targetField, mode, templates, templateRules, and part structure
+    /// are immutable across silent updates; updating localized labels or non-URL part options
+    /// (such as adding a new region ID into an already-approved template) auto-updates silently.
+    private static func composerIsUpgradeCompatible(
+        from old: PluginEndpointComposer?,
+        to new: PluginEndpointComposer?
+    ) -> Bool {
+        switch (old, new) {
+        case (nil, nil):
+            return true
+        case let (lhs?, rhs?):
+            guard lhs.targetField == rhs.targetField,
+                  lhs.mode == rhs.mode,
+                  lhs.template == rhs.template,
+                  lhs.templateRules == rhs.templateRules else {
+                return false
+            }
+            let lhsParts = lhs.parts ?? []
+            let rhsParts = rhs.parts ?? []
+            guard lhsParts.count == rhsParts.count else { return false }
+            for (lp, rp) in zip(lhsParts, rhsParts) {
+                guard lp.id == rp.id,
+                      lp.defaultValue == rp.defaultValue,
+                      lp.pattern == rp.pattern,
+                      lp.forbidPath == rp.forbidPath else {
+                    return false
+                }
+                if lp.pattern == .url && lp.options != rp.options {
+                    return false
+                }
+            }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func presetsAreUpgradeCompatible(
+        from old: [PluginPreset]?,
+        to new: [PluginPreset]?,
+        fields: [PluginField],
+        endpointFields: Set<String>
+    ) -> Bool {
+        let lhsPresets = old ?? []
+        let rhsPresets = new ?? []
+        guard lhsPresets.count == rhsPresets.count else { return false }
+        let fieldsByID = Dictionary(uniqueKeysWithValues: fields.map { ($0.id, $0) })
+        for (lp, rp) in zip(lhsPresets, rhsPresets) {
+            guard lp.id == rp.id,
+                  lp.matchHostSuffixes == rp.matchHostSuffixes,
+                  lp.matchHostContains == rp.matchHostContains,
+                  composerIsUpgradeCompatible(from: lp.endpointComposer, to: rp.endpointComposer) else {
+                return false
+            }
+            let lhsOverrides = lp.fieldOverrides ?? [:]
+            let rhsOverrides = rp.fieldOverrides ?? [:]
+            let allKeys = Set(lhsOverrides.keys).union(rhsOverrides.keys)
+            for key in allKeys {
+                let lo = lhsOverrides[key]
+                let ro = rhsOverrides[key]
+                guard lo?.defaultValue == ro?.defaultValue,
+                      lo?.hiddenWhenDefault == ro?.hiddenWhenDefault else {
+                    return false
+                }
+                if endpointFields.contains(key) || fieldsByID[key]?.type != .text {
+                    if lo?.options != ro?.options { return false }
+                }
+            }
+        }
+        return true
     }
 
     /// Establish only after explicit user review or from app-embedded trusted

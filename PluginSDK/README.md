@@ -159,6 +159,7 @@ Declare any optional runtime capabilities in `manifest.json` under `requiredCapa
 | `upload.steps` | Bounded pre-upload HTTPS preparation steps (up to 4, e.g. OAuth2 token refresh or album lookup/creation) | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |
 | `metadata.localization` | Bundled `locales/*.json` UI translations | [LOCALIZATION.md](docs/LOCALIZATION.md) |
 | `config.multiline` | Multiline `text` / `secret` editor fields (e.g. PEM, JSON) | [MULTILINE.md](docs/MULTILINE.md) |
+| `config.presets` | Multi-variant service presets (`presets`), editable `text` preset dropdowns (`options`), and declarative `endpointComposer` | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |
 | `object.delete` | Remote deletion hooks (`prepareDelete` / `finishDelete`) | [OBJECT-DELETE.md](docs/OBJECT-DELETE.md) |
 | `crypto.sha384` / `crypto.sha512` | Text SHA-384 / SHA-512 digest & HMAC | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |
 | `crypto.bytes` | Binary digest / HMAC on encoded small metadata | [BINARY-CRYPTO.md](docs/BINARY-CRYPTO.md) |

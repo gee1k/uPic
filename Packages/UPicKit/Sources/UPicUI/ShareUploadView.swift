@@ -134,8 +134,17 @@ public struct ShareUploadView: View {
         NavigationStack {
             Group {
                 if requiresMainApp {
-                    Form { Section { mainAppInstruction.padding(.vertical, 8) } }
-                        .formStyle(.grouped)
+                    ScrollView {
+                        IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                            mainAppInstruction
+                                .padding(16)
+                        }
+                        .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                        .padding(.top, 12)
+                        .padding(.bottom, 28)
+                        .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+                    }
+                    .background(UPicTheme.canvasBackground.ignoresSafeArea())
                 } else { fields }
             }
                 .navigationTitle(L10n.tr("通过 uPic 上传"))
@@ -178,144 +187,28 @@ public struct ShareUploadView: View {
     }
 
     #if os(iOS)
-    private var fields: some View {
-        Form {
-            if session.phase == .accountChanged {
-                Section {
-                    HStack(spacing: 12) {
-                        IOSTintedSymbolBadge(symbol: "person.crop.circle.badge.exclamationmark", color: .orange, size: 38)
-                        Text(L10n.tr("账户已变化"))
-                            .font(.headline)
-                    }
-                    .padding(.vertical, 2)
-                } footer: {
-                    Text(L10n.tr("本次分享已停止，请关闭后重新分享。"))
-                        .fixedSize(horizontal: false, vertical: true)
-                }.accessibilityIdentifier("share.accountChanged")
-            } else {
-                if session.phase == .submitted {
-                    IOSShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
-                                    successfulOutput: successfulOutput,
-                                    notice: uploadAccessNotice,
-                                    customTemplates: customTemplates,
-                                    copyAll: { model.copy(successfulOutput) },
-                                    copyAllAs: { format, template in copyAllSuccessful(format: format, customTemplate: template) },
-                                    copy: { job in
-                        guard let result = job.resultURL else { return false }
-                        return model.copy(model.output(url: result, for: job))
-                    },
-                                    copyAs: { job, format, template in copyJob(job, format: format, customTemplate: template) })
-                } else {
-                    Section {
-                        if session.phase == .preparing {
-                            HStack(spacing: 12) {
-                                ProgressView()
-                                Text(L10n.tr("正在准备分享的文件…"))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 4)
-                        } else {
-                            HStack(spacing: 12) {
-                                IOSTintedSymbolBadge(symbol: "doc.on.doc.fill", color: UPicTheme.brandAzure, size: 40)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(L10n.tr("\(session.files.count) 个文件"))
-                                        .font(.headline)
-                                    if !session.files.isEmpty {
-                                        Text(session.files.prefix(3).map(\.lastPathComponent).joined(separator: L10n.tr("、")) + (session.files.count > 3 ? L10n.tr(" 等") : ""))
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 2)
-                            if session.files.count == 1, let file = session.files.first {
-                                let ext = file.pathExtension
-                                let stem = file.deletingPathExtension().lastPathComponent
-                                HStack(spacing: 8) {
-                                    IOSSettingsBadge(symbol: "pencil", color: .teal, size: 28)
-                                    TextField(
-                                        L10n.tr("文件名（可选）"),
-                                        text: renameBinding(for: file),
-                                        prompt: Text(verbatim: stem)
-                                            .foregroundStyle(Color(uiColor: .placeholderText))
-                                    )
-                                        .autocorrectionDisabled()
-                                        .textInputAutocapitalization(.never)
-                                        .disabled(session.phase != .ready)
-                                        .accessibilityIdentifier("share.rename")
-                                    if !ext.isEmpty {
-                                        Text(".\(ext)")
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .fixedSize()
-                                    }
-                                }
-                            } else if session.files.count > 1 {
-                                DisclosureGroup(isExpanded: $showingMultiRename) {
-                                    ForEach(session.files, id: \.self) { file in
-                                        let ext = file.pathExtension
-                                        let stem = file.deletingPathExtension().lastPathComponent
-                                        HStack(spacing: 6) {
-                                            TextField(
-                                                text: renameBinding(for: file),
-                                                prompt: Text(verbatim: stem)
-                                                    .foregroundStyle(Color(uiColor: .placeholderText))
-                                            ) {
-                                                Text(verbatim: stem)
-                                            }
-                                                .autocorrectionDisabled()
-                                                .textInputAutocapitalization(.never)
-                                                .disabled(session.phase != .ready)
-                                            if !ext.isEmpty {
-                                                Text(".\(ext)")
-                                                    .font(.caption.monospaced())
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                                    .fixedSize()
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        IOSSettingsBadge(symbol: "pencil", color: .teal, size: 28)
-                                        Text(L10n.tr("重命名文件（可选）"))
-                                    }
-                                }
-                                .accessibilityIdentifier("share.renameMultiple")
-                            }
-                        }
-                        Picker(selection: $model.selectedDestinationID) {
-                            Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
-                            ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
-                        } label: {
-                            HStack(spacing: 12) {
-                                IOSSettingsBadge(symbol: "externaldrive.fill", color: .indigo, size: 28)
-                                Text(L10n.tr("目标"))
-                            }
-                        }
-                        .disabled(session.phase != .ready && session.phase != .preparing)
-                        .accessibilityIdentifier("share.destination")
-                        if session.supportsCompressionToggle {
-                            Toggle(isOn: compressionBinding()) {
-                                HStack(spacing: 12) {
-                                    IOSSettingsBadge(symbol: "arrow.down.right.and.arrow.up.left", color: .purple, size: 28)
-                                    Text(L10n.tr("压缩图片"))
-                                }
-                            }
-                            .accessibilityIdentifier("share.compression")
-                        }
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let issue = session.targetIssue {
-                                Text(issue).fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("share.targetIssue")
-                            }
-                            if let uploadAccessNotice {
-                                Text(uploadAccessNotice).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                }
+    private var selectedDestinationLabel: String {
+        if let id = model.selectedDestinationID,
+           let target = model.destinations.first(where: { $0.id == id }) {
+            return target.name
+        }
+        return L10n.tr("选择上传目标")
+    }
+
+    @ViewBuilder private var fields: some View {
+        if session.phase == .submitted {
+            Form {
+                IOSShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
+                                successfulOutput: successfulOutput,
+                                notice: uploadAccessNotice,
+                                customTemplates: customTemplates,
+                                copyAll: { model.copy(successfulOutput) },
+                                copyAllAs: { format, template in copyAllSuccessful(format: format, customTemplate: template) },
+                                copy: { job in
+                    guard let result = job.resultURL else { return false }
+                    return model.copy(model.output(url: result, for: job))
+                },
+                                copyAs: { job, format, template in copyJob(job, format: format, customTemplate: template) })
                 if let message = session.message ?? model.error {
                     Section {
                         Text(message).foregroundStyle(.red)
@@ -324,7 +217,180 @@ public struct ShareUploadView: View {
                     }
                 }
             }
-        }.formStyle(.grouped)
+            .formStyle(.grouped)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: IOSFormStyle.sectionSpacing) {
+                    if session.phase == .accountChanged {
+                        IOSFormSection {
+                            IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                                HStack(spacing: 12) {
+                                    IOSTintedSymbolBadge(symbol: "person.crop.circle.badge.exclamationmark", color: .orange, size: 38)
+                                    Text(L10n.tr("账户已变化"))
+                                        .font(.headline)
+                                }
+                                .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                                .padding(.vertical, 14)
+                            }
+                        } footer: {
+                            Text(L10n.tr("本次分享已停止，请关闭后重新分享。"))
+                        }
+                        .accessibilityIdentifier("share.accountChanged")
+                    } else {
+                        IOSFormSection {
+                            IOSFormCard(radius: IOSFormStyle.cardRadius) {
+                                if session.phase == .preparing {
+                                    HStack(spacing: 12) {
+                                        ProgressView()
+                                            .tint(UPicTheme.brandAzure)
+                                        Text(L10n.tr("正在准备分享的文件…"))
+                                            .font(.body)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                                    .padding(.vertical, 14)
+                                } else {
+                                    HStack(spacing: 12) {
+                                        IOSTintedSymbolBadge(symbol: "doc.on.doc.fill", color: UPicTheme.brandAzure, size: 40)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(L10n.tr("\(session.files.count) 个文件"))
+                                                .font(.headline)
+                                            if !session.files.isEmpty {
+                                                Text(session.files.prefix(3).map(\.lastPathComponent).joined(separator: L10n.tr("、")) + (session.files.count > 3 ? L10n.tr(" 等") : ""))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(2)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                                    .padding(.vertical, 14)
+                                }
+                            }
+
+                            if session.phase != .preparing {
+                                if session.files.count == 1, let file = session.files.first {
+                                    let ext = file.pathExtension
+                                    let stem = file.deletingPathExtension().lastPathComponent
+                                    IOSFormTextField(
+                                        L10n.tr("文件名（可选）"),
+                                        text: renameBinding(for: file),
+                                        symbol: "pencil",
+                                        example: stem,
+                                        isDisabled: session.phase != .ready,
+                                        accessibilityIdentifier: "share.rename"
+                                    ) {
+                                        if !ext.isEmpty {
+                                            Text(".\(ext)")
+                                                .font(.caption.monospaced())
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .fixedSize()
+                                        }
+                                    }
+                                } else if session.files.count > 1 {
+                                    IOSFormCard(radius: showingMultiRename ? IOSFormStyle.cardRadius : IOSFormStyle.fieldRadius) {
+                                        IOSFormDisclosureRow(
+                                            title: L10n.tr("重命名文件（可选）"),
+                                            isExpanded: $showingMultiRename,
+                                            symbol: "pencil",
+                                            accessibilityID: "share.renameMultiple"
+                                        )
+                                        if showingMultiRename {
+                                            ForEach(session.files, id: \.self) { file in
+                                                let ext = file.pathExtension
+                                                let stem = file.deletingPathExtension().lastPathComponent
+                                                IOSFormDivider(hasLeadingIcon: true)
+                                                HStack(spacing: 8) {
+                                                    TextField(
+                                                        stem,
+                                                        text: renameBinding(for: file),
+                                                        prompt: Text(verbatim: stem)
+                                                            .foregroundStyle(Color(uiColor: .placeholderText))
+                                                    )
+                                                    .font(.body)
+                                                    .foregroundStyle(.primary)
+                                                    .autocorrectionDisabled()
+                                                    .textInputAutocapitalization(.never)
+                                                    .disabled(session.phase != .ready)
+                                                    if !ext.isEmpty {
+                                                        Text(".\(ext)")
+                                                            .font(.caption.monospaced())
+                                                            .foregroundStyle(.secondary)
+                                                            .lineLimit(1)
+                                                            .fixedSize()
+                                                    }
+                                                }
+                                                .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                                                .padding(.vertical, IOSFormStyle.rowVerticalPadding)
+                                                .frame(maxWidth: .infinity, minHeight: IOSFormStyle.rowMinHeight, alignment: .leading)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            IOSFormCard(radius: session.supportsCompressionToggle ? IOSFormStyle.cardRadius : IOSFormStyle.fieldRadius) {
+                                IOSFormMenuPickerRow(
+                                    title: L10n.tr("目标"),
+                                    value: selectedDestinationLabel,
+                                    symbol: "externaldrive",
+                                    accessibilityID: "share.destination"
+                                ) {
+                                    Picker(L10n.tr("目标"), selection: $model.selectedDestinationID) {
+                                        Text(L10n.tr("选择上传目标")).tag(nil as UUID?)
+                                        ForEach(model.destinations) { Text($0.name).tag(Optional($0.id)) }
+                                    }
+                                }
+                                .disabled(session.phase != .ready && session.phase != .preparing)
+
+                                if session.supportsCompressionToggle {
+                                    IOSFormDivider(hasLeadingIcon: true)
+                                    IOSFormToggleRow(
+                                        title: L10n.tr("压缩图片"),
+                                        isOn: compressionBinding(),
+                                        symbol: "arrow.down.right.and.arrow.up.left",
+                                        accessibilityID: "share.compression"
+                                    )
+                                }
+                            }
+                        } footer: {
+                            if session.targetIssue != nil || uploadAccessNotice != nil {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if let issue = session.targetIssue {
+                                        Text(issue)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .accessibilityIdentifier("share.targetIssue")
+                                    }
+                                    if let uploadAccessNotice {
+                                        Text(uploadAccessNotice)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if let message = session.message ?? model.error {
+                        IOSFormCard(radius: IOSFormStyle.fieldRadius) {
+                            Label(message, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                                .padding(.vertical, 12)
+                                .accessibilityIdentifier("share.error")
+                        }
+                    }
+                }
+                .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+            }
+            .background(UPicTheme.canvasBackground.ignoresSafeArea())
+            .scrollDismissesKeyboard(.interactively)
+        }
     }
     private var uploadAccessNotice: String? {
         model.entitlements.canUpload ? nil : L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。")

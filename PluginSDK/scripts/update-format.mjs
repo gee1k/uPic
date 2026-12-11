@@ -83,17 +83,209 @@ export function validateManifest(manifest) {
           throw new Error(`fields[${index}].options[${optionIndex}] requires string value and label`);
         }
       }
+      if (field.type === 'text') {
+        if (field.options.length && (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.presets'))) {
+          throw new Error(`fields[${index}].options on a text field requires sdkVersion 2 and requiredCapabilities including config.presets`);
+        }
+        validatePresetOptions(field.options, `fields[${index}].options`);
+      }
     }
     ids.add(field.id);
   }
   validateLocalizationManifest(manifest);
   if (new Set(manifest.endpointFields).size !== manifest.endpointFields.length ||
       manifest.endpointFields.some(id => !manifest.fields.some(field => field.id === id && field.type === 'text'))) throw new Error('Invalid endpointFields');
+  if (manifest.endpointComposer != null) {
+    if (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.presets')) {
+      throw new Error('endpointComposer requires sdkVersion 2 and requiredCapabilities including config.presets');
+    }
+    validateEndpointComposer(manifest.endpointComposer, manifest, 'endpointComposer');
+  }
+  if (manifest.presets != null) {
+    if (!Array.isArray(manifest.presets)) throw new Error('presets must be an array');
+    if (manifest.presets.length && (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.presets'))) {
+      throw new Error('presets requires sdkVersion 2 and requiredCapabilities including config.presets');
+    }
+    validatePresets(manifest.presets, manifest);
+  }
   for (const host of manifest.allowedHosts) {
     if (typeof host !== 'string' || !/^(\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host) || host.includes('..') ||
         (host.startsWith('*.') && !host.slice(2).includes('.'))) throw new Error('Invalid allowedHosts');
   }
   if (manifest.updateURL != null) secureURL(manifest.updateURL);
+}
+
+function validatePresetOptions(options, path) {
+  if (!Array.isArray(options) || options.length > 100) throw new Error(`${path} must be an array of at most 100 options`);
+  const seen = new Set();
+  for (const [i, option] of options.entries()) {
+    if (!option || typeof option.value !== 'string' || !option.value || option.value.length > 200 ||
+        typeof option.label !== 'string' || !option.label.trim() || option.label.length > 100 ||
+        seen.has(option.value)) {
+      throw new Error(`${path}[${i}] requires unique non-empty string value and label`);
+    }
+    seen.add(option.value);
+  }
+}
+
+function parseTemplatePlaceholders(template, path) {
+  if (typeof template !== 'string' || !template || Buffer.byteLength(template, 'utf8') > 512 ||
+      /[\x00-\x20\x7f?#@]/.test(template) || !template.toLowerCase().startsWith('https://')) {
+    throw new Error(`${path} must be a bounded HTTPS URL template`);
+  }
+  const placeholders = [];
+  const seen = new Set();
+  let i = 0;
+  while (i < template.length) {
+    const ch = template[i];
+    if (ch === '{') {
+      const close = template.indexOf('}', i + 1);
+      if (close < 0) throw new Error(`${path} has an unclosed placeholder`);
+      const name = template.slice(i + 1, close);
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)) throw new Error(`${path} has an invalid placeholder name`);
+      if (!seen.has(name)) { seen.add(name); placeholders.push(name); }
+      i = close + 1;
+    } else if (ch === '}') {
+      throw new Error(`${path} has an unexpected closing brace`);
+    } else {
+      i += 1;
+    }
+  }
+  return placeholders;
+}
+
+function validateEndpointComposer(composer, manifest, path) {
+  if (!composer || typeof composer !== 'object' || Array.isArray(composer)) throw new Error(`${path} must be an object`);
+  if (typeof composer.targetField !== 'string' || !manifest.endpointFields.includes(composer.targetField)) {
+    throw new Error(`${path}.targetField must reference an endpointFields entry`);
+  }
+  if (!['appendPath', 'template'].includes(composer.mode)) throw new Error(`${path}.mode must be appendPath or template`);
+  const fieldIDs = new Set(manifest.fields.map(f => f.id));
+  const parts = composer.parts ?? [];
+  if (!Array.isArray(parts) || parts.length > 8) throw new Error(`${path}.parts must be an array of at most 8 parts`);
+  const partIDs = new Set();
+  for (const [i, part] of parts.entries()) {
+    const p = `${path}.parts[${i}]`;
+    if (!part || typeof part !== 'object' || typeof part.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(part.id) ||
+        fieldIDs.has(part.id) || partIDs.has(part.id) ||
+        typeof part.label !== 'string' || !part.label.trim() || part.label.length > 100) {
+      throw new Error(`${p} has invalid id or label`);
+    }
+    optionalText(part.placeholder, `${p}.placeholder`);
+    optionalText(part.defaultValue, `${p}.defaultValue`);
+    optionalText(part.help, `${p}.help`);
+    if (part.placeholder != null && part.placeholder.length > 1000) throw new Error(`${p}.placeholder is too long`);
+    if (part.help != null && part.help.length > 4000) throw new Error(`${p}.help is too long`);
+    if (part.defaultValue != null && part.defaultValue.length > 200) throw new Error(`${p}.defaultValue is too long`);
+    if (part.pattern != null && !['bucket', 'region', 'url'].includes(part.pattern)) throw new Error(`${p}.pattern is invalid`);
+    if (part.forbidPath != null && (typeof part.forbidPath !== 'boolean' || (part.forbidPath && part.pattern !== 'url'))) {
+      throw new Error(`${p}.forbidPath requires pattern="url"`);
+    }
+    if (part.options != null) validatePresetOptions(part.options, `${p}.options`);
+    partIDs.add(part.id);
+  }
+  if (composer.mode === 'appendPath') {
+    if (composer.template != null || (composer.templateRules != null && composer.templateRules.length)) {
+      throw new Error(`${path} appendPath mode does not accept template or templateRules`);
+    }
+    if (parts.length !== 2 || parts[0].pattern !== 'url') {
+      throw new Error(`${path} appendPath mode requires exactly 2 parts starting with pattern="url"`);
+    }
+    return;
+  }
+  const placeholders = parseTemplatePlaceholders(composer.template, `${path}.template`);
+  if (!placeholders.length || placeholders.length > 4) throw new Error(`${path}.template must contain 1..4 placeholders`);
+  const textFieldIDs = new Set(manifest.fields.filter(f => f.type === 'text' && f.id !== composer.targetField).map(f => f.id));
+  const allowedIDs = new Set([...textFieldIDs, ...partIDs]);
+  if (placeholders.some(id => !allowedIDs.has(id)) || [...partIDs].some(id => !placeholders.includes(id))) {
+    throw new Error(`${path}.template placeholders must match text fields or declared parts`);
+  }
+  const rules = composer.templateRules ?? [];
+  if (!Array.isArray(rules) || rules.length > 16) throw new Error(`${path}.templateRules must be an array of at most 16 rules`);
+  const placeholderSet = new Set(placeholders);
+  for (const [i, rule] of rules.entries()) {
+    const rp = `${path}.templateRules[${i}]`;
+    if (!rule || typeof rule !== 'object' || typeof rule.field !== 'string' || !placeholderSet.has(rule.field)) {
+      throw new Error(`${rp}.field must reference a template placeholder`);
+    }
+    const hasEquals = typeof rule.equals === 'string' && rule.equals.length > 0;
+    const hasPrefix = typeof rule.prefix === 'string' && rule.prefix.length > 0;
+    if ((rule.equals != null && typeof rule.equals !== 'string') || (rule.prefix != null && typeof rule.prefix !== 'string') ||
+        hasEquals === hasPrefix) {
+      throw new Error(`${rp} requires exactly one non-empty equals or prefix`);
+    }
+    const rulePlaceholders = parseTemplatePlaceholders(rule.template, `${rp}.template`);
+    if (rulePlaceholders.some(id => !placeholderSet.has(id))) {
+      throw new Error(`${rp}.template references unknown placeholders`);
+    }
+  }
+}
+
+function validatePresets(presets, manifest) {
+  if (presets.length > 16) throw new Error('presets supports at most 16 variants');
+  const fieldsByID = new Map(manifest.fields.map(f => [f.id, f]));
+  const seen = new Set();
+  for (const [i, preset] of presets.entries()) {
+    const p = `presets[${i}]`;
+    if (!preset || typeof preset !== 'object' || typeof preset.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(preset.id) ||
+        seen.has(preset.id) || typeof preset.name !== 'string' || !preset.name.trim() || preset.name.length > 100) {
+      throw new Error(`${p} requires a unique id and non-empty name`);
+    }
+    optionalText(preset.subtitle, `${p}.subtitle`);
+    if (preset.subtitle != null && preset.subtitle.length > 400) throw new Error(`${p}.subtitle is too long`);
+    if (preset.brand != null && (typeof preset.brand !== 'string' || !/^[a-z0-9-]{1,32}$/.test(preset.brand))) {
+      throw new Error(`${p}.brand is invalid`);
+    }
+    if (preset.matchHostSuffixes != null) {
+      if (!Array.isArray(preset.matchHostSuffixes) || preset.matchHostSuffixes.length > 16 ||
+          preset.matchHostSuffixes.some(s => typeof s !== 'string' || s !== s.toLowerCase() || !s.startsWith('.') ||
+            s.length > 128 || s.includes('..') || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(s.slice(1)))) {
+        throw new Error(`${p}.matchHostSuffixes is invalid`);
+      }
+    }
+    if (preset.matchHostContains != null) {
+      if (!Array.isArray(preset.matchHostContains) || preset.matchHostContains.length > 16 ||
+          preset.matchHostContains.some(s => typeof s !== 'string' || !s || s !== s.toLowerCase() ||
+            s.length > 64 || !/^[a-z0-9.-]+$/.test(s))) {
+        throw new Error(`${p}.matchHostContains is invalid`);
+      }
+    }
+    if (preset.fieldOverrides != null) {
+      if (typeof preset.fieldOverrides !== 'object' || Array.isArray(preset.fieldOverrides)) {
+        throw new Error(`${p}.fieldOverrides must be an object`);
+      }
+      for (const [fieldID, override] of Object.entries(preset.fieldOverrides)) {
+        const fp = `${p}.fieldOverrides.${fieldID}`;
+        const field = fieldsByID.get(fieldID);
+        if (!field || !override || typeof override !== 'object' || Array.isArray(override)) {
+          throw new Error(`${fp} must reference a declared manifest field`);
+        }
+        if (override.label != null && (typeof override.label !== 'string' || !override.label.trim() || override.label.length > 100)) {
+          throw new Error(`${fp}.label is invalid`);
+        }
+        optionalText(override.placeholder, `${fp}.placeholder`);
+        optionalText(override.help, `${fp}.help`);
+        optionalText(override.defaultValue, `${fp}.defaultValue`);
+        if (override.placeholder != null && override.placeholder.length > 1000) throw new Error(`${fp}.placeholder is too long`);
+        if (override.help != null && override.help.length > 4000) throw new Error(`${fp}.help is too long`);
+        if (override.defaultValue != null && override.defaultValue.length > 200) throw new Error(`${fp}.defaultValue is too long`);
+        if (override.options != null) {
+          if (field.type !== 'text') throw new Error(`${fp}.options is only allowed on text fields`);
+          validatePresetOptions(override.options, `${fp}.options`);
+        }
+        if (override.hiddenWhenDefault != null) {
+          if (typeof override.hiddenWhenDefault !== 'boolean') throw new Error(`${fp}.hiddenWhenDefault must be boolean`);
+          if (override.hiddenWhenDefault && (field.type === 'secret' || !(override.defaultValue ?? field.defaultValue))) {
+            throw new Error(`${fp}.hiddenWhenDefault requires a non-secret field with a defaultValue`);
+          }
+        }
+      }
+    }
+    if (preset.endpointComposer != null) {
+      validateEndpointComposer(preset.endpointComposer, manifest, `${p}.endpointComposer`);
+    }
+    seen.add(preset.id);
+  }
 }
 function safePath(name) {
   const path = name.endsWith('/') ? name.slice(0, -1) : name;

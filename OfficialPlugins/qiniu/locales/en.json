@@ -1,13 +1,24 @@
 {
   "plugin.name": "Qiniu Kodo",
-  "plugin.description": "Upload to Qiniu Kodo and share direct file links.",
+  "plugin.description": "Qiniu object storage",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Regional HTTPS upload domain (such as upload.qiniup.com or upload-z2.qiniup.com).",
+  "fields.endpoint.help": "Regional HTTPS upload domain for your bucket.",
   "fields.endpoint.placeholder": "https://upload.qiniup.com",
   "fields.bucket.label": "Bucket Name",
+  "fields.bucket.placeholder": "my-bucket",
   "fields.publicBaseURL.label": "Public URL",
   "fields.publicBaseURL.help": "Public or CDN HTTPS address.",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
-  "fields.secretKey.label": "Secret Access Key"
+  "fields.secretKey.label": "Secret Access Key",
+  "endpointComposer.parts.region.label": "Region",
+  "endpointComposer.parts.region.placeholder": "z0",
+  "endpointComposer.parts.region.options.z0.label": "East China – Zhejiang · z0",
+  "endpointComposer.parts.region.options.cn-east-2.label": "East China – Zhejiang 2 · cn-east-2",
+  "endpointComposer.parts.region.options.z1.label": "North China – Hebei · z1",
+  "endpointComposer.parts.region.options.z2.label": "South China – Guangdong · z2",
+  "endpointComposer.parts.region.options.na0.label": "North America – Los Angeles · na0",
+  "endpointComposer.parts.region.options.as0.label": "Asia Pacific – Singapore · as0",
+  "endpointComposer.parts.region.options.ap-southeast-2.label": "Asia Pacific – Hanoi · ap-southeast-2",
+  "endpointComposer.parts.region.options.ap-southeast-3.label": "Asia Pacific – Ho Chi Minh · ap-southeast-3"
 }

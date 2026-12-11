@@ -272,8 +272,8 @@ struct UIPolishReview: View {
     @ViewBuilder private var content: some View {
         #if os(iOS)
         NavigationStack {
-            Form {
-                if arguments.contains("--ui-polish-share-preview") {
+            if arguments.contains("--ui-polish-share-preview") {
+                Form {
                     IOSShareResults(jobs: jobs, destination: destination,
                                     successfulOutput: successfulOutput,
                                     customTemplates: customTemplates,
@@ -282,16 +282,28 @@ struct UIPolishReview: View {
                                     copy: { _ in copies += 1; return true },
                                     copyAs: { _, _, _ in copies += 1; return true })
                     Section { Text("Synthetic copy count: \(copies)").accessibilityIdentifier("polish.copyCount") }
-                } else {
-                    FileSaveOptionsEditor(options: $options, capability: arguments.contains("--server-assigned") ? .serverAssigned : .objectKey)
-                    ImageProcessingOptionsSection(isExpanded: $expanded, resize: $resize,
-                                                  maximumDimension: $maximumDimension, compress: $compress,
-                                                  quality: $quality, convert: $convert, stripLocation: $stripLocation)
                 }
+                .navigationTitle(L10n.tr("通过 uPic 上传"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) {} } }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: IOSFormStyle.sectionSpacing) {
+                        FileSaveOptionsEditor(options: $options, capability: arguments.contains("--server-assigned") ? .serverAssigned : .objectKey)
+                        ImageProcessingOptionsSection(isExpanded: $expanded, resize: $resize,
+                                                      maximumDimension: $maximumDimension, compress: $compress,
+                                                      quality: $quality, convert: $convert, stripLocation: $stripLocation)
+                    }
+                    .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                    .padding(.top, 12)
+                    .padding(.bottom, 28)
+                    .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
+                }
+                .background(UPicTheme.canvasBackground.ignoresSafeArea())
+                .navigationTitle(L10n.tr("编辑上传目标"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) {} } }
             }
-            .navigationTitle(arguments.contains("--ui-polish-share-preview") ? L10n.tr("通过 uPic 上传") : L10n.tr("编辑上传目标"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) {} } }
         }
         #else
         VStack(spacing: 0) {

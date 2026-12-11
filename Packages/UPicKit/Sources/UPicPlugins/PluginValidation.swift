@@ -89,11 +89,35 @@ enum PackageValidation {
                     throw PluginFailure.invalidPackage(L10n.tr("多行字段需要声明 config.multiline 能力"))
                 }
             }
+            if let options = field.options {
+                if field.type == .text && !options.isEmpty {
+                    guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.presets") == true else {
+                        throw PluginFailure.invalidPackage(L10n.tr("预设选项与多变体配置需要声明 config.presets 能力"))
+                    }
+                }
+                if field.type == .text {
+                    try validateOptions(options)
+                }
+            }
         }
         for id in manifest.endpointFields {
             guard manifest.fields.contains(where: { $0.id == id && $0.type == .text }) else {
                 throw PluginFailure.invalidPackage(L10n.tr("endpointFields 必须引用文本配置字段"))
             }
+        }
+        if let composer = manifest.endpointComposer {
+            guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.presets") == true else {
+                throw PluginFailure.invalidPackage(L10n.tr("预设选项与多变体配置需要声明 config.presets 能力"))
+            }
+            try validateEndpointComposer(composer, manifest: manifest)
+        }
+        if let presets = manifest.presets {
+            if !presets.isEmpty {
+                guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.presets") == true else {
+                    throw PluginFailure.invalidPackage(L10n.tr("预设选项与多变体配置需要声明 config.presets 能力"))
+                }
+            }
+            try validatePresets(presets, manifest: manifest)
         }
         for host in manifest.allowedHosts {
             guard host == host.lowercased(), host.range(of: "^(\\*\\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$", options: .regularExpression) != nil,
@@ -102,6 +126,154 @@ enum PackageValidation {
             }
         }
         if let update = manifest.updateURL { _ = try PluginNetworkPolicy.securePackageURL(update) }
+    }
+
+    private static func validateOptions(_ options: [PluginField.Option]) throws {
+        guard options.count <= 100 else {
+            throw PluginFailure.invalidPackage(L10n.tr("表单字段无效"))
+        }
+        var seen = Set<String>()
+        for option in options {
+            guard !option.value.isEmpty, option.value.count <= 200,
+                  !option.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  option.label.count <= 100,
+                  seen.insert(option.value).inserted else {
+                throw PluginFailure.invalidPackage(L10n.tr("表单字段无效"))
+            }
+        }
+    }
+
+    private static func validateEndpointComposer(_ composer: PluginEndpointComposer, manifest: PluginManifest) throws {
+        guard manifest.endpointFields.contains(composer.targetField) else {
+            throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 必须指向已声明的 endpointFields"))
+        }
+        let fieldIDs = Set(manifest.fields.map(\.id))
+        let parts = composer.parts ?? []
+        guard parts.count <= 8 else {
+            throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+        }
+        var partIDs = Set<String>()
+        for part in parts {
+            guard part.id.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil,
+                  !fieldIDs.contains(part.id), partIDs.insert(part.id).inserted,
+                  !part.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, part.label.count <= 100,
+                  (part.placeholder?.count ?? 0) <= 1000,
+                  (part.help?.count ?? 0) <= 4000,
+                  (part.defaultValue?.count ?? 0) <= 200 else {
+                throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+            }
+            if part.forbidPath == true, part.pattern != .url {
+                throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+            }
+            if let options = part.options {
+                try validateOptions(options)
+            }
+        }
+        switch composer.mode {
+        case .appendPath:
+            guard composer.template == nil, (composer.templateRules ?? []).isEmpty,
+                  parts.count == 2, parts[0].pattern == .url else {
+                throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+            }
+        case .template:
+            guard let template = composer.template,
+                  let placeholders = PluginEndpointComposerEngine.placeholderIDs(in: template),
+                  !placeholders.isEmpty, placeholders.count <= 4 else {
+                throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+            }
+            let textFieldIDs = Set(manifest.fields.filter { $0.type == .text && $0.id != composer.targetField }.map(\.id))
+            let allowedIDs = textFieldIDs.union(partIDs)
+            guard placeholders.allSatisfy({ allowedIDs.contains($0) }),
+                  partIDs.allSatisfy({ placeholders.contains($0) }) else {
+                throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+            }
+            let placeholderSet = Set(placeholders)
+            let rules = composer.templateRules ?? []
+            guard rules.count <= 16 else {
+                throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+            }
+            for rule in rules {
+                let hasEquals = !(rule.equals ?? "").isEmpty
+                let hasPrefix = !(rule.prefix ?? "").isEmpty
+                guard placeholderSet.contains(rule.field),
+                      hasEquals != hasPrefix,
+                      let rulePlaceholders = PluginEndpointComposerEngine.placeholderIDs(in: rule.template),
+                      rulePlaceholders.allSatisfy({ placeholderSet.contains($0) }) else {
+                    throw PluginFailure.invalidPackage(L10n.tr("endpointComposer 配置无效"))
+                }
+            }
+        }
+    }
+
+    private static func validatePresets(_ presets: [PluginPreset], manifest: PluginManifest) throws {
+        guard presets.count <= 16 else {
+            throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+        }
+        let fieldsByID = Dictionary(uniqueKeysWithValues: manifest.fields.map { ($0.id, $0) })
+        var seenIDs = Set<String>()
+        for preset in presets {
+            guard preset.id.range(of: "^[a-z0-9][a-z0-9-]{0,31}$", options: .regularExpression) != nil,
+                  seenIDs.insert(preset.id).inserted,
+                  !preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, preset.name.count <= 100,
+                  (preset.subtitle?.count ?? 0) <= 400 else {
+                throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+            }
+            if let brand = preset.brand {
+                guard brand.range(of: "^[a-z0-9-]{1,32}$", options: .regularExpression) != nil else {
+                    throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                }
+            }
+            if let suffixes = preset.matchHostSuffixes {
+                guard suffixes.count <= 16, suffixes.allSatisfy({ suffix in
+                    suffix == suffix.lowercased() && suffix.hasPrefix(".") && suffix.count <= 128 &&
+                    suffix.dropFirst().range(of: "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$", options: .regularExpression) != nil &&
+                    !suffix.contains("..")
+                }) else {
+                    throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                }
+            }
+            if let contains = preset.matchHostContains {
+                guard contains.count <= 16, contains.allSatisfy({ token in
+                    token == token.lowercased() && !token.isEmpty && token.count <= 64 &&
+                    token.range(of: "^[a-z0-9.-]+$", options: .regularExpression) != nil
+                }) else {
+                    throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                }
+            }
+            if let overrides = preset.fieldOverrides {
+                for (fieldID, override) in overrides {
+                    guard let field = fieldsByID[fieldID] else {
+                        throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                    }
+                    if let label = override.label {
+                        guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.count <= 100 else {
+                            throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                        }
+                    }
+                    guard (override.placeholder?.count ?? 0) <= 1000,
+                          (override.help?.count ?? 0) <= 4000,
+                          (override.defaultValue?.count ?? 0) <= 200 else {
+                        throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                    }
+                    if let options = override.options {
+                        guard field.type == .text else {
+                            throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                        }
+                        try validateOptions(options)
+                    }
+                    if override.hiddenWhenDefault == true {
+                        guard field.type != .secret,
+                              let expected = override.defaultValue ?? field.defaultValue,
+                              !expected.isEmpty else {
+                            throw PluginFailure.invalidPackage(L10n.tr("插件变体声明无效"))
+                        }
+                    }
+                }
+            }
+            if let composer = preset.endpointComposer {
+                try validateEndpointComposer(composer, manifest: manifest)
+            }
+        }
     }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 }

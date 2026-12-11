@@ -1,21 +1,18 @@
 {
   "plugin.name": "GitHub",
-  "plugin.description": "Upload to a GitHub repository with optional jsDelivr or custom CDN.",
+  "plugin.description": "Upload to a GitHub repository",
   "fields.owner.label": "Repository Owner",
   "fields.owner.placeholder": "octocat",
-  "fields.owner.help": "GitHub username or organization.",
   "fields.repo.label": "Repository Name",
   "fields.repo.placeholder": "images",
   "fields.repo.help": "Repository name only (without owner).",
   "fields.branch.label": "Branch",
   "fields.branch.placeholder": "main",
-  "fields.branch.help": "Target branch (e.g. main).",
   "fields.token.label": "Personal Access Token",
-  "fields.token.help": "Personal Access Token with repository Contents read/write access.",
-  "fields.customBaseURL.label": "Custom CDN Base URL",
-  "fields.customBaseURL.placeholder": "https://cdn.jsdelivr.net/gh/octocat/images@main",
-  "fields.customBaseURL.help": "Optional jsDelivr or custom HTTPS prefix; defaults to GitHub Raw.",
+  "fields.token.help": "GitHub token with repository Contents read/write access.",
+  "fields.customBaseURL.label": "Custom Public URL",
+  "fields.customBaseURL.placeholder": "https://cdn.example.com/gh/octocat/images@main",
+  "fields.customBaseURL.help": "Optional HTTPS prefix. Leave blank to use GitHub Raw.",
   "fields.commitMessage.label": "Commit Message",
-  "fields.commitMessage.placeholder": "Upload via uPic",
-  "fields.commitMessage.help": "Optional Git commit message for uploads."
+  "fields.commitMessage.placeholder": "Upload via uPic"
 }

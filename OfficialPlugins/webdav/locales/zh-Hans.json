@@ -1,16 +1,13 @@
 {
   "plugin.name": "WebDAV",
-  "plugin.description": "上传到 WebDAV 服务器（Nextcloud、AList、群晖等）。",
+  "plugin.description": "连接 WebDAV 服务器",
   "fields.endpoint.label": "WebDAV 地址",
   "fields.endpoint.placeholder": "https://dav.example.com/dav/uploads",
-  "fields.endpoint.help": "目标 WebDAV 目录的完整 HTTPS 地址。",
+  "fields.endpoint.help": "目标目录的完整 HTTPS 地址。",
   "fields.publicBaseURL.label": "公开访问地址",
   "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
-  "fields.publicBaseURL.help": "对应 WebDAV 目录的公开访问或 CDN HTTPS 地址。",
+  "fields.publicBaseURL.help": "公开访问或 CDN 地址（HTTPS）。",
   "fields.username.label": "用户名",
-  "fields.username.help": "HTTP Basic 认证用户名。",
   "fields.password.label": "密码",
-  "fields.password.help": "登录密码或应用专用密码。",
-  "fields.createDirectories.label": "自动创建目录（MKCOL）",
-  "fields.createDirectories.help": "上传前通过 MKCOL 自动创建缺失的父目录。"
+  "fields.createDirectories.label": "自动创建目录（MKCOL）"
 }

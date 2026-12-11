@@ -52,12 +52,36 @@ export function validateLocalizationManifest(manifest) {
  */
 export function localizationSlots(manifest) {
   const label = { limit: 100, nonempty: true }, longText = { limit: 4000, nonempty: false };
+  const placeholder = { limit: 1000, nonempty: false };
   const slots = new Map([['plugin.name', label], ['plugin.description', longText]]);
+  const addComposer = (composer, prefix) => {
+    for (const part of composer?.parts ?? []) {
+      const p = `${prefix}.parts.${part.id}`;
+      slots.set(`${p}.label`, label);
+      slots.set(`${p}.help`, longText);
+      slots.set(`${p}.placeholder`, placeholder);
+      for (const option of part.options ?? []) slots.set(`${p}.options.${option.value}.label`, label);
+    }
+  };
   for (const field of manifest.fields) {
     slots.set(`fields.${field.id}.label`, label);
     slots.set(`fields.${field.id}.help`, longText);
-    slots.set(`fields.${field.id}.placeholder`, { limit: 1000, nonempty: false });
+    slots.set(`fields.${field.id}.placeholder`, placeholder);
     for (const option of field.options ?? []) slots.set(`fields.${field.id}.options.${option.value}.label`, label);
+  }
+  if (manifest.endpointComposer) addComposer(manifest.endpointComposer, 'endpointComposer');
+  for (const preset of manifest.presets ?? []) {
+    const pp = `presets.${preset.id}`;
+    slots.set(`${pp}.name`, label);
+    slots.set(`${pp}.subtitle`, { limit: 400, nonempty: false });
+    for (const [fieldID, override] of Object.entries(preset.fieldOverrides ?? {})) {
+      const fp = `${pp}.fields.${fieldID}`;
+      slots.set(`${fp}.label`, label);
+      slots.set(`${fp}.help`, longText);
+      slots.set(`${fp}.placeholder`, placeholder);
+      for (const option of override?.options ?? []) slots.set(`${fp}.options.${option.value}.label`, label);
+    }
+    if (preset.endpointComposer) addComposer(preset.endpointComposer, `${pp}.endpointComposer`);
   }
   return slots;
 }

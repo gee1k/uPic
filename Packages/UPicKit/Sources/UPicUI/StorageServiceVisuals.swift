@@ -16,7 +16,13 @@ struct StorageService: Identifiable, Hashable, Sendable {
     let name: String
     let subtitle: String
     let brand: String?
+    let preset: PluginPreset?
     static let presentationKey = "_upic.storageService"
+
+    init(id: String, pluginID: String, name: String, subtitle: String, brand: String?, preset: PluginPreset? = nil) {
+        self.id = id; self.pluginID = pluginID; self.name = name
+        self.subtitle = subtitle; self.brand = brand; self.preset = preset
+    }
 
     private struct PresetTable: Sendable {
         let language: String
@@ -110,14 +116,58 @@ struct StorageService: Identifiable, Hashable, Sendable {
         if pluginID == "app.upic.s3" && id != "s3" { return self }
         return displayed(using: plugin?.localizedManifest(), fallbackName: fallbackName)
     }
+    private static func fromPreset(_ preset: PluginPreset, in manifest: PluginManifest, table: PresetTable) -> StorageService {
+        let fallbackBrand = table.byID[preset.id]?.brand ?? table.firstByPluginID[manifest.id]?.brand
+        let subtitle = (preset.subtitle?.isEmpty == false ? preset.subtitle : nil) ?? manifest.description
+        return .init(
+            id: preset.id,
+            pluginID: manifest.id,
+            name: preset.name,
+            subtitle: subtitle,
+            brand: preset.brand ?? fallbackBrand,
+            preset: preset
+        )
+    }
+
+    private static func matchDeclaredPreset(
+        for destination: Destination,
+        in manifest: PluginManifest
+    ) -> PluginPreset? {
+        guard let presets = manifest.presets, !presets.isEmpty else { return nil }
+        if let saved = destination.configuration[presentationKey],
+           let matched = presets.first(where: { $0.id == saved }) {
+            return matched
+        }
+        let endpointField = manifest.endpointFields.first ?? "endpoint"
+        let host = URL(string: destination.configuration[endpointField] ?? "")?.host?.lowercased() ?? ""
+        if !host.isEmpty {
+            if let suffixMatch = presets.first(where: { preset in
+                (preset.matchHostSuffixes ?? []).contains { host.hasSuffix($0) }
+            }) {
+                return suffixMatch
+            }
+            if let containsMatch = presets.first(where: { preset in
+                (preset.matchHostContains ?? []).contains { host.contains($0) }
+            }) {
+                return containsMatch
+            }
+        }
+        return presets.first(where: { ($0.matchHostSuffixes ?? []).isEmpty && ($0.matchHostContains ?? []).isEmpty })
+            ?? presets.last
+    }
+
     static func available(in plugins: [PluginPackage]) -> [StorageService] {
         let orderedPlugins = PluginDisplayOrder.sorted(plugins)
-        let presetsByPluginID = presetCache.current().groupedByPluginID
+        let table = presetCache.current()
+        let presetsByPluginID = table.groupedByPluginID
         var result: [StorageService] = []
         var seenPluginIDs = Set<String>()
         for plugin in orderedPlugins where seenPluginIDs.insert(plugin.manifest.id).inserted {
-            if let pluginPresets = presetsByPluginID[plugin.manifest.id], !pluginPresets.isEmpty {
-                result += pluginPresets.map { $0.displayed(using: plugin) }
+            let localized = plugin.localizedManifest()
+            if let declaredPresets = localized.presets, !declaredPresets.isEmpty {
+                result += declaredPresets.map { fromPreset($0, in: localized, table: table) }
+            } else if let pluginPresets = presetsByPluginID[plugin.manifest.id], !pluginPresets.isEmpty {
+                result += pluginPresets.map { $0.displayed(using: localized) }
             } else {
                 result.append(identify(plugin))
             }
@@ -143,11 +193,15 @@ struct StorageService: Identifiable, Hashable, Sendable {
         )
     }
     static func identify(_ destination: Destination, pluginName: String? = nil, plugin: PluginPackage? = nil) -> StorageService {
-        resolveBaseService(for: destination, pluginName: pluginName, table: presetCache.current())
-            .displayed(using: plugin, fallbackName: pluginName)
+        identify(destination, pluginName: pluginName, localizedManifest: plugin?.localizedManifest())
     }
     static func identify(_ destination: Destination, pluginName: String? = nil, localizedManifest: PluginManifest?) -> StorageService {
-        resolveBaseService(for: destination, pluginName: pluginName, table: presetCache.current())
+        let table = presetCache.current()
+        if let manifest = localizedManifest,
+           let matchedPreset = matchDeclaredPreset(for: destination, in: manifest) {
+            return fromPreset(matchedPreset, in: manifest, table: table)
+        }
+        return resolveBaseService(for: destination, pluginName: pluginName, table: table)
             .displayed(using: localizedManifest, fallbackName: pluginName)
     }
     static func identify(_ plugin: PluginPackage) -> StorageService {
@@ -264,14 +318,20 @@ struct ServiceIdentity: View {
 enum DestinationFieldPolicy {
     static func visibleConnectionFields(for plugin: PluginPackage?, service: StorageService?,
                                         values: [String: String]) -> [PluginField] {
-        visibleConnectionFields(for: plugin?.localizedManifest().fields ?? [], service: service, values: values)
+        guard let manifest = plugin?.localizedManifest() else { return [] }
+        let fields = PluginEndpointComposerEngine.effectiveFields(for: manifest, preset: service?.preset)
+        return visibleConnectionFields(for: fields, service: service, values: values)
     }
 
     static func visibleConnectionFields(for fields: [PluginField], service: StorageService?,
                                         values: [String: String]) -> [PluginField] {
         fields.filter { field in
             guard field.type != .secret else { return false }
-            if field.id == "region" && service?.id == "r2" && values["region"] == "auto" {
+            if let preset = service?.preset {
+                if PluginEndpointComposerEngine.isFieldHiddenByPreset(field, preset: preset, values: values) {
+                    return false
+                }
+            } else if field.id == "region" && service?.id == "r2" && values["region"] == "auto" {
                 return false
             }
             if service?.pluginID == "app.upic.imgur" {
@@ -331,6 +391,9 @@ enum DestinationFieldPolicy {
     }
 
     static func fieldHelp(for field: PluginField, service: StorageService?, splitEndpoint: Bool) -> String? {
+        if service?.preset != nil {
+            return field.help?.isEmpty == true ? nil : field.help
+        }
         guard service?.pluginID == "app.upic.s3", let serviceID = service?.id else {
             return field.help?.isEmpty == true ? nil : field.help
         }
@@ -369,6 +432,9 @@ enum DestinationFieldPolicy {
     }
 
     static func fieldPlaceholder(for field: PluginField, service: StorageService?) -> String? {
+        if service?.preset != nil {
+            return field.placeholder
+        }
         guard service?.pluginID == "app.upic.s3", let serviceID = service?.id else {
             return field.placeholder
         }

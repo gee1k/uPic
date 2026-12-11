@@ -1,7 +1,7 @@
 /** Hook ABI 1, used by manifest protocols 1 and 2. JSON values cross the native/JavaScript boundary. */
 
 /** Native additions explicitly enforced by manifest protocol 2; these grant no permissions. */
-export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization' | 'object.delete' | 'upload.steps';
+export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'config.presets' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization' | 'object.delete' | 'upload.steps';
 
 /** Service-controlled naming, a client-chosen basename, or a complete decoded object key. */
 export type UPicFileSaveCapability = 'serverAssigned' | 'filename' | 'objectKey';
@@ -172,7 +172,7 @@ export interface UPicPluginField {
   defaultValue?: string;
   /** Concise user-facing configuration help. */
   help?: string;
-  /** Permitted values and labels for a choice field. */
+  /** Permitted values and labels for a choice field, or editable preset suggestions for a text field (requires config.presets). */
   options?: { value: string; label: string }[];
   /** Presentation hint for a secret field: readable access/account ID versus masked key/token. */
   credentialRole?: 'identifier' | 'secret';
@@ -183,6 +183,57 @@ export interface UPicPluginField {
    * preserve whitespace/line endings; this does not change secret classification.
    */
   multiline?: boolean;
+}
+
+/** Virtual input part used by a declarative endpoint composer (not persisted separately). */
+export interface UPicPluginEndpointComposerPart {
+  id: string;
+  label: string;
+  placeholder?: string;
+  defaultValue?: string;
+  help?: string;
+  options?: { value: string; label: string }[];
+  pattern?: 'bucket' | 'region' | 'url';
+  forbidPath?: boolean;
+}
+
+/** Conditional HTTPS template override matched by exact value or prefix. */
+export interface UPicPluginEndpointComposerTemplateRule {
+  field: string;
+  equals?: string;
+  prefix?: string;
+  template: string;
+}
+
+/** Declarative endpoint builder for composing an endpointField without weakening PluginNetworkPolicy. */
+export interface UPicPluginEndpointComposer {
+  targetField: string;
+  mode: 'appendPath' | 'template';
+  template?: string;
+  templateRules?: UPicPluginEndpointComposerTemplateRule[];
+  parts?: UPicPluginEndpointComposerPart[];
+}
+
+/** Per-field presentation, default, or editable-option override inside a plugin preset. */
+export interface UPicPluginPresetFieldOverride {
+  label?: string;
+  placeholder?: string;
+  help?: string;
+  defaultValue?: string;
+  options?: { value: string; label: string }[];
+  hiddenWhenDefault?: boolean;
+}
+
+/** Declarative service variant owned by a protocol plugin (requires sdkVersion 2 and config.presets). */
+export interface UPicPluginPreset {
+  id: string;
+  name: string;
+  subtitle?: string;
+  brand?: string;
+  matchHostSuffixes?: string[];
+  matchHostContains?: string[];
+  fieldOverrides?: Record<string, UPicPluginPresetFieldOverride>;
+  endpointComposer?: UPicPluginEndpointComposer;
 }
 
 /** Installable plugin metadata; ordinary JSON with explicit non-optional fields. */
@@ -235,6 +286,10 @@ export interface UPicPluginManifest {
   endpointFields: string[];
   /** Declarative native configuration form. */
   fields: UPicPluginField[];
+  /** Optional plugin-declared service variants; requires sdkVersion 2 and config.presets. */
+  presets?: UPicPluginPreset[];
+  /** Optional plugin-level endpoint composer; requires sdkVersion 2 and config.presets. */
+  endpointComposer?: UPicPluginEndpointComposer;
 }
 
 /** Plain HTTPS update metadata for one immutable package version. */

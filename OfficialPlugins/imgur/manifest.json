@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -34,7 +34,6 @@
       "label": "Client ID",
       "type": "secret",
       "required": false,
-      "help": "使用 Client ID 或 Refresh Token 认证时填写。",
       "credentialRole": "identifier"
     },
     {
@@ -42,7 +41,6 @@
       "label": "Client Secret",
       "type": "secret",
       "required": false,
-      "help": "使用 Refresh Token 自动刷新时填写。",
       "credentialRole": "secret"
     },
     {
@@ -50,7 +48,7 @@
       "label": "Refresh Token",
       "type": "secret",
       "required": false,
-      "help": "使用 Refresh Token 自动刷新时填写，每次上传前自动换取新的 Access Token。",
+      "help": "每次上传前自动换取新的 Access Token。",
       "credentialRole": "secret"
     },
     {
@@ -58,7 +56,7 @@
       "label": "Access Token",
       "type": "secret",
       "required": false,
-      "help": "使用固定 Access Token 认证时填写；如需自动续期请改用 Refresh Token。",
+      "help": "如需自动续期，请改用 Refresh Token。",
       "credentialRole": "secret"
     },
     {
@@ -116,7 +114,7 @@
   ],
   "id": "app.upic.imgur",
   "name": "Imgur",
-  "description": "匿名或账号上传图片到 Imgur，支持 Refresh Token 自动刷新与指定相册上传。",
+  "description": "匿名或账号上传图片",
   "homepage": "https://apidocs.imgur.com/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.imgur.json",
   "defaultLocale": "zh-Hans",

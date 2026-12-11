@@ -8,16 +8,16 @@ import UPicDomain
     private static let githubReleaseBaseURL = "https://github.com/gee1k/uPic/releases/download/plugins-v1.0.1/"
     private static let githubAssetBaseURL = "https://objects.githubusercontent.com/github-production-release-asset/"
     private static let expectedSlugs: [(slug: String, id: String, version: String)] = [
-        ("cos", "app.upic.cos", "1.0.2"),
-        ("custom-http", "app.upic.custom-http", "1.0.1"),
-        ("github", "app.upic.github", "1.0.1"),
-        ("imgur", "app.upic.imgur", "1.1.0"),
-        ("lsky", "app.upic.lsky", "1.0.1"),
-        ("oss", "app.upic.oss", "1.0.2"),
-        ("qiniu", "app.upic.qiniu", "1.0.1"),
-        ("s3", "app.upic.s3", "1.0.2"),
-        ("see", "app.upic.see", "1.0.1"),
-        ("webdav", "app.upic.webdav", "1.0.1"),
+        ("cos", "app.upic.cos", "1.1.0"),
+        ("custom-http", "app.upic.custom-http", "1.0.2"),
+        ("github", "app.upic.github", "1.0.2"),
+        ("imgur", "app.upic.imgur", "1.1.1"),
+        ("lsky", "app.upic.lsky", "1.0.2"),
+        ("oss", "app.upic.oss", "1.1.0"),
+        ("qiniu", "app.upic.qiniu", "1.1.0"),
+        ("s3", "app.upic.s3", "1.1.0"),
+        ("see", "app.upic.see", "1.0.2"),
+        ("webdav", "app.upic.webdav", "1.0.2"),
     ]
 
     private var repository: URL {

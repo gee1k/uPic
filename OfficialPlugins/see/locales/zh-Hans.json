@@ -1,6 +1,6 @@
 {
   "plugin.name": "S.EE",
-  "plugin.description": "上传图片与文件到 S.EE。",
+  "plugin.description": "上传图片与文件到 S.EE",
   "fields.apiKey.label": "API Key",
   "fields.domain.label": "分享域名",
   "fields.domain.help": "可选，填写 S.EE 账号中可用的分享域名。"

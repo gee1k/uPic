@@ -28,7 +28,7 @@ import UPicEngine
 
         let catalog = try PluginCatalog(rootDirectory: root, bundledDirectories: [imgurDir])
         let plugin = try await catalog.package(id: "app.upic.imgur")
-        #expect(plugin.manifest.version == "1.1.0")
+        #expect(plugin.manifest.version == "1.1.1")
         #expect(plugin.manifest.supportsUploadSteps)
 
         let runtime = QuickJSPluginRuntime(catalog: catalog)

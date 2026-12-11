@@ -89,6 +89,62 @@ import UPicLocalization
         #expect(DestinationFieldPolicy.fieldPlaceholder(for: endpoint, service: presets["amazon"]) == "https://my-bucket.s3.us-east-1.amazonaws.com")
     }
 
+    @Test func thirdPartyMultiVariantPluginDrivesServicesIdentificationAndHiddenDefaultWithoutHostHardcoding() {
+        let endpoint = PluginField(id: "endpoint", label: "Endpoint", type: .text, required: true, help: "Generic endpoint")
+        let region = PluginField(id: "region", label: "Region", type: .text, required: true, defaultValue: "us-east-1", help: "Generic region")
+        let manifest = PluginManifest(
+            id: "community.s3lite",
+            name: "S3 Lite",
+            version: "1.1.0",
+            sdkVersion: 2,
+            publisher: "Community",
+            description: "Generic S3",
+            endpointFields: ["endpoint"],
+            fields: [endpoint, region],
+            requiredCapabilities: ["config.presets"],
+            presets: [
+                PluginPreset(
+                    id: "b2",
+                    name: "Backblaze B2",
+                    subtitle: "Connect B2 S3",
+                    matchHostSuffixes: [".backblazeb2.com"],
+                    fieldOverrides: [
+                        "region": .init(help: "Backblaze B2 region", defaultValue: "us-west-004", hiddenWhenDefault: true)
+                    ]
+                ),
+                PluginPreset(
+                    id: "spaces",
+                    name: "DigitalOcean Spaces",
+                    subtitle: "Connect Spaces",
+                    matchHostSuffixes: [".digitaloceanspaces.com"],
+                    fieldOverrides: [
+                        "region": .init(help: "Spaces datacenter", defaultValue: "nyc3")
+                    ]
+                )
+            ]
+        )
+        let package = PluginPackage(manifest: manifest, directory: URL(fileURLWithPath: "/tmp/s3lite"), isBundled: false)
+
+        let services = StorageService.available(in: [package])
+        #expect(services.map(\.id) == ["b2", "spaces"])
+        #expect(services.map(\.name) == ["Backblaze B2", "DigitalOcean Spaces"])
+
+        let b2Dest = Destination(name: "My B2", pluginID: "community.s3lite", configuration: [
+            "endpoint": "https://s3.us-west-004.backblazeb2.com/photos",
+            "region": "us-west-004"
+        ])
+        let identified = StorageService.identify(b2Dest, plugin: package)
+        #expect(identified.id == "b2")
+        #expect(identified.name == "Backblaze B2")
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: identified, values: ["region": "us-west-004"]).map(\.id) == ["endpoint"])
+        #expect(DestinationFieldPolicy.visibleConnectionFields(for: package, service: identified, values: ["region": "eu-central-003"]).map(\.id) == ["endpoint", "region"])
+
+        let spacesService = services[1]
+        let effectiveSpacesFields = PluginEndpointComposerEngine.effectiveFields(for: manifest, preset: spacesService.preset)
+        let spacesRegion = effectiveSpacesFields.first { $0.id == "region" }!
+        #expect(DestinationFieldPolicy.fieldHelp(for: spacesRegion, service: spacesService, splitEndpoint: false) == "Spaces datacenter")
+    }
+
     @Test func syncStatusPresentationMapsEveryPhaseDirectlyWithoutStringMatching() {
         let phases: [LibrarySyncStatus.Phase?] = [nil, .localOnly, .waitingForAccount, .ready, .syncing, .error]
         for phase in phases {

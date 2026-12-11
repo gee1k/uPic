@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -25,7 +25,7 @@
   ],
   "id": "app.upic.see",
   "name": "S.EE",
-  "description": "上传图片与文件到 S.EE。",
+  "description": "上传图片与文件到 S.EE",
   "homepage": "https://s.ee/docs/api/UploadFile/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.see.json",
   "defaultLocale": "zh-Hans",

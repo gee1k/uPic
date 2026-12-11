@@ -2709,75 +2709,83 @@ struct RemoteURLUploadSheet: View {
         }
         #else
         NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 8) {
-                        TextField(
-                            L10n.tr("输入公开的 HTTP 或 HTTPS 链接"),
+            ScrollView {
+                VStack(alignment: .leading, spacing: IOSFormStyle.sectionSpacing) {
+                    IOSFormSection {
+                        IOSFormTextField(
+                            L10n.tr("网络链接"),
                             text: $urlText,
-                            prompt: Text(verbatim: "https://example.com/image.png")
-                                .foregroundStyle(Color(uiColor: .placeholderText))
-                        )
-                            .foregroundStyle(Color.primary)
-                            .textContentType(.URL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                            symbol: "link",
+                            example: "https://example.com/image.png",
+                            keyboardType: .URL,
+                            textContentType: .URL,
+                            submitLabel: .go,
+                            isDisabled: submitting,
+                            errorMessage: validationError,
+                            errorIdentifier: "upload.remoteURL.error",
+                            help: validationError == nil
+                                ? L10n.tr("支持公开可访问的 HTTP/HTTPS 图片或文件链接，下载后自动上传到所选目标。")
+                                : nil,
+                            accessibilityLabel: L10n.tr("输入公开的 HTTP 或 HTTPS 链接"),
+                            accessibilityIdentifier: "upload.remoteURL.field",
+                            onSubmit: { if canSubmit { submit() } }
+                        ) {
+                            Button {
+                                pasteURLFromClipboard()
+                            } label: {
+                                Image(systemName: "doc.on.clipboard")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundStyle(UPicTheme.brandAzure)
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .upicSensoryFeedback(.lightImpact, trigger: pasteRevision)
                             .disabled(submitting)
-                            .onSubmit { if canSubmit { submit() } }
-                            .accessibilityIdentifier("upload.remoteURL.field")
-                        Button {
-                            pasteURLFromClipboard()
-                        } label: {
-                            Image(systemName: "doc.on.clipboard")
-                                .foregroundStyle(UPicTheme.brandAzure)
-                                .frame(minWidth: 36, minHeight: 36)
-                                .contentShape(Rectangle())
+                            .accessibilityLabel(L10n.tr("粘贴"))
+                            .accessibilityIdentifier("upload.remoteURL.paste")
                         }
-                        .buttonStyle(.borderless)
-                        .upicSensoryFeedback(.lightImpact, trigger: pasteRevision)
-                        .disabled(submitting)
-                        .accessibilityLabel(L10n.tr("粘贴"))
-                        .accessibilityIdentifier("upload.remoteURL.paste")
                     }
-                } header: {
-                    Text(L10n.tr("网络链接"))
-                } footer: {
-                    if let validationError {
-                        Text(validationError)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("upload.remoteURL.error")
-                    } else {
-                        Text(L10n.tr("支持公开可访问的 HTTP/HTTPS 图片或文件链接，下载后自动上传到所选目标。"))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
 
-                if readyDestinations.count > 1 {
-                    Section {
-                        Picker(L10n.tr("目标"), selection: Binding(
-                            get: { chosenDestination?.id },
-                            set: { selectedTargetID = $0 }
-                        )) {
-                            ForEach(readyDestinations) { Text($0.name).tag(Optional($0.id)) }
+                    if readyDestinations.count > 1 {
+                        IOSFormMenuPickerRow(
+                            title: L10n.tr("目标"),
+                            value: chosenDestination?.name ?? "",
+                            symbol: "externaldrive",
+                            accessibilityID: "upload.remoteURL.destination",
+                            isStandalone: true
+                        ) {
+                            Picker(L10n.tr("目标"), selection: Binding(
+                                get: { chosenDestination?.id },
+                                set: { selectedTargetID = $0 }
+                            )) {
+                                ForEach(readyDestinations) { Text($0.name).tag(Optional($0.id)) }
+                            }
                         }
                         .disabled(submitting)
-                        .accessibilityIdentifier("upload.remoteURL.destination")
                     }
-                }
 
-                if submitting {
-                    Section {
-                        HStack(spacing: 12) {
-                            ProgressView().tint(UPicTheme.brandAzure)
-                            Text(L10n.tr("正在下载并加入队列…"))
-                                .foregroundStyle(.secondary)
+                    if submitting {
+                        IOSFormCard(radius: IOSFormStyle.fieldRadius) {
+                            HStack(spacing: 12) {
+                                ProgressView().tint(UPicTheme.brandAzure)
+                                Text(L10n.tr("正在下载并加入队列…"))
+                                    .font(.body)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                            .padding(.vertical, IOSFormStyle.rowVerticalPadding)
+                            .frame(maxWidth: .infinity, minHeight: IOSFormStyle.rowMinHeight, alignment: .leading)
                         }
                     }
                 }
+                .padding(.horizontal, UPicTheme.pageHorizontalPadding)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .iosCenteredColumn(maxWidth: UPicTheme.sheetContentMaxWidth)
             }
-            .formStyle(.grouped)
+            .background(UPicTheme.canvasBackground.ignoresSafeArea())
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(L10n.tr("从网址上传"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

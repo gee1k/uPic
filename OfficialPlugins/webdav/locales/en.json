@@ -1,16 +1,13 @@
 {
   "plugin.name": "WebDAV",
-  "plugin.description": "Upload to any WebDAV server (Nextcloud, AList, Synology, etc.).",
+  "plugin.description": "Connect any WebDAV server",
   "fields.endpoint.label": "WebDAV Endpoint",
   "fields.endpoint.placeholder": "https://dav.example.com/dav/uploads",
   "fields.endpoint.help": "Full HTTPS URL of the target WebDAV directory.",
   "fields.publicBaseURL.label": "Public URL",
   "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
-  "fields.publicBaseURL.help": "Public HTTPS or CDN URL mapped to this directory.",
+  "fields.publicBaseURL.help": "Public or CDN HTTPS base URL.",
   "fields.username.label": "Username",
-  "fields.username.help": "HTTP Basic username.",
   "fields.password.label": "Password",
-  "fields.password.help": "Password or app-specific password.",
-  "fields.createDirectories.label": "Create Directories (MKCOL)",
-  "fields.createDirectories.help": "Create nested parent directories via MKCOL before uploading."
+  "fields.createDirectories.label": "Create Directories (MKCOL)"
 }

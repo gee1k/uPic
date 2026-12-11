@@ -55,6 +55,24 @@ extension PluginPackage {
                 }
                 return fallback
             }
+            func localizeComposer(_ original: PluginEndpointComposer, prefix: String) -> PluginEndpointComposer {
+                var composer = original
+                composer.parts = original.parts?.map { originalPart in
+                    var part = originalPart
+                    let partPrefix = "\(prefix).parts.\(part.id)"
+                    part.label = text("\(partPrefix).label", fallback: originalPart.label) ?? originalPart.label
+                    part.help = text("\(partPrefix).help", fallback: originalPart.help)
+                    part.placeholder = text("\(partPrefix).placeholder", fallback: originalPart.placeholder)
+                    part.options = originalPart.options?.map { option in
+                        PluginField.Option(
+                            value: option.value,
+                            label: text("\(partPrefix).options.\(option.value).label", fallback: option.label) ?? option.label
+                        )
+                    }
+                    return part
+                }
+                return composer
+            }
             var result = manifest
             result.name = text("plugin.name", fallback: manifest.name) ?? manifest.name
             result.description = text("plugin.description", fallback: manifest.description) ?? manifest.description
@@ -71,6 +89,38 @@ extension PluginPackage {
                     )
                 }
                 return field
+            }
+            if let originalComposer = manifest.endpointComposer {
+                result.endpointComposer = localizeComposer(originalComposer, prefix: "endpointComposer")
+            }
+            result.presets = manifest.presets?.map { originalPreset in
+                var preset = originalPreset
+                let presetPrefix = "presets.\(preset.id)"
+                preset.name = text("\(presetPrefix).name", fallback: originalPreset.name) ?? originalPreset.name
+                preset.subtitle = text("\(presetPrefix).subtitle", fallback: originalPreset.subtitle)
+                if let overrides = originalPreset.fieldOverrides {
+                    var localizedOverrides: [String: PluginPreset.FieldOverride] = [:]
+                    localizedOverrides.reserveCapacity(overrides.count)
+                    for (fieldID, originalOverride) in overrides {
+                        var override = originalOverride
+                        let fieldPrefix = "\(presetPrefix).fields.\(fieldID)"
+                        override.label = text("\(fieldPrefix).label", fallback: originalOverride.label)
+                        override.help = text("\(fieldPrefix).help", fallback: originalOverride.help)
+                        override.placeholder = text("\(fieldPrefix).placeholder", fallback: originalOverride.placeholder)
+                        override.options = originalOverride.options?.map { option in
+                            PluginField.Option(
+                                value: option.value,
+                                label: text("\(fieldPrefix).options.\(option.value).label", fallback: option.label) ?? option.label
+                            )
+                        }
+                        localizedOverrides[fieldID] = override
+                    }
+                    preset.fieldOverrides = localizedOverrides
+                }
+                if let originalPresetComposer = originalPreset.endpointComposer {
+                    preset.endpointComposer = localizeComposer(originalPresetComposer, prefix: "\(presetPrefix).endpointComposer")
+                }
+                return preset
             }
             localized = result
         }

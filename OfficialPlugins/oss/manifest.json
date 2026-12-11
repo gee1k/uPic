@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.1.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -14,20 +14,136 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket.oss-cn-hangzhou.aliyuncs.com",
-      "help": "存储桶专属 HTTPS 访问域名（不含路径）。"
+      "help": "存储桶 HTTPS 访问域名（不含路径）。"
     },
     {
       "id": "bucket",
       "label": "存储桶名称",
       "type": "text",
-      "required": true
+      "required": true,
+      "placeholder": "my-bucket"
     },
     {
       "id": "region",
       "label": "存储区域",
       "type": "text",
       "required": true,
-      "placeholder": "cn-hangzhou"
+      "defaultValue": "cn-hangzhou",
+      "placeholder": "cn-hangzhou",
+      "options": [
+        {
+          "value": "cn-hangzhou",
+          "label": "华东1（杭州）· cn-hangzhou"
+        },
+        {
+          "value": "cn-shanghai",
+          "label": "华东2（上海）· cn-shanghai"
+        },
+        {
+          "value": "cn-nanjing",
+          "label": "华东5（南京-本地地域）· cn-nanjing"
+        },
+        {
+          "value": "cn-fuzhou",
+          "label": "华东6（福州-本地地域）· cn-fuzhou"
+        },
+        {
+          "value": "cn-wuhan-lr",
+          "label": "华中1（武汉-本地地域）· cn-wuhan-lr"
+        },
+        {
+          "value": "cn-qingdao",
+          "label": "华北1（青岛）· cn-qingdao"
+        },
+        {
+          "value": "cn-beijing",
+          "label": "华北2（北京）· cn-beijing"
+        },
+        {
+          "value": "cn-zhangjiakou",
+          "label": "华北3（张家口）· cn-zhangjiakou"
+        },
+        {
+          "value": "cn-huhehaote",
+          "label": "华北5（呼和浩特）· cn-huhehaote"
+        },
+        {
+          "value": "cn-wulanchabu",
+          "label": "华北6（乌兰察布）· cn-wulanchabu"
+        },
+        {
+          "value": "cn-shenzhen",
+          "label": "华南1（深圳）· cn-shenzhen"
+        },
+        {
+          "value": "cn-heyuan",
+          "label": "华南2（河源）· cn-heyuan"
+        },
+        {
+          "value": "cn-guangzhou",
+          "label": "华南3（广州）· cn-guangzhou"
+        },
+        {
+          "value": "cn-chengdu",
+          "label": "西南1（成都）· cn-chengdu"
+        },
+        {
+          "value": "cn-hongkong",
+          "label": "中国香港 · cn-hongkong"
+        },
+        {
+          "value": "ap-southeast-1",
+          "label": "新加坡 · ap-southeast-1"
+        },
+        {
+          "value": "ap-southeast-2",
+          "label": "澳大利亚（悉尼）· ap-southeast-2"
+        },
+        {
+          "value": "ap-southeast-3",
+          "label": "马来西亚（吉隆坡）· ap-southeast-3"
+        },
+        {
+          "value": "ap-southeast-5",
+          "label": "印度尼西亚（雅加达）· ap-southeast-5"
+        },
+        {
+          "value": "ap-southeast-6",
+          "label": "菲律宾（马尼拉）· ap-southeast-6"
+        },
+        {
+          "value": "ap-southeast-7",
+          "label": "泰国（曼谷）· ap-southeast-7"
+        },
+        {
+          "value": "ap-northeast-1",
+          "label": "日本（东京）· ap-northeast-1"
+        },
+        {
+          "value": "ap-northeast-2",
+          "label": "韩国（首尔）· ap-northeast-2"
+        },
+        {
+          "value": "eu-central-1",
+          "label": "德国（法兰克福）· eu-central-1"
+        },
+        {
+          "value": "eu-west-1",
+          "label": "英国（伦敦）· eu-west-1"
+        },
+        {
+          "value": "us-west-1",
+          "label": "美国（硅谷）· us-west-1"
+        },
+        {
+          "value": "us-east-1",
+          "label": "美国（弗吉尼亚）· us-east-1"
+        },
+        {
+          "value": "me-east-1",
+          "label": "阿联酋（迪拜）· me-east-1"
+        }
+      ]
     },
     {
       "id": "publicBaseURL",
@@ -35,7 +151,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "对应存储桶的公开访问或 CDN HTTPS 地址。"
+      "help": "公开访问或 CDN 地址（HTTPS）。"
     },
     {
       "id": "accessKey",
@@ -60,15 +176,21 @@
       "credentialRole": "secret"
     }
   ],
+  "endpointComposer": {
+    "targetField": "endpoint",
+    "mode": "template",
+    "template": "https://{bucket}.oss-{region}.aliyuncs.com"
+  },
   "id": "app.upic.oss",
   "name": "阿里云 OSS",
-  "description": "上传到阿里云 OSS 存储桶，使用自定义域名分享。",
+  "description": "阿里云对象存储",
   "homepage": "https://help.aliyun.com/en/oss/developer-reference/recommend-to-use-signature-version-4",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.oss.json",
   "requiredCapabilities": [
     "upload.naming",
     "metadata.localization",
-    "object.delete"
+    "object.delete",
+    "config.presets"
   ],
   "fileSaveCapability": "objectKey",
   "defaultLocale": "zh-Hans",

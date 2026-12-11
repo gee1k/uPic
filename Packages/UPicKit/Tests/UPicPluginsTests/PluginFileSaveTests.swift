@@ -107,6 +107,13 @@ import UPicDomain
         legacyManifest.defaultLocale = nil
         legacyManifest.localizations = nil
         legacyManifest.updateURL = nil
+        legacyManifest.presets = nil
+        legacyManifest.endpointComposer = nil
+        legacyManifest.fields = legacyManifest.fields.map { field in
+            var copy = field
+            if copy.type == .text { copy.options = nil }
+            return copy
+        }
         let scriptBytes = try Data(contentsOf: source.appendingPathComponent("plugin.js"))
         let originalArchive = makeStoreZip([
             ("manifest.json", try JSONEncoder().encode(legacyManifest)),

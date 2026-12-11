@@ -1,10 +1,10 @@
 {
   "id": "app.upic.lsky",
   "name": "兰空图床（Lsky Pro）",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "连接自建兰空图床（Lsky Pro v2）。",
+  "description": "自建兰空图床（v2）",
   "homepage": "https://lsky.pro/docs/",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.lsky.json",
   "entry": "plugin.js",
@@ -36,7 +36,7 @@
       "type": "secret",
       "required": true,
       "credentialRole": "secret",
-      "help": "兰空图床 API 令牌（不含 Bearer 前缀）。"
+      "help": "不含 Bearer 前缀。"
     },
     {
       "id": "strategyId",
@@ -44,7 +44,7 @@
       "type": "text",
       "required": false,
       "placeholder": "1",
-      "help": "可选，填存储策略 ID，留空使用默认策略。"
+      "help": "可选，留空使用默认策略。"
     }
   ]
 }

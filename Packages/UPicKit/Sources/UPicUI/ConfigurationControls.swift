@@ -126,7 +126,40 @@ struct ImageProcessingOptionsSection: View {
         _outputFormat = outputFormat
     }
 
+    private var hasActiveImageOptions: Bool {
+        resize || compress || convert || stripLocation || outputFormat != .original
+    }
+
     var body: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: IOSFormStyle.surfaceToNoteSpacing) {
+            IOSFormCard(radius: isExpanded ? IOSFormStyle.cardRadius : IOSFormStyle.fieldRadius) {
+                IOSFormDisclosureRow(
+                    title: L10n.tr("图片处理"),
+                    isExpanded: $isExpanded,
+                    symbol: "wand.and.stars",
+                    statusText: hasActiveImageOptions ? L10n.tr("已开启") : nil,
+                    statusTint: .purple,
+                    accessibilityID: "destination.imageProcessing"
+                )
+                if isExpanded {
+                    IOSFormDivider()
+                    ImageProcessingOptionsEditor(resize: $resize, maximumDimension: $maximumDimension,
+                                                 compress: $compress, quality: $quality, convert: $convert,
+                                                 stripLocation: $stripLocation, outputFormat: $outputFormat)
+                }
+            }
+            if isExpanded {
+                Text(L10n.tr("转换格式、缩放或压缩仅影响上传副本，保留颜色与方向。"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
+                    .accessibilityIdentifier("destination.image.help")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #else
         Section {
             ConfigurationDisclosureRow(
                 title: L10n.tr("图片处理"),
@@ -147,6 +180,7 @@ struct ImageProcessingOptionsSection: View {
                     .accessibilityIdentifier("destination.image.help")
             }
         }
+        #endif
     }
 }
 
@@ -284,6 +318,74 @@ struct ImageProcessingOptionsEditor: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        IOSFormMenuPickerRow(
+            title: L10n.tr("图片格式"),
+            value: outputFormat.label,
+            accessibilityID: "destination.image.outputFormat"
+        ) {
+            Picker(L10n.tr("图片格式"), selection: $outputFormat) {
+                ForEach(ImageFormatPresentation.orderedFormats, id: \.self) { format in
+                    Text(format.label).tag(format)
+                }
+            }
+        }
+        IOSFormDivider()
+        IOSFormToggleRow(
+            title: L10n.tr("限制图片尺寸"),
+            isOn: $resize,
+            accessibilityID: "destination.image.resize"
+        )
+        if resize {
+            IOSFormDivider()
+            Stepper(L10n.tr("最长边 \(maximumDimension) 像素"), value: $maximumDimension, in: 256...8192, step: 256)
+                .monospacedDigit()
+                .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("destination.image.maximumDimension")
+        }
+        if outputFormat != .png {
+            IOSFormDivider()
+            IOSFormToggleRow(
+                title: outputFormat == .original ? L10n.tr("调整 JPEG 质量") : L10n.tr("调整压缩质量"),
+                isOn: $compress,
+                accessibilityID: "destination.image.compress"
+            )
+            if compress {
+                IOSFormDivider()
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L10n.tr("质量"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text("\(Int(quality * 100))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $quality, in: 0.1...1)
+                        .accessibilityLabel(L10n.tr("压缩质量"))
+                        .accessibilityIdentifier("destination.image.quality")
+                }
+                .padding(.horizontal, IOSFormStyle.rowHorizontalPadding)
+                .padding(.vertical, 10)
+            }
+        }
+        if outputFormat == .original {
+            IOSFormDivider()
+            IOSFormToggleRow(
+                title: L10n.tr("将 HEIC 转为 JPEG"),
+                isOn: $convert,
+                accessibilityID: "destination.image.convert"
+            )
+        }
+        IOSFormDivider()
+        IOSFormToggleRow(
+            title: L10n.tr("移除位置与描述信息"),
+            isOn: $stripLocation,
+            accessibilityID: "destination.image.stripLocation"
+        )
+        #else
         Picker(L10n.tr("图片格式"), selection: $outputFormat) {
             ForEach(ImageFormatPresentation.orderedFormats, id: \.self) { format in
                 Text(format.label).tag(format)
@@ -318,6 +420,7 @@ struct ImageProcessingOptionsEditor: View {
         }
         ConfigurationToggleRow(title: L10n.tr("移除位置与描述信息"), isOn: $stripLocation)
             .accessibilityIdentifier("destination.image.stripLocation")
+        #endif
     }
 }
 
@@ -328,12 +431,6 @@ struct ConfigurationFieldRow<Content: View>: View {
     let longValue: Bool
     let showsControlLabel: Bool
     let content: Content
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var compactLabelWidth = 92
-    @ScaledMetric(relativeTo: .body) private var regularLabelWidth = 116
-    #endif
     init(_ title: String, help: String? = nil, accessory: AnyView? = nil, longValue: Bool = false, showsControlLabel: Bool = false,
          @ViewBuilder content: () -> Content) {
         self.title = title; self.help = help; self.accessory = accessory
@@ -359,25 +456,16 @@ struct ConfigurationFieldRow<Content: View>: View {
             }
         }
         #else
-        if dynamicTypeSize >= .xxLarge || (longValue && horizontalSizeClass != .regular) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    fieldTitle
-                    Spacer(minLength: 0)
-                    if let accessory { accessory }
-                    else if let help, !help.isEmpty { ConfigurationHelp(help, title: title) }
-                }
-                control.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            HStack(spacing: 10) {
-                fieldTitle.frame(width: horizontalSizeClass == .regular ? regularLabelWidth : compactLabelWidth,
-                                 alignment: .leading)
-                control.frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                fieldTitle
+                Spacer(minLength: 0)
                 if let accessory { accessory }
                 else if let help, !help.isEmpty { ConfigurationHelp(help, title: title) }
             }
+            control.frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, 1)
         #endif
     }
     #if os(iOS)
@@ -386,7 +474,9 @@ struct ConfigurationFieldRow<Content: View>: View {
         else { content.labelsHidden() }
     }
     private var fieldTitle: some View {
-        Text(title).font(.body).foregroundStyle(.primary)
+        Text(title)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
     #endif

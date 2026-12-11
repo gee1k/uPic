@@ -1,13 +1,24 @@
 {
   "plugin.name": "七牛云 Kodo",
-  "plugin.description": "上传到七牛云存储空间，生成直接访问链接。",
+  "plugin.description": "七牛云对象存储",
   "fields.endpoint.label": "上传地址",
-  "fields.endpoint.help": "填写存储空间所在区域的上传域名（如华东 upload.qiniup.com、华南 upload-z2.qiniup.com）。",
+  "fields.endpoint.help": "填写存储空间所在区域的上传域名。",
   "fields.endpoint.placeholder": "https://upload.qiniup.com",
   "fields.bucket.label": "存储空间",
+  "fields.bucket.placeholder": "my-bucket",
   "fields.publicBaseURL.label": "公开访问地址",
   "fields.publicBaseURL.help": "公开访问或 CDN 地址（HTTPS）。",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
-  "fields.secretKey.label": "Secret Access Key"
+  "fields.secretKey.label": "Secret Access Key",
+  "endpointComposer.parts.region.label": "存储区域",
+  "endpointComposer.parts.region.placeholder": "z0",
+  "endpointComposer.parts.region.options.z0.label": "华东-浙江 · z0",
+  "endpointComposer.parts.region.options.cn-east-2.label": "华东-浙江2 · cn-east-2",
+  "endpointComposer.parts.region.options.z1.label": "华北-河北 · z1",
+  "endpointComposer.parts.region.options.z2.label": "华南-广东 · z2",
+  "endpointComposer.parts.region.options.na0.label": "北美-洛杉矶 · na0",
+  "endpointComposer.parts.region.options.as0.label": "亚太-新加坡 · as0",
+  "endpointComposer.parts.region.options.ap-southeast-2.label": "亚太-河内 · ap-southeast-2",
+  "endpointComposer.parts.region.options.ap-southeast-3.label": "亚太-胡志明 · ap-southeast-3"
 }

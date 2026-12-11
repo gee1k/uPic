@@ -1,21 +1,18 @@
 {
   "plugin.name": "GitHub",
-  "plugin.description": "上传到 GitHub 仓库，支持 jsDelivr 或自定义 CDN 域名。",
+  "plugin.description": "上传到 GitHub 仓库",
   "fields.owner.label": "仓库所有者",
   "fields.owner.placeholder": "octocat",
-  "fields.owner.help": "GitHub 用户名或组织名。",
   "fields.repo.label": "仓库名称",
   "fields.repo.placeholder": "images",
   "fields.repo.help": "仅填写仓库名（不含用户名）。",
   "fields.branch.label": "分支名称",
   "fields.branch.placeholder": "main",
-  "fields.branch.help": "目标分支（如 main）。",
   "fields.token.label": "Personal Access Token",
-  "fields.token.help": "具备仓库 Contents 读写权限的 GitHub 令牌。",
-  "fields.customBaseURL.label": "自定义 CDN 地址",
-  "fields.customBaseURL.placeholder": "https://cdn.jsdelivr.net/gh/octocat/images@main",
-  "fields.customBaseURL.help": "可选，填 jsDelivr 或自定义 HTTPS 前缀，留空默认 GitHub Raw。",
+  "fields.token.help": "需要仓库 Contents 读写权限。",
+  "fields.customBaseURL.label": "自定义访问地址",
+  "fields.customBaseURL.placeholder": "https://cdn.example.com/gh/octocat/images@main",
+  "fields.customBaseURL.help": "可选，留空使用 GitHub 原始地址。",
   "fields.commitMessage.label": "提交信息",
-  "fields.commitMessage.placeholder": "Upload via uPic",
-  "fields.commitMessage.help": "可选，上传文件时的 Git 提交说明。"
+  "fields.commitMessage.placeholder": "Upload via uPic"
 }

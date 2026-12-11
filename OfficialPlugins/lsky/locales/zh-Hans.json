@@ -1,12 +1,12 @@
 {
   "plugin.name": "兰空图床（Lsky Pro）",
-  "plugin.description": "连接自建兰空图床（Lsky Pro v2）。",
+  "plugin.description": "自建兰空图床（v2）",
   "fields.endpoint.label": "服务地址",
   "fields.endpoint.placeholder": "https://img.example.com",
   "fields.endpoint.help": "站点 HTTPS 根地址（不含 /api/v1/upload）。",
   "fields.token.label": "API Token",
-  "fields.token.help": "兰空图床 API 令牌（不含 Bearer 前缀）。",
+  "fields.token.help": "不含 Bearer 前缀。",
   "fields.strategyId.label": "存储策略 ID",
   "fields.strategyId.placeholder": "1",
-  "fields.strategyId.help": "可选，填存储策略 ID，留空使用默认策略。"
+  "fields.strategyId.help": "可选，留空使用默认策略。"
 }

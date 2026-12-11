@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.1.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket-1250000000.cos.ap-guangzhou.myqcloud.com",
-      "help": "含 APPID 的存储桶 HTTPS 访问域名（不含路径）。"
+      "help": "含 APPID 与地域的存储桶 HTTPS 域名（不含路径）。"
     },
     {
       "id": "publicBaseURL",
@@ -22,7 +22,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "对应存储桶的公开访问或 CDN HTTPS 地址。"
+      "help": "公开访问或 CDN 地址（HTTPS）。"
     },
     {
       "id": "accessKey",
@@ -47,15 +47,115 @@
       "credentialRole": "secret"
     }
   ],
+  "endpointComposer": {
+    "targetField": "endpoint",
+    "mode": "template",
+    "template": "https://{bucket}.cos.{region}.myqcloud.com",
+    "parts": [
+      {
+        "id": "bucket",
+        "label": "存储桶名称",
+        "placeholder": "my-bucket-1250000000",
+        "help": "含 APPID 的存储桶名称（如 my-bucket-1250000000）。",
+        "pattern": "bucket"
+      },
+      {
+        "id": "region",
+        "label": "存储区域",
+        "placeholder": "ap-guangzhou",
+        "defaultValue": "ap-guangzhou",
+        "pattern": "region",
+        "options": [
+          {
+            "value": "ap-guangzhou",
+            "label": "华南（广州）· ap-guangzhou"
+          },
+          {
+            "value": "ap-shanghai",
+            "label": "华东（上海）· ap-shanghai"
+          },
+          {
+            "value": "ap-nanjing",
+            "label": "华东（南京）· ap-nanjing"
+          },
+          {
+            "value": "ap-beijing",
+            "label": "华北（北京）· ap-beijing"
+          },
+          {
+            "value": "ap-beijing-1",
+            "label": "华北（北京一区）· ap-beijing-1"
+          },
+          {
+            "value": "ap-chengdu",
+            "label": "西南（成都）· ap-chengdu"
+          },
+          {
+            "value": "ap-chongqing",
+            "label": "西南（重庆）· ap-chongqing"
+          },
+          {
+            "value": "ap-hongkong",
+            "label": "中国香港 · ap-hongkong"
+          },
+          {
+            "value": "ap-singapore",
+            "label": "亚太东南（新加坡）· ap-singapore"
+          },
+          {
+            "value": "ap-mumbai",
+            "label": "亚太南部（孟买）· ap-mumbai"
+          },
+          {
+            "value": "ap-jakarta",
+            "label": "亚太东南（雅加达）· ap-jakarta"
+          },
+          {
+            "value": "ap-seoul",
+            "label": "亚太东北（首尔）· ap-seoul"
+          },
+          {
+            "value": "ap-bangkok",
+            "label": "亚太东南（曼谷）· ap-bangkok"
+          },
+          {
+            "value": "ap-tokyo",
+            "label": "亚太东北（东京）· ap-tokyo"
+          },
+          {
+            "value": "na-siliconvalley",
+            "label": "美国西部（硅谷）· na-siliconvalley"
+          },
+          {
+            "value": "na-ashburn",
+            "label": "美国东部（弗吉尼亚）· na-ashburn"
+          },
+          {
+            "value": "na-toronto",
+            "label": "北美（多伦多）· na-toronto"
+          },
+          {
+            "value": "sa-saopaulo",
+            "label": "南美（圣保罗）· sa-saopaulo"
+          },
+          {
+            "value": "eu-frankfurt",
+            "label": "欧洲（法兰克福）· eu-frankfurt"
+          }
+        ]
+      }
+    ]
+  },
   "id": "app.upic.cos",
   "name": "腾讯云 COS",
-  "description": "上传到腾讯云 COS 存储桶，使用自定义域名分享。",
+  "description": "腾讯云对象存储",
   "homepage": "https://cloud.tencent.com/document/product/436/7778",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.cos.json",
   "requiredCapabilities": [
     "upload.naming",
     "metadata.localization",
-    "object.delete"
+    "object.delete",
+    "config.presets"
   ],
   "fileSaveCapability": "objectKey",
   "defaultLocale": "zh-Hans",

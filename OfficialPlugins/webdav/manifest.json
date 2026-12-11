@@ -1,10 +1,10 @@
 {
   "id": "app.upic.webdav",
   "name": "WebDAV",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "上传到 WebDAV 服务器（Nextcloud、AList、群晖等）。",
+  "description": "连接 WebDAV 服务器",
   "homepage": "https://datatracker.ietf.org/doc/html/rfc4918",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.webdav.json",
   "entry": "plugin.js",
@@ -30,7 +30,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://dav.example.com/dav/uploads",
-      "help": "目标 WebDAV 目录的完整 HTTPS 地址。"
+      "help": "目标目录的完整 HTTPS 地址。"
     },
     {
       "id": "publicBaseURL",
@@ -38,31 +38,28 @@
       "type": "text",
       "required": true,
       "placeholder": "https://cdn.example.com/uploads",
-      "help": "对应 WebDAV 目录的公开访问或 CDN HTTPS 地址。"
+      "help": "公开访问或 CDN 地址（HTTPS）。"
     },
     {
       "id": "username",
       "label": "用户名",
       "type": "secret",
       "required": true,
-      "credentialRole": "identifier",
-      "help": "HTTP Basic 认证用户名。"
+      "credentialRole": "identifier"
     },
     {
       "id": "password",
       "label": "密码",
       "type": "secret",
       "required": true,
-      "credentialRole": "secret",
-      "help": "登录密码或应用专用密码。"
+      "credentialRole": "secret"
     },
     {
       "id": "createDirectories",
       "label": "自动创建目录（MKCOL）",
       "type": "toggle",
       "required": false,
-      "defaultValue": "true",
-      "help": "上传前通过 MKCOL 自动创建缺失的父目录。"
+      "defaultValue": "true"
     }
   ]
 }

@@ -161,7 +161,6 @@
 "使用版本 %@" = "Use Version %@";
 "使用系统原生选择器截取窗口或屏幕。" = "Capture a window or display with the system picker.";
 "使用说明" = "Usage Guide";
-"例如：images" = "For example: images";
 "保存" = "Save";
 "保存位置预览" = "Save Location Preview";
 "保存模板" = "Save Template";
@@ -1296,3 +1295,18 @@
 "填写存储桶所在的 AWS 区域（如 us-east-1）。" = "Enter the bucket’s AWS region (such as us-east-1).";
 "包含存储桶的 S3 API HTTPS 地址。" = "HTTPS S3 API endpoint including the bucket.";
 "填写服务端配置的签名区域。" = "Enter the signing region configured on your service.";
+"请填写有效的地址。" = "Enter a valid URL.";
+"%@必须是有效的 HTTPS 地址。" = "%@ must be a valid HTTPS URL.";
+"%@必须使用 HTTPS 地址。" = "%@ must use HTTPS.";
+"存储区域只能包含小写字母、数字和短横线。" = "Region can only contain lowercase letters, numbers, and hyphens.";
+"%@格式无效。" = "%@ has an invalid format.";
+"预设选项与多变体配置需要声明 config.presets 能力" = "Preset options and service variants require the config.presets capability";
+"endpointComposer 必须指向已声明的 endpointFields" = "endpointComposer must reference a declared endpointFields entry";
+"endpointComposer 配置无效" = "Invalid endpointComposer configuration";
+"插件变体声明无效" = "Invalid plugin preset declaration";
+"文件保存与链接" = "File Saving & Links";
+"输入 %@" = "Enter %@";
+"自定义上传地址" = "Custom Upload Endpoint";
+"上传至 %@" = "Uploads to %@";
+"区域代码" = "Region ID";
+"自定义值" = "Custom Value";

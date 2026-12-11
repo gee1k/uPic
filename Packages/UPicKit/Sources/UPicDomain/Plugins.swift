@@ -6,7 +6,7 @@ public struct PluginField: Codable, Identifiable, Equatable, Sendable {
     /// Input and presentation semantics: iOS shows identifiers as readable text;
     /// keys and tokens stay masked. Both still belong exclusively to ctx.secrets.
     public enum CredentialRole: String, Codable, Sendable { case identifier, secret }
-    public struct Option: Codable, Equatable, Sendable {
+    public struct Option: Codable, Equatable, Hashable, Sendable {
         public var value: String
         public var label: String
         public init(value: String, label: String) { self.value = value; self.label = label }
@@ -40,6 +40,94 @@ public enum FileSaveCapability: String, Codable, Sendable {
     case serverAssigned, filename, objectKey
 }
 
+/// Declarative endpoint builder for composing an `endpointField` from friendly parts
+/// (e.g. bucket + region template or base URL + bucket path) while keeping exact-origin
+/// network validation and existing stored `endpoint` format intact.
+public struct PluginEndpointComposer: Codable, Equatable, Hashable, Sendable {
+    public enum Mode: String, Codable, Hashable, Sendable {
+        case appendPath
+        case template
+    }
+    public enum PartPattern: String, Codable, Hashable, Sendable {
+        case bucket
+        case region
+        case url
+    }
+    public struct Part: Codable, Identifiable, Equatable, Hashable, Sendable {
+        public var id: String
+        public var label: String
+        public var placeholder: String?
+        public var defaultValue: String?
+        public var help: String?
+        public var options: [PluginField.Option]?
+        public var pattern: PartPattern?
+        public var forbidPath: Bool?
+        public init(id: String, label: String, placeholder: String? = nil, defaultValue: String? = nil,
+                    help: String? = nil, options: [PluginField.Option]? = nil,
+                    pattern: PartPattern? = nil, forbidPath: Bool? = nil) {
+            self.id = id; self.label = label; self.placeholder = placeholder
+            self.defaultValue = defaultValue; self.help = help; self.options = options
+            self.pattern = pattern; self.forbidPath = forbidPath
+        }
+    }
+    public struct TemplateRule: Codable, Equatable, Hashable, Sendable {
+        public var field: String
+        public var equals: String?
+        public var prefix: String?
+        public var template: String
+        public init(field: String, equals: String? = nil, prefix: String? = nil, template: String) {
+            self.field = field; self.equals = equals; self.prefix = prefix; self.template = template
+        }
+    }
+    public var targetField: String
+    public var mode: Mode
+    public var template: String?
+    public var templateRules: [TemplateRule]?
+    public var parts: [Part]?
+    public init(targetField: String, mode: Mode, template: String? = nil,
+                templateRules: [TemplateRule]? = nil, parts: [Part]? = nil) {
+        self.targetField = targetField; self.mode = mode; self.template = template
+        self.templateRules = templateRules; self.parts = parts
+    }
+}
+
+/// Declarative service variant owned by a protocol plugin (e.g. R2, Amazon S3, MinIO
+/// inside `app.upic.s3`), keeping provider copy, defaults, region presets, and endpoint
+/// composition inside the plugin package rather than hardcoded in the host app.
+public struct PluginPreset: Codable, Identifiable, Equatable, Hashable, Sendable {
+    public struct FieldOverride: Codable, Equatable, Hashable, Sendable {
+        public var label: String?
+        public var placeholder: String?
+        public var help: String?
+        public var defaultValue: String?
+        public var options: [PluginField.Option]?
+        public var hiddenWhenDefault: Bool?
+        public init(label: String? = nil, placeholder: String? = nil, help: String? = nil,
+                    defaultValue: String? = nil, options: [PluginField.Option]? = nil,
+                    hiddenWhenDefault: Bool? = nil) {
+            self.label = label; self.placeholder = placeholder; self.help = help
+            self.defaultValue = defaultValue; self.options = options
+            self.hiddenWhenDefault = hiddenWhenDefault
+        }
+    }
+    public var id: String
+    public var name: String
+    public var subtitle: String?
+    public var brand: String?
+    public var matchHostSuffixes: [String]?
+    public var matchHostContains: [String]?
+    public var fieldOverrides: [String: FieldOverride]?
+    public var endpointComposer: PluginEndpointComposer?
+    public init(id: String, name: String, subtitle: String? = nil, brand: String? = nil,
+                matchHostSuffixes: [String]? = nil, matchHostContains: [String]? = nil,
+                fieldOverrides: [String: FieldOverride]? = nil,
+                endpointComposer: PluginEndpointComposer? = nil) {
+        self.id = id; self.name = name; self.subtitle = subtitle; self.brand = brand
+        self.matchHostSuffixes = matchHostSuffixes; self.matchHostContains = matchHostContains
+        self.fieldOverrides = fieldOverrides; self.endpointComposer = endpointComposer
+    }
+}
+
 public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -70,12 +158,17 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     public var allowedHosts: [String]
     public var endpointFields: [String]
     public var fields: [PluginField]
+    /// Optional plugin-declared service variants; requires protocol 2 and `config.presets`.
+    public var presets: [PluginPreset]?
+    /// Optional plugin-level endpoint composer; requires protocol 2 and `config.presets`.
+    public var endpointComposer: PluginEndpointComposer?
     public init(id: String, name: String, version: String = "1.0.0", sdkVersion: Int = 1,
                 publisher: String = "uPic", description: String = "", entry: String = "plugin.js",
                 homepage: String? = nil, updateURL: String? = nil, allowedHosts: [String] = [],
                 endpointFields: [String] = [], fields: [PluginField] = [], requiredCapabilities: [String]? = nil,
                 fileSaveCapability: FileSaveCapability? = nil,
-                defaultLocale: String? = nil, localizations: [String: String]? = nil) {
+                defaultLocale: String? = nil, localizations: [String: String]? = nil,
+                presets: [PluginPreset]? = nil, endpointComposer: PluginEndpointComposer? = nil) {
         self.id = id; self.name = name; self.version = version; self.sdkVersion = sdkVersion
         self.publisher = publisher; self.description = description; self.entry = entry
         self.homepage = homepage; self.updateURL = updateURL; self.allowedHosts = allowedHosts
@@ -83,6 +176,7 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
         self.requiredCapabilities = requiredCapabilities
         self.fileSaveCapability = fileSaveCapability
         self.defaultLocale = defaultLocale; self.localizations = localizations
+        self.presets = presets; self.endpointComposer = endpointComposer
     }
 }
 

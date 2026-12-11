@@ -1,6 +1,6 @@
 {
   "plugin.name": "S.EE",
-  "plugin.description": "Upload images and files to S.EE.",
+  "plugin.description": "Upload images and files to S.EE",
   "fields.apiKey.label": "API Key",
   "fields.domain.label": "Share Domain",
   "fields.domain.help": "Optional share domain configured in your S.EE account."

@@ -29,12 +29,43 @@ enum PluginLocalizationValidation {
         var limits: [String: (count: Int, required: Bool)] = [
             "plugin.name": (100, true), "plugin.description": (4000, false)
         ]
+        func registerComposerSlots(_ composer: PluginEndpointComposer, prefix: String) {
+            for part in composer.parts ?? [] {
+                let partPrefix = "\(prefix).parts.\(part.id)"
+                limits["\(partPrefix).label"] = (100, true)
+                limits["\(partPrefix).help"] = (4000, false)
+                limits["\(partPrefix).placeholder"] = (1000, false)
+                for option in part.options ?? [] {
+                    limits["\(partPrefix).options.\(option.value).label"] = (100, true)
+                }
+            }
+        }
         for field in manifest.fields {
             let prefix = "fields.\(field.id)"
             limits["\(prefix).label"] = (100, true)
             limits["\(prefix).help"] = (4000, false)
             limits["\(prefix).placeholder"] = (1000, false)
             for option in field.options ?? [] { limits["\(prefix).options.\(option.value).label"] = (100, true) }
+        }
+        if let composer = manifest.endpointComposer {
+            registerComposerSlots(composer, prefix: "endpointComposer")
+        }
+        for preset in manifest.presets ?? [] {
+            let presetPrefix = "presets.\(preset.id)"
+            limits["\(presetPrefix).name"] = (100, true)
+            limits["\(presetPrefix).subtitle"] = (400, false)
+            for (fieldID, override) in preset.fieldOverrides ?? [:] {
+                let fieldPrefix = "\(presetPrefix).fields.\(fieldID)"
+                limits["\(fieldPrefix).label"] = (100, true)
+                limits["\(fieldPrefix).help"] = (4000, false)
+                limits["\(fieldPrefix).placeholder"] = (1000, false)
+                for option in override.options ?? [] {
+                    limits["\(fieldPrefix).options.\(option.value).label"] = (100, true)
+                }
+            }
+            if let composer = preset.endpointComposer {
+                registerComposerSlots(composer, prefix: "\(presetPrefix).endpointComposer")
+            }
         }
         for (locale, path) in manifest.localizations ?? [:] {
             guard let data = files[path], data.count <= 256 * 1024,
