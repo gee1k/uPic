@@ -1,6 +1,6 @@
 # uPic 工程与发行状态
 
-更新日期：2026-12-10。
+更新日期：2026-12-11。
 
 ## 核心能力
 
@@ -12,7 +12,7 @@
 | 原生 AI、MCP 与 CLI（`UPicAutomation`） | 已完成 | macOS 主应用在“设置 → 集成”中融合原生纯 Swift 回环 Streamable HTTP MCP Server（`127.0.0.1` + Bearer 密钥 + Origin/Host 防护 + 授权目录白名单 + 敏感路径硬黑名单 + 三档权限控制 + 审计日志）、AI 客户端一键接入向导（Claude Code / Codex / Cursor / Claude Desktop / VS Code / Cherry Studio / WorkBuddy）与官方 `SKILL.md` 导出；生态仓配套单文件原生 `upic` CLI（Homebrew / Releases）与 `@upic/mcp`（npm 同时提供 `upic` CLI 与 `upic-mcp`），Obsidian / Raycast / Alfred / `upic-upload.sh` 均优先使用 `upic` CLI 或本地服务直传，Apple 快捷指令降为可选备用通道；设计见 [AI、MCP 与 CLI 架构设计](design/ai-mcp-and-cli.md) |
 | 系统入口与生态集成 | 已完成 | macOS 菜单栏拖拽与缩略图（`⌥ Option` 复制备用格式）、带缩略图与压缩统计的上传完成通知、内置与第三方截图接入、Finder 右键扩展、系统分享、全局快捷键、「设置 → 集成」引导页（一键导入快捷指令、内置/导出 `upic-upload.sh`，以及官方 Obsidian 插件、Raycast 扩展、Alfred 工作流、`upic` CLI 与 `@upic/mcp` [gee1k/uPic-Integrations](https://github.com/gee1k/uPic-Integrations)，[生态集成指南](integrations/README-cn.md)）；iOS / iPadOS 与 macOS 共享 8 项 App Intents（上传/转存/列目标/搜历史/取链接/切默认目标），适配 Siri、Apple Intelligence 与快捷指令 |
 | iCloud 同步 | 已完成 | 上传目标、偏好与历史跨设备自动同步；原文件与上传队列留在本机 |
-| 插件系统与 10 个官方插件 | 已完成 | 内置 S3 兼容、OSS、COS、七牛云、GitHub、Imgur（`1.1.0`，支持 `upload.steps` OAuth2 Refresh Token 自动续期与按相册 ID/名称上传）、兰空图床、S.EE、WebDAV、自定义 HTTP（7 个支持远端删除），支持 `.upicplugin` 安装与 HTTPS + SHA-256 更新 |
+| 插件系统与 10 个官方插件 | 已完成 | 内置 S3 兼容（`1.1.0`）、OSS（`1.1.0`）、COS（`1.1.0`）、七牛云（`1.1.0`）、GitHub（`1.0.2`）、Imgur（`1.1.1`，支持 `upload.steps` OAuth2 Refresh Token 自动续期与按相册 ID/名称上传）、兰空图床（`1.0.2`）、S.EE（`1.0.2`）、WebDAV（`1.0.2`）、自定义 HTTP（`1.0.2`）（7 个支持远端删除），支持 `config.presets` 多变体与中英文地域下拉、`.upicplugin` 安装与 HTTPS + SHA-256 更新 |
 | 中英文双语 | 已完成 | 主应用、全部系统扩展与 10 个官方插件均提供完整中英文资源（`Scripts/check-localization.py` 校验 0 错误） |
 | StoreKit 商业化 | 已完成 | 7 天免费试用（不自动续费）+ 按平台一次性永久 Pro 解锁；macOS 1.x 老用户自动继承永久 Pro |
 | 官网与品牌视觉 | 已完成 | 5 张跨平台宣传视觉图（`Brand/Promo/`）与双语官网、支持页、隐私政策（[upic.svend.cc](https://upic.svend.cc/)） |
@@ -37,5 +37,5 @@ CI（`.github/workflows/ci.yml`）与本地发布前检查：
 - [x] 上线双语官网、支持页与隐私政策并接入应用内入口。
 - [x] 完成 TestFlight 构建（macOS Build 133 / iOS Build 134）上传与外部测试分发/提审。
 - [x] 2.0.0（macOS Build 133 / iOS Build 134）及四项内购商品均已通过审核并正式上架 App Store（`可分发`）。
-- [x] 完成 2.1.0（macOS Build 136 / iOS Build 136）全量验证、归档上传与商店资料更新：含原生 MCP / `upic` CLI / `upload.steps` 能力与 Imgur `1.1.0`（已同步 R2 与 `uPic-Plugins/registry.json`）、macOS `com.apple.security.network.server` 沙盒与审核说明，以及 iOS 4K `标题`（`3840×1646`）与 `搜索结果`（`3840×2560`）产品页创意素材；两端均已提交 App Review 审核（`WAITING_FOR_REVIEW`，手动发布 `MANUAL`）。
-- [ ] 等待 Apple App Review 审核通过后手动发布 2.1.0 正式版。
+- [x] 完成 2.1.1（macOS Build 138 / iOS Build 138）全量验证、归档上传与商店资料更新：含原生 MCP / `upic` CLI / `upload.steps` 与 Imgur `1.1.1`、`config.presets` 多变体与四大云存储中英文地域下拉、全新 iOS 胶囊表单与双端字段顺序统一、全量 10 个官方插件文案精简与 S.EE 修复、全新品牌化 iOS 灵动岛，以及 macOS `com.apple.security.network.server` 沙盒审核说明与 iOS 4K 产品页创意素材；两端均已撤回未发布的 2.1.0 并提交 2.1.1（Build 138）至 App Review 审核（`WAITING_FOR_REVIEW`，手动发布 `MANUAL`）。
+- [ ] 等待 Apple App Review 审核通过后手动发布 2.1.1 正式版，随后同步发布 `1.1.0` / `1.0.2` / `1.1.1` 官方插件包至 R2 与 `uPic-Plugins/registry.json`。
