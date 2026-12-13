@@ -165,3 +165,17 @@ enum PluginReviewAuthorization {
         try await catalog.trustUpdateSource(source)
     }
 }
+
+enum PluginUpdateBadgeCopy {
+    static func badgeText(for count: Int) -> String {
+        count > 99 ? "99+" : "\(count)"
+    }
+
+    static func attentionSummary(count: Int) -> String {
+        guard count > 0 else { return "" }
+        if count == 1 {
+            return L10n.tr("1 个插件有可用更新或待确认")
+        }
+        return L10n.tr("\(count) 个插件有可用更新或待确认")
+    }
+}

@@ -300,6 +300,122 @@ import UPicDomain
         )
         #expect(try await catalog.package(id: baselineManifest.id).manifest.version == nextVersion)
     }
+
+    @Test func officialBundledPluginAutoUpdatesConfigChangesSilentlyWhileBlockingSecurityEscalation() async throws {
+        let s3Directory = repository.appendingPathComponent("OfficialPlugins/s3", isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-official-streamlined-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let catalog = try PluginCatalog(rootDirectory: root, bundledDirectories: [s3Directory])
+        let baseline = try await catalog.package(id: "app.upic.s3")
+        let source = try #require(await catalog.updateSource(for: "app.upic.s3"))
+
+        let pluginJS = try Data(contentsOf: s3Directory.appendingPathComponent("plugin.js"))
+        let enLocale = try Data(contentsOf: s3Directory.appendingPathComponent("locales/en.json"))
+        let zhLocale = try Data(contentsOf: s3Directory.appendingPathComponent("locales/zh-Hans.json"))
+
+        func buildArchive(manifest: PluginManifest) throws -> (PluginUpdateOffer, Data) {
+            let manifestData = try JSONEncoder().encode(manifest)
+            let archive = makeStoreZip([
+                ("locales/en.json", enLocale),
+                ("locales/zh-Hans.json", zhLocale),
+                ("manifest.json", manifestData),
+                ("plugin.js", pluginJS),
+            ])
+            let offer = PluginUpdateOffer(
+                id: manifest.id,
+                version: manifest.version,
+                packageURL: "\(Self.githubReleaseBaseURL)\(manifest.id)-\(manifest.version).upicplugin",
+                sha256: PackageValidation.digest(archive)
+            )
+            return (offer, archive)
+        }
+
+        // 1. Official bundled plugin adding a new non-secret field activates silently.
+        var featureManifest = baseline.manifest
+        featureManifest.version = "1.2.1"
+        featureManifest.fields.append(
+            PluginField(
+                id: "storageClass",
+                label: "Storage Class",
+                type: .choice,
+                required: false,
+                options: [PluginField.Option(value: "STANDARD", label: "Standard")]
+            )
+        )
+        let (featureOffer, featureArchive) = try buildArchive(manifest: featureManifest)
+        let autoOutcome = try await catalog.applyAutomaticUpdate(
+            offer: featureOffer,
+            packageArchive: featureArchive,
+            source: source
+        )
+        if case .installed(let installed) = autoOutcome {
+            #expect(installed.manifest.version == "1.2.1")
+            #expect(try await catalog.isTrusted(installed))
+        } else {
+            Issue.record("Expected official feature update to install silently, got \(autoOutcome)")
+        }
+
+        // 2. When automatic updates are OFF, manual update activates a safe official update immediately.
+        try await catalog.setAutomaticUpdates(for: "app.upic.s3", enabled: false)
+        var manualManifest = featureManifest
+        manualManifest.version = "1.2.2"
+        let (manualOffer, manualArchive) = try buildArchive(manifest: manualManifest)
+        let offOutcome = try await catalog.applyAutomaticUpdate(
+            offer: manualOffer,
+            packageArchive: manualArchive,
+            source: source
+        )
+        #expect(offOutcome == .available(manualOffer))
+
+        let offerData = try JSONEncoder().encode(manualOffer)
+        let indexURL = try #require(URL(string: source.indexURL))
+        let packageURL = try #require(URL(string: manualOffer.packageURL))
+        OfficialUpdateStubProtocol.install { request in
+            if request.url == indexURL {
+                let ok = HTTPURLResponse(url: indexURL, statusCode: 200, httpVersion: "HTTP/1.1",
+                                         headerFields: ["Content-Length": "\(offerData.count)"])!
+                return .data(ok, offerData)
+            }
+            if request.url == packageURL {
+                let ok = HTTPURLResponse(url: packageURL, statusCode: 200, httpVersion: "HTTP/1.1",
+                                         headerFields: ["Content-Length": "\(manualArchive.count)"])!
+                return .data(ok, manualArchive)
+            }
+            let notFound = HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+            return .data(notFound, Data())
+        }
+        defer { OfficialUpdateStubProtocol.reset() }
+
+        let manualOutcome = try await catalog.applyManualVerifiedUpdate(
+            for: "app.upic.s3",
+            protocolClasses: [OfficialUpdateStubProtocol.self]
+        )
+        if case .installed(let installed) = manualOutcome {
+            #expect(installed.manifest.version == "1.2.2")
+            #expect(try await catalog.isTrusted(installed))
+        } else {
+            Issue.record("Expected manual update on official plugin to install immediately, got \(manualOutcome)")
+        }
+
+        // 3. Adding a new secret credential field or allowedHost still stages for approval.
+        try await catalog.setAutomaticUpdates(for: "app.upic.s3", enabled: true)
+        var secretManifest = manualManifest
+        secretManifest.version = "1.2.3"
+        secretManifest.fields.append(PluginField(id: "extraSecret", label: "Extra Secret", type: .secret, required: false))
+        let (secretOffer, secretArchive) = try buildArchive(manifest: secretManifest)
+        let secretOutcome = try await catalog.applyAutomaticUpdate(
+            offer: secretOffer,
+            packageArchive: secretArchive,
+            source: source
+        )
+        if case .approvalRequired(let staged) = secretOutcome {
+            #expect(staged.manifest.version == "1.2.3")
+            #expect(try await !catalog.isTrusted(staged))
+        } else {
+            Issue.record("Expected secret field addition to require approval, got \(secretOutcome)")
+        }
+    }
 }
 
 private final class OfficialUpdateStubProtocol: URLProtocol, @unchecked Sendable {

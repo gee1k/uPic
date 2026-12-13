@@ -254,9 +254,23 @@ struct PreferencesView: View {
                 NavigationLink {
                     PluginsView(model: model).navigationTitle(L10n.tr("插件")).navigationBarTitleDisplayMode(.inline)
                 } label: {
-                    settingsRowLabel(L10n.tr("插件"), symbol: "puzzlepiece.extension.fill", color: .indigo)
+                    HStack(spacing: 8) {
+                        settingsRowLabel(L10n.tr("插件"), symbol: "puzzlepiece.extension.fill", color: .indigo)
+                        if model.pluginUpdateAttentionCount > 0 {
+                            Spacer(minLength: 8)
+                            Text(PluginUpdateBadgeCopy.badgeText(for: model.pluginUpdateAttentionCount))
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, model.pluginUpdateAttentionCount > 9 ? 6 : 0)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(Color.red, in: Capsule(style: .continuous))
+                                .fixedSize()
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
                 .accessibilityIdentifier("settings.plugins")
+                .accessibilityValue(PluginUpdateBadgeCopy.attentionSummary(count: model.pluginUpdateAttentionCount))
             }
 
             #if os(iOS)

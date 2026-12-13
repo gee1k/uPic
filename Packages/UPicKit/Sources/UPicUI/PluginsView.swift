@@ -26,6 +26,7 @@ struct PluginsView: View {
     @State var pendingSelection: String?
     @State var repairTarget: PluginRepairTarget?
     @State var installationNotice: String?
+    @State var updateCheckNotice: String?
     @State var optimisticAutomaticUpdates: [String: Bool] = [:]
     @State var busy: Set<String> = []
     @State var authorizationLoadError: String?
@@ -48,6 +49,7 @@ struct PluginsView: View {
     @State var reviewErrors: [String: String] = [:]
     @State var reviewNotices: [String: String] = [:]
     @State var approvingBatch = false
+    @State var updatingAllAvailable = false
     @State var deactivating: PluginPackage?
     @State var selectedPlugin: PluginPackage?
     @State var showingURLInstall = false
@@ -75,6 +77,61 @@ struct PluginsView: View {
             !unavailableVersions.contains(versionKey($0)) && !trusted.contains(versionKey($0))
                 && seen.insert(versionKey($0)).inserted
         })
+    }
+
+    private var availableUpdateEntries: [(plugin: PluginPackage, offer: PluginUpdateOffer)] {
+        model.plugins.compactMap { plugin in
+            guard let offer = model.availableUpdate(for: plugin) else { return nil }
+            return (plugin, offer)
+        }
+    }
+
+    func latestReviewCandidateKeys(from candidates: [PluginPackage]) -> Set<String> {
+        var latestByID: [String: PluginPackage] = [:]
+        for plugin in candidates where !unavailableVersions.contains(versionKey(plugin)) {
+            let id = plugin.manifest.id
+            if let existing = latestByID[id] {
+                let isNewer = plugin.manifest.version.compare(existing.manifest.version, options: .numeric) == .orderedDescending
+                if isNewer { latestByID[id] = plugin }
+            } else {
+                latestByID[id] = plugin
+            }
+        }
+        return Set(latestByID.values.map { versionKey($0) })
+    }
+
+    var allLatestBatchSelected: Bool {
+        let latest = latestReviewCandidateKeys(from: batchReview)
+        return !latest.isEmpty && latest.isSubset(of: reviewedVersions)
+    }
+
+    func toggleSelectAllBatchReview() {
+        let latest = latestReviewCandidateKeys(from: batchReview)
+        reviewedVersions = allLatestBatchSelected ? [] : latest
+    }
+
+    private func openBatchReview(preselectAll: Bool) {
+        reviewErrors = [:]
+        batchReview = reviewCandidates
+        reviewedVersions = preselectAll ? latestReviewCandidateKeys(from: reviewCandidates) : []
+    }
+
+    private func activeVersionBeforeUpgrade(for candidate: PluginPackage) -> String? {
+        guard let active = model.plugins.first(where: { $0.manifest.id == candidate.manifest.id }),
+              trusted.contains(versionKey(active)),
+              active.manifest.version != candidate.manifest.version else {
+            return nil
+        }
+        return active.manifest.version
+    }
+
+    private func pendingUpgradeVersion(for plugin: PluginPackage) -> String? {
+        if let staged = reviewCandidates.first(where: {
+            $0.manifest.id == plugin.manifest.id && $0.manifest.version != plugin.manifest.version
+        }) {
+            return staged.manifest.version
+        }
+        return model.availableUpdate(for: plugin)?.version
     }
 
     var body: some View {
@@ -157,6 +214,23 @@ struct PluginsView: View {
                 MacMetadataPill(text: L10n.tr("\(model.plugins.count + model.disabledPlugins.count) 个插件"))
                     .fixedSize()
                 Spacer()
+                Button {
+                    checkAllUpdates()
+                } label: {
+                    if model.isCheckingPluginUpdates {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(L10n.tr("正在检查…"))
+                        }
+                    } else {
+                        Label(L10n.tr("检查更新"), systemImage: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .fixedSize()
+                .disabled(model.isCheckingPluginUpdates || updatingAllAvailable || installing)
+                .accessibilityIdentifier("plugin.checkAllUpdates")
                 installMenu
                     .menuStyle(.button)
                     .buttonStyle(.borderedProminent)
@@ -209,7 +283,23 @@ struct PluginsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(L10n.tr("插件"))
-            .toolbar { ToolbarItem(placement: .primaryAction) { installMenu } }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        checkAllUpdates()
+                    } label: {
+                        if model.isCheckingPluginUpdates {
+                            ProgressView()
+                        } else {
+                            Label(L10n.tr("检查更新"), systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(model.isCheckingPluginUpdates || updatingAllAvailable || installing)
+                    .accessibilityLabel(L10n.tr("检查更新"))
+                    .accessibilityIdentifier("plugin.checkAllUpdates")
+                    installMenu
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 if installing {
                     HStack(spacing: 12) {
@@ -267,6 +357,26 @@ struct PluginsView: View {
                 .accessibilityIdentifier("plugin.install.result")
             }
         }
+        if let notice = updateCheckNotice {
+            DesktopPanelGroup {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text(notice)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button { updateCheckNotice = nil } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(L10n.tr("关闭提示"))
+                }
+                .accessibilityIdentifier("plugin.updateCheck.result")
+            }
+        }
         if !model.pluginIssues.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.tr("需要修复")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
@@ -319,19 +429,28 @@ struct PluginsView: View {
                 HStack {
                     Text(L10n.tr("待确认")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     Spacer()
-                    Button(L10n.tr("审核待确认版本（\(reviewCandidates.count)）"), systemImage: "checklist") {
-                        reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
+                    if reviewCandidates.count >= 2 {
+                        Button(L10n.tr("全部确认（\(reviewCandidates.count)）"), systemImage: "checkmark.shield") {
+                            openBatchReview(preselectAll: true)
+                        }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("plugin.review.all")
                     }
-                    .controlSize(.small)
                 }.padding(.horizontal, 4)
                 VStack(spacing: 0) {
                     ForEach(reviewCandidates, id: \.directory) { plugin in
                         if plugin.directory != reviewCandidates.first?.directory { Divider().padding(.horizontal, 16) }
+                        let previousVersion = activeVersionBeforeUpgrade(for: plugin)
                         Button { review(plugin) } label: {
                             HStack(spacing: 10) {
-                                detailRowLabel(plugin)
-                                MacMetadataPill(text: L10n.tr("待确认"), symbol: "exclamationmark.shield.fill", tint: .orange, prominent: true)
-                                    .fixedSize()
+                                pluginRow(plugin, versionOverride: previousVersion.map { "v\($0) → v\(plugin.manifest.version)" })
+                                MacMetadataPill(
+                                    text: previousVersion != nil ? L10n.tr("待确认更新") : L10n.tr("待确认"),
+                                    symbol: previousVersion != nil ? "arrow.up.circle.fill" : "exclamationmark.shield.fill",
+                                    tint: .orange,
+                                    prominent: true
+                                )
+                                .fixedSize()
                                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                             }
                             .padding(.horizontal, 12)
@@ -341,6 +460,62 @@ struct PluginsView: View {
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
                         .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
+                    }
+                }
+                .macFlagshipCard(radius: MacTheme.cardRadius)
+            }
+        }
+        if !availableUpdateEntries.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L10n.tr("有可用更新")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    if availableUpdateEntries.count >= 2 {
+                        Button {
+                            updateAllAvailablePlugins()
+                        } label: {
+                            HStack(spacing: 5) {
+                                if updatingAllAvailable {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.down.circle")
+                                }
+                                Text(L10n.tr("全部更新（\(availableUpdateEntries.count)）"))
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(updatingAllAvailable || model.isCheckingPluginUpdates)
+                        .accessibilityIdentifier("plugin.availableUpdate.all")
+                    }
+                }.padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                    ForEach(availableUpdateEntries, id: \.plugin.manifest.id) { entry in
+                        if entry.plugin.manifest.id != availableUpdateEntries.first?.plugin.manifest.id {
+                            Divider().padding(.horizontal, 16)
+                        }
+                        HStack(spacing: 10) {
+                            pluginRow(entry.plugin, versionOverride: "v\(entry.plugin.manifest.version) → v\(entry.offer.version)")
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                            Button {
+                                checkForUpdate(entry.plugin)
+                            } label: {
+                                if busy.contains(entry.plugin.manifest.id) {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Text(L10n.tr("更新"))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(UPicTheme.brandAzure)
+                            .controlSize(.small)
+                            .fixedSize()
+                            .disabled(updatingAllAvailable || busy.contains(entry.plugin.manifest.id))
+                            .accessibilityIdentifier("plugin.availableUpdate.\(entry.plugin.manifest.id)")
+                        }
+                        .padding(.leading, 4)
+                        .padding(.trailing, 14)
+                        .padding(.vertical, 2)
                     }
                 }
                 .macFlagshipCard(radius: MacTheme.cardRadius)
@@ -360,7 +535,7 @@ struct PluginsView: View {
         let activePlugins = model.plugins.filter { !trustStateLoaded || trusted.contains(versionKey($0)) }
         if !activePlugins.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                if !model.pendingPlugins.isEmpty || !model.disabledPlugins.isEmpty {
+                if !reviewCandidates.isEmpty || !availableUpdateEntries.isEmpty || !model.disabledPlugins.isEmpty {
                     Text(L10n.tr("已启用")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
                 }
                 VStack(spacing: 0) {
@@ -425,6 +600,25 @@ struct PluginsView: View {
                 .accessibilityIdentifier("plugin.install.result")
             }
         }
+        if let notice = updateCheckNotice {
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text(notice)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button { updateCheckNotice = nil } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.tr("关闭提示"))
+                }
+                .accessibilityIdentifier("plugin.updateCheck.result")
+            }
+        }
         if !model.pluginIssues.isEmpty {
             Section {
                 ForEach(model.pluginIssues) { issue in
@@ -487,24 +681,6 @@ struct PluginsView: View {
         if authorizationLoadError != nil {
             Section { authorizationRecovery }
         }
-        if !reviewCandidates.isEmpty {
-            Section {
-                Button {
-                    reviewedVersions = []; reviewErrors = [:]; batchReview = reviewCandidates
-                } label: {
-                    HStack(spacing: 12) {
-                        IOSSettingsBadge(symbol: "checklist", color: .orange)
-                        Text(L10n.tr("审核待确认版本（\(reviewCandidates.count)）"))
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .tint(.primary)
-            }
-        }
         if !missingDestinations.isEmpty {
             Section {
                 ForEach(missingDestinations) { destination in missingPlugin(destination) }
@@ -513,14 +689,93 @@ struct PluginsView: View {
         if !reviewCandidates.isEmpty {
             Section {
                 ForEach(reviewCandidates, id: \.directory) { plugin in
+                    let previousVersion = activeVersionBeforeUpgrade(for: plugin)
                     Button { review(plugin) } label: {
-                        detailRowLabel(plugin)
+                        HStack(spacing: 8) {
+                            pluginRow(plugin, versionOverride: previousVersion.map { "v\($0) → v\(plugin.manifest.version)" })
+                            IOSMetadataPill(
+                                text: previousVersion != nil ? L10n.tr("待确认更新") : L10n.tr("待确认"),
+                                symbol: previousVersion != nil ? "arrow.up.circle.fill" : "exclamationmark.shield.fill",
+                                tint: .orange,
+                                prominent: true
+                            )
+                            .fixedSize()
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .tint(.primary)
                     .accessibilityIdentifier("plugin.review.\(versionKey(plugin))")
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
                 }
-            } header: { Text(L10n.tr("待确认")) }
+            } header: {
+                HStack {
+                    Text(L10n.tr("待确认"))
+                    Spacer()
+                    if reviewCandidates.count >= 2 {
+                        Button(L10n.tr("全部确认（\(reviewCandidates.count)）")) {
+                            openBatchReview(preselectAll: true)
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .textCase(nil)
+                        .accessibilityIdentifier("plugin.review.all")
+                    }
+                }
+            }
+        }
+        if !availableUpdateEntries.isEmpty {
+            Section {
+                ForEach(availableUpdateEntries, id: \.plugin.manifest.id) { entry in
+                    HStack(spacing: 10) {
+                        pluginRow(entry.plugin, versionOverride: "v\(entry.plugin.manifest.version) → v\(entry.offer.version)")
+                        Button {
+                            checkForUpdate(entry.plugin)
+                        } label: {
+                            Group {
+                                if busy.contains(entry.plugin.manifest.id) {
+                                    ProgressView()
+                                        .tint(.white)
+                                        .controlSize(.small)
+                                } else {
+                                    Text(L10n.tr("更新"))
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(UPicTheme.brandAzure, in: Capsule())
+                        }
+                        .buttonStyle(UPicTactileButtonStyle(.compactPill, shape: .capsule, haptic: .lightImpact))
+                        .fixedSize()
+                        .disabled(updatingAllAvailable || busy.contains(entry.plugin.manifest.id))
+                        .accessibilityIdentifier("plugin.availableUpdate.\(entry.plugin.manifest.id)")
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
+                }
+            } header: {
+                HStack {
+                    Text(L10n.tr("有可用更新"))
+                    Spacer()
+                    if availableUpdateEntries.count >= 2 {
+                        Button {
+                            updateAllAvailablePlugins()
+                        } label: {
+                            HStack(spacing: 5) {
+                                if updatingAllAvailable {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Text(L10n.tr("全部更新（\(availableUpdateEntries.count)）"))
+                            }
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .textCase(nil)
+                        .disabled(updatingAllAvailable || model.isCheckingPluginUpdates)
+                        .accessibilityIdentifier("plugin.availableUpdate.all")
+                    }
+                }
+            }
         }
         Section {
             ForEach(model.plugins.filter { !trustStateLoaded || trusted.contains(versionKey($0)) }, id: \.manifest.id) { plugin in installedPlugin(plugin) }
@@ -555,7 +810,10 @@ struct PluginsView: View {
     }
     #endif
 
-    func pluginRow(_ plugin: PluginPackage) -> some View {
+    func pluginRow(_ plugin: PluginPackage, versionOverride: String? = nil, showsUpdatePill: Bool = false) -> some View {
+        let versionText = versionOverride ?? "v\(plugin.manifest.version)"
+        let upgradeVersion = showsUpdatePill ? pendingUpgradeVersion(for: plugin) : nil
+        return Group {
         #if os(iOS)
         HStack(spacing: 12) {
             ZStack {
@@ -577,22 +835,32 @@ struct PluginsView: View {
                             prominent: true
                         )
                         .fixedSize()
-                        Text("v\(plugin.manifest.version)")
+                        Text(versionText)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .fixedSize()
+                        if let upgradeVersion {
+                            IOSMetadataPill(text: L10n.tr("可更新 v\(upgradeVersion)"), tint: .orange, prominent: true)
+                                .fixedSize()
+                        }
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        IOSMetadataPill(
-                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
-                            tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
-                            prominent: true
-                        )
-                        .fixedSize()
-                        Text("v\(plugin.manifest.version)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            IOSMetadataPill(
+                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
+                                prominent: true
+                            )
                             .fixedSize()
+                            Text(versionText)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                        if let upgradeVersion {
+                            IOSMetadataPill(text: L10n.tr("可更新 v\(upgradeVersion)"), tint: .orange, prominent: true)
+                                .fixedSize()
+                        }
                     }
                 }
             }
@@ -615,10 +883,14 @@ struct PluginsView: View {
                         prominent: true
                     )
                     .fixedSize()
-                    Text("v\(plugin.manifest.version)")
+                    Text(versionText)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .fixedSize()
+                    if let upgradeVersion {
+                        MacMetadataPill(text: L10n.tr("可更新 v\(upgradeVersion)"), tint: .orange, prominent: true)
+                            .fixedSize()
+                    }
                 }
                 let desc = serviceDescription(plugin)
                 if !desc.isEmpty {
@@ -633,12 +905,13 @@ struct PluginsView: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         #endif
+        }
     }
 
     private func installedPlugin(_ plugin: PluginPackage) -> some View {
         HStack(spacing: 4) {
             Button { selectedPlugin = plugin } label: {
-                detailRowLabel(plugin, showsDisclosure: false)
+                detailRowLabel(plugin, showsDisclosure: false, showsUpdatePill: true)
                     #if os(macOS)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -684,9 +957,9 @@ struct PluginsView: View {
         #endif
     }
 
-    private func detailRowLabel(_ plugin: PluginPackage, showsDisclosure: Bool = true) -> some View {
+    private func detailRowLabel(_ plugin: PluginPackage, showsDisclosure: Bool = true, showsUpdatePill: Bool = false) -> some View {
         HStack(spacing: 8) {
-            pluginRow(plugin)
+            pluginRow(plugin, showsUpdatePill: showsUpdatePill)
             #if os(iOS)
             if showsDisclosure {
                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
@@ -1070,7 +1343,30 @@ struct PluginsView: View {
             do {
                 try await model.catalog.setAutomaticUpdates(for: id, enabled: enabled)
                 await refresh()
-            } catch { model.pluginUpdateMessages[id] = error.localizedDescription }
+            } catch {
+                model.pluginUpdateMessages[id] = error.localizedDescription
+                if selectedPlugin == nil { model.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func checkAllUpdates() {
+        guard !model.isCheckingPluginUpdates, !updatingAllAvailable else { return }
+        updateCheckNotice = nil
+        Task {
+            let beforeVersions = Dictionary(uniqueKeysWithValues: model.plugins.map { ($0.manifest.id, $0.manifest.version) })
+            await model.checkAutomaticPluginUpdates()
+            await refresh()
+            let updatedCount = model.plugins.filter { beforeVersions[$0.manifest.id] != nil && beforeVersions[$0.manifest.id] != $0.manifest.version }.count
+            if updatedCount > 0 {
+                updateCheckNotice = updatedCount == 1
+                    ? L10n.tr("已自动更新 1 个插件。")
+                    : L10n.tr("已自动更新 \(updatedCount) 个插件。")
+            } else if model.lastAutomaticPluginUpdateHadFailure {
+                updateCheckNotice = L10n.tr("部分插件检查更新失败，请稍后重试。")
+            } else if model.pluginUpdateAttentionCount == 0 {
+                updateCheckNotice = L10n.tr("全部插件已是最新版本。")
+            }
         }
     }
 
@@ -1082,18 +1378,99 @@ struct PluginsView: View {
         Task {
             defer { busy.remove(id) }
             do {
-                let update: PluginPackage?
                 if trustedUpdateSources[id] != nil {
-                    update = try await model.catalog.downloadVerifiedUpdate(for: id)
+                    let outcome = try await model.catalog.applyManualVerifiedUpdate(for: id)
+                    switch outcome {
+                    case .installed(let updated):
+                        model.availablePluginUpdates.removeValue(forKey: id)
+                        model.pluginUpdateMessages[id] = L10n.tr("已更新至版本 \(updated.manifest.version)")
+                        updateCheckNotice = L10n.tr("已将 \(updated.localizedManifest().name) 更新至 v\(updated.manifest.version)。")
+                    case .approvalRequired(let staged):
+                        model.availablePluginUpdates.removeValue(forKey: id)
+                        model.pluginUpdateMessages[id] = L10n.tr("版本 \(staged.manifest.version) 已下载，请确认权限")
+                        review(staged)
+                    case .upToDate, .available:
+                        model.pluginUpdateMessages[id] = L10n.tr("当前已是最新版本")
+                    }
                 } else if let offer = try await model.catalog.checkForUpdate(for: plugin) {
-                    update = try await model.catalog.install(update: offer)
-                } else { update = nil }
-                if let update {
+                    let update = try await model.catalog.install(update: offer)
                     model.pluginUpdateMessages[id] = L10n.tr("版本 \(update.manifest.version) 已下载，请确认权限")
                     review(update)
-                } else { model.pluginUpdateMessages[id] = L10n.tr("当前已是最新版本") }
+                } else {
+                    model.pluginUpdateMessages[id] = L10n.tr("当前已是最新版本")
+                }
                 await refresh()
-            } catch { model.pluginUpdateMessages[id] = error.localizedDescription }
+            } catch {
+                model.pluginUpdateMessages[id] = error.localizedDescription
+                if selectedPlugin == nil { model.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func updateAllAvailablePlugins() {
+        let targets = availableUpdateEntries.map(\.plugin)
+        guard !targets.isEmpty, !updatingAllAvailable, !model.isCheckingPluginUpdates else { return }
+        updatingAllAvailable = true
+        updateCheckNotice = nil
+        Task {
+            defer { updatingAllAvailable = false }
+            var installedCount = 0
+            var approvalCount = 0
+            var failedCount = 0
+            for plugin in targets {
+                let id = plugin.manifest.id
+                guard !updatesUnavailable(plugin) else { continue }
+                busy.insert(id)
+                defer { busy.remove(id) }
+                do {
+                    if trustedUpdateSources[id] != nil {
+                        let outcome = try await model.catalog.applyManualVerifiedUpdate(for: id)
+                        switch outcome {
+                        case .installed(let updated):
+                            model.availablePluginUpdates.removeValue(forKey: id)
+                            model.pluginUpdateMessages[id] = L10n.tr("已更新至版本 \(updated.manifest.version)")
+                            installedCount += 1
+                        case .approvalRequired(let staged):
+                            model.availablePluginUpdates.removeValue(forKey: id)
+                            model.pluginUpdateMessages[id] = L10n.tr("版本 \(staged.manifest.version) 已下载，请确认权限后升级")
+                            approvalCount += 1
+                        case .upToDate, .available:
+                            model.availablePluginUpdates.removeValue(forKey: id)
+                        }
+                    } else if let offer = try await model.catalog.checkForUpdate(for: plugin) {
+                        let staged = try await model.catalog.install(update: offer)
+                        model.availablePluginUpdates.removeValue(forKey: id)
+                        model.pluginUpdateMessages[id] = L10n.tr("版本 \(staged.manifest.version) 已下载，请确认权限")
+                        approvalCount += 1
+                    }
+                } catch {
+                    model.pluginUpdateMessages[id] = error.localizedDescription
+                    failedCount += 1
+                }
+            }
+            await refresh()
+            if installedCount > 0 && approvalCount > 0 {
+                switch (installedCount == 1, approvalCount == 1) {
+                case (true, true):
+                    updateCheckNotice = L10n.tr("已更新 1 个插件，另有 1 个插件需要确认权限。")
+                case (true, false):
+                    updateCheckNotice = L10n.tr("已更新 1 个插件，另有 \(approvalCount) 个插件需要确认权限。")
+                case (false, true):
+                    updateCheckNotice = L10n.tr("已更新 \(installedCount) 个插件，另有 1 个插件需要确认权限。")
+                case (false, false):
+                    updateCheckNotice = L10n.tr("已更新 \(installedCount) 个插件，另有 \(approvalCount) 个插件需要确认权限。")
+                }
+            } else if installedCount > 0 {
+                updateCheckNotice = installedCount == 1
+                    ? L10n.tr("已更新 1 个插件。")
+                    : L10n.tr("已更新 \(installedCount) 个插件。")
+            } else if approvalCount > 0 {
+                updateCheckNotice = approvalCount == 1
+                    ? L10n.tr("已下载 1 个插件更新，请确认权限。")
+                    : L10n.tr("已下载 \(approvalCount) 个插件更新，请确认权限。")
+            } else if failedCount > 0 {
+                updateCheckNotice = L10n.tr("部分插件更新失败，请稍后重试。")
+            }
         }
     }
 

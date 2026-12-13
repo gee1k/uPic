@@ -318,7 +318,7 @@ extension PluginsView {
                     HStack(alignment: .top, spacing: 14) {
                         IOSTintedSymbolBadge(symbol: "exclamationmark.shield.fill", color: .orange, size: 44)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(L10n.tr("请逐个核对权限与更新来源，勾选即表示信任对应版本。"))
+                            Text(L10n.tr("核对权限与更新来源后点击信任即可启用。"))
                                 .font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(L10n.tr("同一插件一次选择一个版本，未勾选的版本保持待确认。"))
@@ -328,6 +328,13 @@ extension PluginsView {
                         }
                     }
                     .padding(.vertical, 4)
+                    if batchReview.count >= 2 {
+                        Button(allLatestBatchSelected ? L10n.tr("取消全选") : L10n.tr("全选")) {
+                            toggleSelectAllBatchReview()
+                        }
+                        .disabled(approvingBatch)
+                        .accessibilityIdentifier("plugin.batchReview.toggleAll")
+                    }
                 }
                 ForEach(batchReview, id: \.directory) { plugin in
                     Section {
@@ -378,8 +385,13 @@ extension PluginsView {
                     Button(L10n.tr("关闭")) { batchReview = [] }.disabled(approvingBatch)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.tr("信任已核对的 \(reviewedVersions.count) 项")) { trustReviewedPlugins() }
+                    Button(
+                        allLatestBatchSelected && reviewedVersions.count >= 2
+                            ? L10n.tr("全部信任（\(reviewedVersions.count)）")
+                            : L10n.tr("信任已核对的 \(reviewedVersions.count) 项")
+                    ) { trustReviewedPlugins() }
                         .disabled(reviewedVersions.isEmpty || approvingBatch)
+                        .accessibilityIdentifier("plugin.batchReview.confirm")
                 }
             }
         }
@@ -621,7 +633,7 @@ extension PluginsView {
             DesktopPanelHeader(title: L10n.tr("批量审核插件"), symbol: "checkmark.shield.fill", tint: .orange)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(L10n.tr("请逐个核对权限与更新来源。同一插件一次选择一个版本，未勾选的版本保持待确认。"))
+                    Text(L10n.tr("核对权限与更新来源后点击信任即可启用。同一插件一次选择一个版本，未勾选的版本保持待确认。"))
                         .font(.callout).foregroundStyle(.secondary)
                     ForEach(batchReview, id: \.directory) { plugin in
                         DesktopPanelGroup {
@@ -657,10 +669,22 @@ extension PluginsView {
             }
             DesktopPanelFooter {
                 Button(L10n.tr("关闭")) { batchReview = [] }.keyboardShortcut(.cancelAction).disabled(approvingBatch)
+                if batchReview.count >= 2 {
+                    Button(allLatestBatchSelected ? L10n.tr("取消全选") : L10n.tr("全选")) {
+                        toggleSelectAllBatchReview()
+                    }
+                    .disabled(approvingBatch)
+                    .accessibilityIdentifier("plugin.batchReview.toggleAll")
+                }
                 Spacer()
-                Button(L10n.tr("信任已核对的 \(reviewedVersions.count) 项")) { trustReviewedPlugins() }
+                Button(
+                    allLatestBatchSelected && reviewedVersions.count >= 2
+                        ? L10n.tr("全部信任（\(reviewedVersions.count)）")
+                        : L10n.tr("信任已核对的 \(reviewedVersions.count) 项")
+                ) { trustReviewedPlugins() }
                     .buttonStyle(.borderedProminent).tint(UPicTheme.brandAzure)
                     .disabled(reviewedVersions.isEmpty || approvingBatch)
+                    .accessibilityIdentifier("plugin.batchReview.confirm")
             }
         }.background(MacCanvasBackground()).frame(width: 560, height: 480)
             .interactiveDismissDisabled(approvingBatch)

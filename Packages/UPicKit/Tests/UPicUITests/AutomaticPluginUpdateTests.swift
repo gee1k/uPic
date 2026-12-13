@@ -91,6 +91,86 @@ import UPicPlugins
         #expect(fixture.model.pluginUpdateMessages[fixture.id] == "已信任此更新来源")
         #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.0.0")
     }
+
+    @Test func permissionExpandingUpdateStagesForApprovalAndUpdatesBadgeCount() async throws {
+        let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
+        try await fixture.prepare()
+        #expect(fixture.model.pluginUpdateAttentionCount == 0)
+
+        let expanded = try fixture.buildUpdate(version: "1.1.0", extraAllowedHost: "cdn.example.invalid")
+        await fixture.model.checkAutomaticPluginUpdates(check: { _ in
+            try await fixture.applyAutomatic(expanded)
+        })
+
+        #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.0.0")
+        #expect(fixture.model.pendingPlugins.map(\.manifest.version) == ["1.1.0"])
+        #expect(fixture.model.availablePluginUpdates.isEmpty)
+        #expect(fixture.model.pluginUpdateAttentionCount == 1)
+        #expect(fixture.model.pluginUpdateMessages[fixture.id]?.contains("1.1.0") == true)
+
+        let staged = try #require(fixture.model.pendingPlugins.first)
+        try await fixture.model.catalog.setTrusted(staged, trusted: true)
+        await fixture.model.refresh(includePlugins: true)
+        #expect(fixture.model.pendingPlugins.isEmpty)
+        #expect(fixture.model.plugins.first?.manifest.version == "1.1.0")
+        #expect(fixture.model.pluginUpdateAttentionCount == 0)
+    }
+
+    @Test func disabledAutomaticUpdateSurfacesAvailableOfferAndPrunesAfterInstall() async throws {
+        let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
+        try await fixture.prepare()
+        try await fixture.model.catalog.setAutomaticUpdates(for: fixture.id, enabled: false)
+        await fixture.model.refresh(includePlugins: true)
+
+        let update = try fixture.buildUpdate(version: "1.1.0")
+        await fixture.model.checkAutomaticPluginUpdates(check: { _ in
+            try await fixture.applyAutomatic(update)
+        })
+
+        #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.0.0")
+        #expect(fixture.model.pendingPlugins.isEmpty)
+        #expect(fixture.model.availablePluginUpdates[fixture.id] == update.offer)
+        #expect(fixture.model.pluginUpdateAttentionCount == 1)
+
+        _ = try await fixture.model.catalog.installVerifiedUpdate(
+            offer: update.offer,
+            packageArchive: update.archive,
+            source: fixture.source,
+            requiresAutomaticUpdates: false
+        )
+        await fixture.model.refresh(includePlugins: true)
+        #expect(fixture.model.availablePluginUpdates.isEmpty)
+        #expect(fixture.model.pluginUpdateAttentionCount == 0)
+    }
+
+    @Test func thirdPartyOptionalFieldAdditionAutoUpdatesWhileSecretFieldRequiresApproval() async throws {
+        let fixture = try AutomaticUpdateFixture(); defer { fixture.clean() }
+        try await fixture.prepare()
+
+        let optionalField = PluginField(
+            id: "acl",
+            label: "ACL",
+            type: .choice,
+            required: false,
+            options: [PluginField.Option(value: "public-read", label: "Public Read")]
+        )
+        let optionalUpdate = try fixture.buildUpdate(version: "1.1.0", extraFields: [optionalField])
+        await fixture.model.checkAutomaticPluginUpdates(check: { _ in
+            try await fixture.applyAutomatic(optionalUpdate)
+        })
+        #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.1.0")
+        #expect(fixture.model.pendingPlugins.isEmpty)
+        #expect(fixture.model.pluginUpdateAttentionCount == 0)
+
+        let secretField = PluginField(id: "extraToken", label: "Extra Token", type: .secret, required: false)
+        let secretUpdate = try fixture.buildUpdate(version: "1.2.0", extraFields: [optionalField, secretField])
+        await fixture.model.checkAutomaticPluginUpdates(check: { _ in
+            try await fixture.applyAutomatic(secretUpdate)
+        })
+        #expect(try await fixture.model.catalog.package(id: fixture.id).manifest.version == "1.1.0")
+        #expect(fixture.model.pendingPlugins.map(\.manifest.version) == ["1.2.0"])
+        #expect(fixture.model.pluginUpdateAttentionCount == 1)
+    }
 }
 
 @MainActor private struct AutomaticUpdateFixture {
@@ -105,9 +185,11 @@ import UPicPlugins
         model = try AppModel(directory: directory)
     }
     func clean() { try? FileManager.default.removeItem(at: directory) }
-    func manifest(version: String) -> PluginManifest {
+    func manifest(version: String, extraAllowedHost: String? = nil, extraFields: [PluginField] = []) -> PluginManifest {
         PluginManifest(id: id, name: "Automatic update fixture", version: version,
-                       updateURL: source.indexURL)
+                       updateURL: source.indexURL,
+                       allowedHosts: extraAllowedHost.map { [$0] } ?? [],
+                       fields: extraFields)
     }
     func prepare() async throws {
         let initial = directory.appendingPathComponent("initial.upicplugin", isDirectory: true)
@@ -120,9 +202,9 @@ import UPicPlugins
         await model.refresh()
         #expect(model.plugins.count == 1)
     }
-    func buildUpdate(version: String, tamperedArchive: Bool = false) throws -> UpdateArchive {
+    func buildUpdate(version: String, tamperedArchive: Bool = false, extraAllowedHost: String? = nil, extraFields: [PluginField] = []) throws -> UpdateArchive {
         let archive = storedZIP([
-            ("manifest.json", try JSONEncoder().encode(manifest(version: version))),
+            ("manifest.json", try JSONEncoder().encode(manifest(version: version, extraAllowedHost: extraAllowedHost, extraFields: extraFields))),
             ("plugin.js", script)
         ])
         let offer = PluginUpdateOffer(id: id, version: version, packageURL: "https://updates.example.invalid/\(version).upicplugin",
@@ -133,6 +215,13 @@ import UPicPlugins
     func apply(_ value: UpdateArchive) async throws -> PluginPackage? {
         try await model.catalog.installVerifiedUpdate(offer: value.offer, packageArchive: value.archive,
             source: source, requiresAutomaticUpdates: true)
+    }
+    func applyAutomatic(_ value: UpdateArchive) async throws -> PluginAutomaticUpdateOutcome {
+        try await model.catalog.applyAutomaticUpdate(
+            offer: value.offer,
+            packageArchive: value.archive,
+            source: source
+        )
     }
     func failIntegrityCheck() async {
         await model.checkAutomaticPluginUpdates { _ in

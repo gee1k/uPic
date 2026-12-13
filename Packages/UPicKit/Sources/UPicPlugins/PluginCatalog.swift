@@ -23,6 +23,13 @@ public struct PluginUpdateSource: Codable, Equatable, Sendable {
     }
 }
 
+public enum PluginAutomaticUpdateOutcome: Equatable, Sendable {
+    case upToDate
+    case installed(PluginPackage)
+    case approvalRequired(PluginPackage)
+    case available(PluginUpdateOffer)
+}
+
 /// A package-local failure, suitable for display without raw paths or NSError
 /// diagnostics. An unreadable bundled manifest may have only a bundle name.
 public struct PluginCatalogIssue: Equatable, Sendable, Identifiable {
@@ -486,6 +493,11 @@ public actor PluginCatalog {
         }
     }
 
+    /// Security/compatibility boundary for third-party or general plugin upgrades.
+    /// Adding optional non-secret, non-endpoint configuration fields or updating options/copy
+    /// on non-endpoint fields stays eligible for silent automatic updates, whereas changing
+    /// credentials, network hosts/endpoints, endpoint templates, capabilities, or update source
+    /// requires explicit user approval.
     public static func requiresUpgradeApproval(from old: PluginManifest, to new: PluginManifest) -> Bool {
         old.id != new.id || old.publisher != new.publisher || old.updateURL != new.updateURL ||
         old.sdkVersion != new.sdkVersion ||
@@ -498,18 +510,24 @@ public actor PluginCatalog {
         !Set(new.endpointFields).isSubset(of: Set(old.endpointFields))
     }
 
-    /// Structural/security field comparison: updating display-only copy or editable preset
-    /// `options` on a non-endpoint `.text` field (e.g. a cloud provider adding a new region)
-    /// stays eligible for silent automatic updates, whereas any change to IDs, types, secrets,
-    /// defaults, multiline/credentialRole, choice options, or endpointField options requires approval.
-    private static func fieldsAreUpgradeCompatible(
-        from old: [PluginField],
-        to new: [PluginField],
-        endpointFields: Set<String>
-    ) -> Bool {
-        guard old.count == new.count else { return false }
-        for (lhs, rhs) in zip(old, new) {
-            guard lhs.id == rhs.id,
+    /// Streamlined security boundary for official bundled plugins receiving verified updates
+    /// from their original official update source: routine fixes, new configuration fields,
+    /// presets, and host-supported capabilities auto-update silently, while host/endpoint
+    /// escalation, publisher/updateURL changes, or secret credential changes still require review.
+    public static func requiresOfficialBundledUpgradeApproval(from old: PluginManifest, to new: PluginManifest) -> Bool {
+        old.id != new.id || old.publisher != new.publisher || old.updateURL != new.updateURL ||
+        !secretFieldsAreUpgradeCompatible(from: old.fields, to: new.fields) ||
+        !Set(new.allowedHosts).isSubset(of: Set(old.allowedHosts)) ||
+        !Set(new.endpointFields).isSubset(of: Set(old.endpointFields))
+    }
+
+    private static func secretFieldsAreUpgradeCompatible(from old: [PluginField], to new: [PluginField]) -> Bool {
+        let oldSecrets = old.filter { $0.type == .secret }
+        let newSecrets = new.filter { $0.type == .secret }
+        guard oldSecrets.count == newSecrets.count else { return false }
+        let newByID = Dictionary(uniqueKeysWithValues: newSecrets.map { ($0.id, $0) })
+        for lhs in oldSecrets {
+            guard let rhs = newByID[lhs.id],
                   lhs.type == rhs.type,
                   lhs.required == rhs.required,
                   lhs.defaultValue == rhs.defaultValue,
@@ -517,8 +535,43 @@ public actor PluginCatalog {
                   lhs.multiline == rhs.multiline else {
                 return false
             }
-            if lhs.type != .text || endpointFields.contains(lhs.id) {
-                if lhs.options != rhs.options { return false }
+        }
+        return true
+    }
+
+    /// Structural/security field comparison: updating display copy, adding optional non-secret
+    /// non-endpoint fields (e.g. an optional ACL selector), or updating options/defaults on
+    /// non-endpoint fields stays eligible for silent automatic updates; any change to secrets,
+    /// endpointFields, existing field types, field removals, or newly required fields requires approval.
+    private static func fieldsAreUpgradeCompatible(
+        from old: [PluginField],
+        to new: [PluginField],
+        endpointFields: Set<String>
+    ) -> Bool {
+        let oldByID = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
+        let newByID = Dictionary(uniqueKeysWithValues: new.map { ($0.id, $0) })
+        for lhs in old {
+            guard let rhs = newByID[lhs.id],
+                  lhs.type == rhs.type,
+                  lhs.credentialRole == rhs.credentialRole,
+                  lhs.multiline == rhs.multiline else {
+                return false
+            }
+            if lhs.type == .secret || endpointFields.contains(lhs.id) {
+                guard lhs.required == rhs.required,
+                      lhs.defaultValue == rhs.defaultValue else {
+                    return false
+                }
+                if endpointFields.contains(lhs.id) && lhs.options != rhs.options {
+                    return false
+                }
+            } else {
+                if !lhs.required && rhs.required { return false }
+            }
+        }
+        for rhs in new where oldByID[rhs.id] == nil {
+            if rhs.type == .secret || rhs.required || endpointFields.contains(rhs.id) {
+                return false
             }
         }
         return true
@@ -684,6 +737,170 @@ public actor PluginCatalog {
         return try stageVerifiedUpdate(offer: offer, packageArchive: data, source: source)
     }
 
+    /// Checks a plugin's trusted update source. Compatible updates activate silently when
+    /// automatic updates are enabled; updates that change fields or permissions are verified
+    /// and staged untrusted for user approval; when automatic updates are off, the available
+    /// offer is surfaced without downloading or activating anything.
+    public func checkAndApplyAutomaticUpdate(for id: String) async throws -> PluginAutomaticUpdateOutcome {
+        try await checkAndApplyAutomaticUpdate(for: id, protocolClasses: nil)
+    }
+
+    func checkAndApplyAutomaticUpdate(for id: String, protocolClasses: [AnyClass]?) async throws -> PluginAutomaticUpdateOutcome {
+        let canCheck: Bool = try withStore { state, _ in
+            state.disabledPlugins?.contains(id) != true && state.updateSources?[id] != nil
+        }
+        guard canCheck else { return .upToDate }
+        guard let (source, offer) = try await fetchNewOffer(for: id, protocolClasses: protocolClasses) else {
+            return .upToDate
+        }
+        let preflight: PluginAutomaticUpdateOutcome? = try withStore { state, cache in
+            guard state.disabledPlugins?.contains(id) != true else { return .upToDate }
+            if let existing = state.packages.first(where: { $0.id == id && $0.version == offer.version }),
+               !existing.trusted {
+                return .approvalRequired(try Self.package(existing, root: root, cache: &cache))
+            }
+            let autoEnabled = state.automaticUpdates[id] ?? state.packages.contains { $0.id == id && $0.bundled == true }
+            return autoEnabled ? nil : .available(offer)
+        }
+        if let preflight { return preflight }
+        let data = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(offer.packageURL),
+            maximumBytes: PackageValidation.maximumPackageBytes,
+            protocolClasses: protocolClasses
+        )
+        return try applyAutomaticUpdate(offer: offer, packageArchive: data, source: source)
+    }
+
+    public func applyAutomaticUpdate(
+        offer: PluginUpdateOffer,
+        packageArchive: Data,
+        source: PluginUpdateSource
+    ) throws -> PluginAutomaticUpdateOutcome {
+        try applyAutomaticUpdate(offer: offer, packageArchive: packageArchive, source: source, requireAutomaticUpdates: true)
+    }
+
+    /// Downloads and applies a verified update for a user-initiated update action (e.g. "Update"
+    /// or "Update All") even when automatic background updates are turned off. Updates within the
+    /// plugin's security boundary activate immediately; updates that expand security boundaries
+    /// are staged untrusted for user review.
+    public func applyManualVerifiedUpdate(for id: String) async throws -> PluginAutomaticUpdateOutcome {
+        try await applyManualVerifiedUpdate(for: id, protocolClasses: nil)
+    }
+
+    func applyManualVerifiedUpdate(for id: String, protocolClasses: [AnyClass]?) async throws -> PluginAutomaticUpdateOutcome {
+        guard let (source, offer) = try await fetchNewOffer(for: id, protocolClasses: protocolClasses) else {
+            return .upToDate
+        }
+        let existingOutcome: PluginAutomaticUpdateOutcome? = try withStore { state, cache in
+            guard let existing = state.packages.first(where: { $0.id == id && $0.version == offer.version }),
+                  !existing.trusted else { return nil }
+            let pkg = try Self.package(existing, root: root, cache: &cache)
+            let old = try Self.resolve(id: id, version: nil, root: root, state: state, cache: &cache)
+            let needsApproval = Self.updateRequiresApproval(
+                from: old.manifest,
+                to: pkg.manifest,
+                source: source,
+                root: root,
+                state: state,
+                cache: &cache
+            )
+            if needsApproval {
+                return .approvalRequired(pkg)
+            }
+            state.packages = state.packages.map { item in
+                var copy = item
+                if copy.id == id && copy.version == offer.version { copy.trusted = true }
+                return copy
+            }
+            state.selectedVersions?.removeValue(forKey: id)
+            return .installed(pkg)
+        }
+        if let existingOutcome { return existingOutcome }
+        let data = try await PackageDownload.fetch(
+            PluginNetworkPolicy.securePackageURL(offer.packageURL),
+            maximumBytes: PackageValidation.maximumPackageBytes,
+            protocolClasses: protocolClasses
+        )
+        return try applyAutomaticUpdate(offer: offer, packageArchive: data, source: source, requireAutomaticUpdates: false)
+    }
+
+    private func applyAutomaticUpdate(
+        offer: PluginUpdateOffer,
+        packageArchive: Data,
+        source: PluginUpdateSource,
+        requireAutomaticUpdates: Bool
+    ) throws -> PluginAutomaticUpdateOutcome {
+        try Self.validate(offer)
+        guard offer.id == source.pluginID else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
+        guard PackageValidation.digest(packageArchive) == offer.sha256 else { throw PluginFailure.changedPackage }
+        let snapshot = try Self.snapshot(files: PluginArchive.decode(packageArchive))
+        guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else {
+            throw PluginFailure.changedPackage
+        }
+        return try withStore { state, cache in
+            guard state.disabledPlugins?.contains(source.pluginID) != true else { return .upToDate }
+            guard try Self.isNewOffer(offer, source: source, root: root, state: state, cache: &cache) else {
+                return .upToDate
+            }
+            if requireAutomaticUpdates {
+                let autoEnabled = state.automaticUpdates[source.pluginID]
+                    ?? state.packages.contains { $0.id == source.pluginID && $0.bundled == true }
+                guard autoEnabled else { return .available(offer) }
+            }
+            let old = try Self.resolve(id: source.pluginID, version: nil, root: root, state: state, cache: &cache)
+            let needsApproval = Self.updateRequiresApproval(
+                from: old.manifest,
+                to: snapshot.manifest,
+                source: source,
+                root: root,
+                state: state,
+                cache: &cache
+            )
+            let package = try Self.install(
+                snapshot,
+                trust: !needsApproval,
+                bundled: false,
+                sourceURL: offer.packageURL,
+                root: root,
+                state: &state,
+                cache: &cache
+            )
+            return needsApproval ? .approvalRequired(package) : .installed(package)
+        }
+    }
+
+    private static func isOfficialBundledPlugin(
+        id: String,
+        source: PluginUpdateSource,
+        root: URL,
+        state: State,
+        cache: inout VerifiedCache
+    ) -> Bool {
+        for item in state.packages where item.id == id && item.bundled == true {
+            if let pkg = try? package(item, root: root, cache: &cache),
+               pkg.manifest.publisher == "uPic",
+               pkg.manifest.updateURL == source.indexURL {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func updateRequiresApproval(
+        from old: PluginManifest,
+        to new: PluginManifest,
+        source: PluginUpdateSource,
+        root: URL,
+        state: State,
+        cache: inout VerifiedCache
+    ) -> Bool {
+        if new.updateURL != source.indexURL { return true }
+        if isOfficialBundledPlugin(id: source.pluginID, source: source, root: root, state: state, cache: &cache) {
+            return requiresOfficialBundledUpgradeApproval(from: old, to: new)
+        }
+        return requiresUpgradeApproval(from: old, to: new)
+    }
+
     private func fetchNewOffer(for id: String, protocolClasses: [AnyClass]? = nil) async throws -> (PluginUpdateSource, PluginUpdateOffer)? {
         let source = try withStore { state, _ in
             guard let source = state.updateSources?[id] else { throw PluginFailure.untrusted }
@@ -733,10 +950,15 @@ public actor PluginCatalog {
             guard try Self.isNewOffer(offer, source: source, root: root, state: state, cache: &cache) else { return nil }
             let old = try Self.resolve(id: source.pluginID, version: nil, root: root, state: state, cache: &cache)
             if activate {
-                guard snapshot.manifest.updateURL == source.indexURL else {
-                    throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
-                }
-                guard allowPermissionChanges || !Self.requiresUpgradeApproval(from: old.manifest, to: snapshot.manifest) else {
+                let needsApproval = Self.updateRequiresApproval(
+                    from: old.manifest,
+                    to: snapshot.manifest,
+                    source: source,
+                    root: root,
+                    state: state,
+                    cache: &cache
+                )
+                guard allowPermissionChanges || !needsApproval else {
                     throw PluginFailure.invalidPackage(L10n.tr("升级改变了权限或配置，需要再次确认"))
                 }
             }

@@ -175,7 +175,7 @@ public struct RootView: View {
 
     @ViewBuilder private var navigation: some View {
         #if os(macOS)
-        MacWorkspace(selection: $page) { item in
+        MacWorkspace(selection: $page, pluginsBadgeCount: model.pluginUpdateAttentionCount) { item in
             AnyView(content(item)
                 .overlay(alignment: .top) { Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.45)).frame(height: 0.5).allowsHitTesting(false) })
         }
@@ -188,6 +188,7 @@ public struct RootView: View {
                             .navigationBarTitleDisplayMode(.large)
                     }
                 }
+                .badge(item == .settings ? model.pluginUpdateAttentionCount : 0)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -233,10 +234,12 @@ public struct RootView: View {
 /// Uses macOS 26's unified titlebar with a single centered Liquid Glass tab capsule.
 private struct MacWorkspace: NSViewControllerRepresentable {
     @Binding var selection: WorkspacePage?
+    var pluginsBadgeCount: Int = 0
     let content: (WorkspacePage) -> AnyView
 
     func makeNSViewController(context: Context) -> WorkspaceTabController {
         let controller = WorkspaceTabController()
+        controller.updatePluginsBadgeCount(pluginsBadgeCount)
         let initial = selection ?? .upload
         controller.installTabs(initialSelection: initial) { page in
             let host = NSHostingController(rootView: content(page))
@@ -254,6 +257,7 @@ private struct MacWorkspace: NSViewControllerRepresentable {
             return host
         }
         controller.selectionChanged = { selection = $0 }
+        controller.updatePluginsBadgeCount(pluginsBadgeCount)
         controller.configureWindow()
         let target = selection ?? .upload
         controller.applySwiftUISelectionIfNeeded(target)
@@ -263,6 +267,7 @@ private struct MacWorkspace: NSViewControllerRepresentable {
 @MainActor @Observable
 final class WorkspaceTabBarState {
     var selected: WorkspacePage = .upload
+    var pluginsBadgeCount: Int = 0
 }
 
 struct MacWorkspaceTabBar: View {
@@ -275,6 +280,7 @@ struct MacWorkspaceTabBar: View {
         HStack(spacing: 2) {
             ForEach(WorkspacePage.allCases) { page in
                 let isSelected = state.selected == page
+                let badgeCount = page == .plugins ? state.pluginsBadgeCount : 0
                 Button {
                     select(page)
                 } label: {
@@ -299,6 +305,16 @@ struct MacWorkspaceTabBar: View {
                                     .lineLimit(1)
                                     .fixedSize()
                             }
+                        if badgeCount > 0 {
+                            Text(PluginUpdateBadgeCopy.badgeText(for: badgeCount))
+                                .font(.system(size: 10, weight: .bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, badgeCount > 9 ? 5 : 0)
+                                .frame(minWidth: 16, minHeight: 16)
+                                .background(Color.red, in: Capsule(style: .continuous))
+                                .fixedSize()
+                                .accessibilityHidden(true)
+                        }
                     }
                     .foregroundStyle(isSelected ? UPicTheme.brandAzure : Color(nsColor: .labelColor).opacity(0.78))
                     .padding(.horizontal, 11)
@@ -314,6 +330,7 @@ struct MacWorkspaceTabBar: View {
                 }
                 .buttonStyle(MacPillButtonStyle(cornerRadius: 14, hoverTint: nil))
                 .accessibilityLabel(page.title)
+                .accessibilityValue(badgeCount > 0 ? PluginUpdateBadgeCopy.attentionSummary(count: badgeCount) : "")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
@@ -368,6 +385,7 @@ final class WorkspaceTabController: NSTabViewController {
     private static let toolbarIdentifier = NSToolbar.Identifier("com.svend.uPic.workspaceToolbar")
     private static let tabsItemIdentifier = NSToolbarItem.Identifier("com.svend.uPic.workspaceTabs")
     let tabBarState = WorkspaceTabBarState()
+    private weak var tabsHostView: NSHostingView<MacWorkspaceTabBar>?
     private var lastAppliedSwiftUISelection: WorkspacePage = .upload
     private var isApplyingSwiftUISelection = false
     private var isInstallingTabs = false
@@ -390,6 +408,18 @@ final class WorkspaceTabController: NSTabViewController {
 
     func updateTabFactory(_ factory: @escaping (WorkspacePage) -> NSViewController) {
         makeTabViewController = factory
+    }
+
+    func updatePluginsBadgeCount(_ count: Int) {
+        guard tabBarState.pluginsBadgeCount != count else { return }
+        tabBarState.pluginsBadgeCount = count
+        if let host = tabsHostView {
+            host.invalidateIntrinsicContentSize()
+            let size = host.fittingSize
+            if host.frame.size != size {
+                host.setFrameSize(size)
+            }
+        }
     }
 
     func installTabs(initialSelection: WorkspacePage, makeViewController: @escaping (WorkspacePage) -> NSViewController) {
@@ -518,6 +548,7 @@ final class WorkspaceTabController: NSTabViewController {
         host.sizingOptions = [.intrinsicContentSize]
         let size = host.fittingSize
         host.frame = NSRect(origin: .zero, size: size)
+        tabsHostView = host
         item.view = host
         return item
     }

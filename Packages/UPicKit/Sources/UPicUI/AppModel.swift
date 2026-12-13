@@ -124,8 +124,37 @@ public struct ExternalOpenResult {
     public private(set) var trustedVersionKeys: Set<String> = []
     public private(set) var automaticUpdatesEnabledIDs: Set<String> = []
     public private(set) var updateSources: [String: PluginUpdateSource] = [:]
+    public internal(set) var availablePluginUpdates: [String: PluginUpdateOffer] = [:]
+    public private(set) var isCheckingPluginUpdates = false
+    public private(set) var lastAutomaticPluginUpdateHadFailure = false
+    @ObservationIgnored private var activePluginUpdateChecks = 0
     public private(set) var hasLoadedPluginInventory = false
     public private(set) var pluginInventoryError: String?
+
+    /// Returns an un-downloaded update offer for `plugin` when newer than its active
+    /// version and not already staged for approval.
+    public func availableUpdate(for plugin: PluginPackage) -> PluginUpdateOffer? {
+        let id = plugin.manifest.id
+        guard let offer = availablePluginUpdates[id],
+              offer.version != plugin.manifest.version,
+              !disabledPlugins.contains(where: { $0.manifest.id == id }),
+              !pendingPlugins.contains(where: { $0.manifest.id == id && $0.manifest.version == offer.version }),
+              !(installedPluginVersions[id] ?? []).contains(where: { $0.manifest.version == offer.version }) else {
+            return nil
+        }
+        return offer
+    }
+
+    /// Deduplicated count of plugins needing user attention (staged updates/untrusted
+    /// versions awaiting approval, or newer versions available while auto-update is off).
+    public var pluginUpdateAttentionCount: Int {
+        var ids = Set(pendingPlugins.map(\.manifest.id))
+        ids.formUnion(untrustedPluginIDs)
+        for plugin in plugins where availableUpdate(for: plugin) != nil {
+            ids.insert(plugin.manifest.id)
+        }
+        return ids.count
+    }
     public var selectedDestinationID: UUID?
     public var error: String?
     var modalErrorPresenterCount = 0
@@ -833,6 +862,18 @@ public struct ExternalOpenResult {
                 automaticUpdatesEnabledIDs = overview.automaticUpdatesEnabledIDs
             }
             if updateSources != overview.updateSources { updateSources = overview.updateSources }
+            if !availablePluginUpdates.isEmpty {
+                let disabledIDs = Set(overview.disabled.map(\.manifest.id))
+                let activeVersions = Dictionary(uniqueKeysWithValues: overview.current.map { ($0.manifest.id, $0.manifest.version) })
+                availablePluginUpdates = availablePluginUpdates.filter { id, offer in
+                    guard !disabledIDs.contains(id), overview.updateSources[id] != nil else { return false }
+                    if activeVersions[id] == offer.version { return false }
+                    if (overview.installedVersions[id] ?? []).contains(where: { $0.manifest.version == offer.version }) {
+                        return false
+                    }
+                    return true
+                }
+            }
             if !hasLoadedPluginInventory { hasLoadedPluginInventory = true }
             if pluginInventoryError != nil { pluginInventoryError = nil }
         } catch is CancellationError {
@@ -1246,37 +1287,83 @@ public struct ExternalOpenResult {
         } catch { self.error = error.localizedDescription; await refresh() }
     }
     public func checkAutomaticPluginUpdates() async {
-        await checkAutomaticPluginUpdates { [catalog] id in
-            try await catalog.installVerifiedUpdate(for: id)
-        }
+        await checkAutomaticPluginUpdates(check: { [catalog] id in
+            try await catalog.checkAndApplyAutomaticUpdate(for: id)
+        })
     }
 
-    /// The same orchestration accepts an already-downloaded, verified Catalog
-    /// operation for deterministic tests; the public path always downloads.
+    /// Legacy test seam forwarding single-package install closures into the
+    /// unified automatic update orchestrator.
     func checkAutomaticPluginUpdates(install: @MainActor (String) async throws -> PluginPackage?) async {
+        await checkAutomaticPluginUpdates(check: { [catalog] id in
+            guard try await catalog.automaticUpdatesEnabled(for: id) else { return .upToDate }
+            if let installed = try await install(id) {
+                return .installed(installed)
+            }
+            return .upToDate
+        })
+    }
+
+    /// Checks every active plugin with a trusted update source. Compatible updates
+    /// activate silently when automatic updates are enabled; permission-changing
+    /// updates are staged untrusted for review; when automatic updates are off,
+    /// available offers are surfaced via `availablePluginUpdates`.
+    func checkAutomaticPluginUpdates(check: @MainActor (String) async throws -> PluginAutomaticUpdateOutcome) async {
+        activePluginUpdateChecks += 1
+        isCheckingPluginUpdates = true
+        var hadFailure = false
+        defer {
+            activePluginUpdateChecks = max(0, activePluginUpdateChecks - 1)
+            isCheckingPluginUpdates = activePluginUpdateChecks > 0
+            lastAutomaticPluginUpdateHadFailure = hadFailure
+        }
         var needsPluginRefresh = false
         for plugin in plugins {
             let id = plugin.manifest.id
-            let check = UUID(), messageRevision = pluginUpdateMessageRevision
-            automaticPluginUpdateChecks[id] = check
+            let token = UUID(), messageRevision = pluginUpdateMessageRevision
+            automaticPluginUpdateChecks[id] = token
             defer {
-                if automaticPluginUpdateChecks[id] == check { automaticPluginUpdateChecks.removeValue(forKey: id) }
+                if automaticPluginUpdateChecks[id] == token { automaticPluginUpdateChecks.removeValue(forKey: id) }
             }
             do {
-                guard try await catalog.automaticUpdatesEnabled(for: id),
-                      try await catalog.updateSource(for: id) != nil else { continue }
-                if try await install(id) != nil {
+                guard try await catalog.updateSource(for: id) != nil else { continue }
+                let outcome = try await check(id)
+                switch outcome {
+                case .upToDate:
+                    guard automaticPluginUpdateChecks[id] == token else { continue }
+                    availablePluginUpdates.removeValue(forKey: id)
+                    guard pluginUpdateMessageRevision == messageRevision else { continue }
+                    if let previousError = automaticPluginUpdateErrors[id], pluginUpdateMessages[id] == previousError {
+                        pluginUpdateMessages.removeValue(forKey: id)
+                    }
+                case .installed:
                     needsPluginRefresh = true
-                }
-                guard automaticPluginUpdateChecks[id] == check, pluginUpdateMessageRevision == messageRevision else { continue }
-                // A successful check (including no newer version) recovers only
-                // our own prior error, never a manual selection/review notice.
-                if let previousError = automaticPluginUpdateErrors[id], pluginUpdateMessages[id] == previousError {
-                    pluginUpdateMessages.removeValue(forKey: id)
+                    guard automaticPluginUpdateChecks[id] == token else { continue }
+                    availablePluginUpdates.removeValue(forKey: id)
+                    guard pluginUpdateMessageRevision == messageRevision else { continue }
+                    if let previousError = automaticPluginUpdateErrors[id], pluginUpdateMessages[id] == previousError {
+                        pluginUpdateMessages.removeValue(forKey: id)
+                    }
+                case .approvalRequired(let staged):
+                    needsPluginRefresh = true
+                    guard automaticPluginUpdateChecks[id] == token else { continue }
+                    availablePluginUpdates.removeValue(forKey: id)
+                    guard pluginUpdateMessageRevision == messageRevision else { continue }
+                    let notice = L10n.tr("版本 \(staged.manifest.version) 已下载，请确认权限后升级")
+                    pluginUpdateMessages[id] = notice
+                    automaticPluginUpdateErrors[id] = notice
+                case .available(let offer):
+                    guard automaticPluginUpdateChecks[id] == token else { continue }
+                    availablePluginUpdates[id] = offer
+                    guard pluginUpdateMessageRevision == messageRevision else { continue }
+                    if let previousError = automaticPluginUpdateErrors[id], pluginUpdateMessages[id] == previousError {
+                        pluginUpdateMessages.removeValue(forKey: id)
+                    }
                 }
             } catch {
+                hadFailure = true
                 needsPluginRefresh = true
-                guard automaticPluginUpdateChecks[id] == check, pluginUpdateMessageRevision == messageRevision else { continue }
+                guard automaticPluginUpdateChecks[id] == token, pluginUpdateMessageRevision == messageRevision else { continue }
                 // A failed or expanded-permission update leaves the trusted version usable.
                 let message = error.localizedDescription
                 pluginUpdateMessages[id] = message
