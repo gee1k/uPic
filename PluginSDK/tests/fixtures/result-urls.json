@@ -5,6 +5,21 @@
     "valid": true
   },
   {
+    "name": "default HTTP port",
+    "url": "http://example.invalid/file.png",
+    "valid": true
+  },
+  {
+    "name": "explicit HTTP port",
+    "url": "http://example.invalid:8080/file.png",
+    "valid": true
+  },
+  {
+    "name": "non-HTTP scheme forbidden",
+    "url": "ftp://example.invalid/file.png",
+    "valid": false
+  },
+  {
     "name": "minimum port",
     "url": "https://example.invalid:1/file.png",
     "valid": true

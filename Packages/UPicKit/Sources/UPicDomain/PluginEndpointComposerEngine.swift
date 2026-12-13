@@ -116,7 +116,9 @@ public enum PluginEndpointComposerEngine {
         guard let expected = override.defaultValue ?? field.defaultValue, !expected.isEmpty else {
             return false
         }
-        return values[field.id] == expected
+        let current = values[field.id]
+        if current == expected { return true }
+        return !field.required && (current == nil || current?.isEmpty == true)
     }
 
     /// Composes the concrete target endpoint URL for preview (returns `nil` while incomplete/invalid).

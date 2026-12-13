@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -151,7 +151,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "公开访问或 CDN 地址（HTTPS）。"
+      "help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。"
     },
     {
       "id": "accessKey",
@@ -172,7 +172,7 @@
       "label": "临时安全令牌",
       "type": "secret",
       "required": false,
-      "help": "仅临时 STS 凭据需要，不支持自动刷新。",
+      "help": "仅临时凭据需要，不支持自动刷新。",
       "credentialRole": "secret"
     }
   ],

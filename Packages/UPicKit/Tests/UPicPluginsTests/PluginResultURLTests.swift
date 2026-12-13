@@ -9,7 +9,7 @@ import UPicDomain
         for _ in 0..<5 { root.deleteLastPathComponent() }
         let vectors = try JSONDecoder().decode([ResultURLVector].self, from:
             Data(contentsOf: root.appendingPathComponent("PluginSDK/tests/fixtures/result-urls.json")))
-        #expect(vectors.count == 16)
+        #expect(vectors.count == 19)
         for vector in vectors {
             let value = vector.url ?? (vector.prefix ?? "") + String(repeating: vector.unit ?? "", count: vector.count ?? 0) + (vector.suffix ?? "")
             if vector.valid { try PluginNetworkPolicy.validateResultURL(value) }

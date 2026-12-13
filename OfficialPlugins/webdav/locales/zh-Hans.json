@@ -6,8 +6,8 @@
   "fields.endpoint.help": "目标目录的完整 HTTPS 地址。",
   "fields.publicBaseURL.label": "公开访问地址",
   "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
-  "fields.publicBaseURL.help": "公开访问或 CDN 地址（HTTPS）。",
+  "fields.publicBaseURL.help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。",
   "fields.username.label": "用户名",
   "fields.password.label": "密码",
-  "fields.createDirectories.label": "自动创建目录（MKCOL）"
+  "fields.createDirectories.label": "自动创建目录"
 }

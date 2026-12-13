@@ -1,7 +1,7 @@
 {
   "id": "app.upic.custom-http",
   "name": "自定义 HTTP 接口",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "自定义 HTTPS 上传接口",

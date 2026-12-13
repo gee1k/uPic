@@ -1,10 +1,10 @@
 # 官方插件协议参考
 
-十个官方内置插件各自维护独立的协议与签名模块，SDK 仅提供通用的编码、校验与加密原语。插件不修改服务端 ACL，公开访问域名或 CDN 需在对应存储服务中预先配置。
+十个官方内置插件各自维护独立的协议与签名模块，SDK 仅提供通用的编码、校验与加密原语。S3 兼容插件支持可选对象 ACL 覆盖（默认遵循存储桶策略，不发送 `x-amz-acl`）；公开访问域名或 CDN 支持 HTTP/HTTPS，需在对应存储服务中预先配置。
 
 | 插件 | 上传 / 删除协议 | 配置要点 |
 | --- | --- | --- |
-| **S3 兼容** | AWS Signature V4 `PutObject` + `DeleteObject`（含 `x-amz-content-sha256` 与 `Content-MD5`） | 含 bucket 的 HTTPS Endpoint、Region、AK/SK、可选临时令牌、公开域名 |
+| **S3 兼容** | AWS Signature V4 `PutObject` + `DeleteObject`（含 `x-amz-content-sha256`、`Content-MD5` 与可选 `x-amz-acl`） | 含 bucket 的 HTTPS Endpoint、Region、AK/SK、可选对象 ACL 与临时令牌、公开域名（HTTP/HTTPS） |
 | **阿里云 OSS** | OSS4-HMAC-SHA256 `PutObject` + `DeleteObject`（`UNSIGNED-PAYLOAD` + `Content-MD5`） | Bucket Endpoint、Bucket、Region、AK/SK、可选 STS、公开域名 |
 | **腾讯云 COS** | XML API `PutObject` + `DeleteObject`（HMAC-SHA1 + `Content-MD5`） | 含 APPID 的 Bucket Endpoint、SecretId/SecretKey、可选临时令牌、公开域名 |
 | **七牛云 Kodo** | `bucket:key` 限定上传凭证表单上传 + Qiniu V2 管理凭证删除（`rs.qiniuapi.com`） | 区域上传域名、空间名、AK/SK、公开域名 |

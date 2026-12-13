@@ -411,7 +411,7 @@ export interface UPicResponse {
 
 /** Confirmed upload result suitable for history; do not include tokens or deletion credentials. */
 export interface UPicResult {
-  /** Validated public HTTPS URL. */
+  /** Validated public HTTP or HTTPS URL. */
   url: string;
   /** Optional non-secret object/file ID; never an anonymous deletion token. */
   remoteID?: string;
@@ -447,7 +447,7 @@ export interface UPicDeleteRecord {
   remoteKey?: string;
   /** Optional non-secret remote object/file ID (for example Git blob SHA or Lsky image key). */
   remoteID?: string;
-  /** Public HTTPS URL recorded when the upload succeeded. */
+  /** Public HTTP or HTTPS URL recorded when the upload succeeded. */
   url: string;
   /** Display filename of the uploaded record. */
   filename: string;

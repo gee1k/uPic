@@ -20,39 +20,48 @@ export function encode(value) {
 export function encodePath(value) { return value.split('/').map(encode).join('/'); }
 
 /**
- * Parse a restricted HTTPS base URL without browser globals.
+ * Parse a restricted HTTPS (or optional HTTP) base URL without browser globals.
  * No credentials, query, fragment, IPv6 literals, dot segments or encoded path separators are accepted.
  * Use literal / separators; encoded spaces, Unicode and literal percent bytes remain supported.
  * @param {string} value Absolute base URL; an encoded path is allowed.
- * @returns {{host: string, path: string, origin: string}} Lowercase authority, decoded path without trailing slash, and HTTPS origin.
+ * @param {{allowHTTP?: boolean}} [options] Set `allowHTTP: true` for public access/CDN URLs; keep false for credentialed upload endpoints.
+ * @returns {{host: string, path: string, origin: string}} Lowercase authority, decoded path without trailing slash, and normalized origin.
  * @throws {Error} For unsupported syntax, invalid ports, dot paths, encoded slashes or backslashes.
  */
-export function endpoint(value) {
-  text(value, 'HTTPS URL');
-  const match = /^https:\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?$/.exec(value);
-  if (!match || !match[1] || match[1].includes('..')) throw new Error('Expected an HTTPS base URL without credentials, query or fragment');
-  const port = match[2] ? Number(match[2]) : 443;
-  if (port < 1 || port > 65535) throw new Error('Invalid HTTPS port');
-  const host = match[1].toLowerCase() + (port === 443 ? '' : `:${port}`);
-  const rawPath = match[3] || '';
+export function endpoint(value, options = {}) {
+  const allowHTTP = options?.allowHTTP === true;
+  text(value, allowHTTP ? 'HTTP(S) URL' : 'HTTPS URL');
+  const match = /^(https?):\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?$/i.exec(value);
+  const scheme = match?.[1]?.toLowerCase();
+  if (!match || !match[2] || match[2].includes('..') || (scheme !== 'https' && !(allowHTTP && scheme === 'http'))) {
+    throw new Error(allowHTTP
+      ? 'Expected an HTTP or HTTPS base URL without credentials, query or fragment'
+      : 'Expected an HTTPS base URL without credentials, query or fragment');
+  }
+  const defaultPort = scheme === 'https' ? 443 : 80;
+  const port = match[3] ? Number(match[3]) : defaultPort;
+  if (port < 1 || port > 65535) throw new Error(allowHTTP ? 'Invalid HTTP(S) port' : 'Invalid HTTPS port');
+  const host = match[2].toLowerCase() + (port === defaultPort ? '' : `:${port}`);
+  const rawPath = match[4] || '';
   if (/%(?:2f|5c)/i.test(rawPath) || rawPath.includes('\\')) {
-    throw new Error('HTTPS base URL path cannot contain encoded slashes or backslashes; use literal / separators');
+    throw new Error('Base URL path cannot contain encoded slashes or backslashes; use literal / separators');
   }
   let path;
   try { path = decodeURIComponent(rawPath); } catch { throw new Error('Invalid URL path encoding'); }
   if (path) safePath(path);
-  return { host, path: path.replace(/\/+$/, ''), origin: `https://${host}` };
+  return { host, path: path.replace(/\/+$/, ''), origin: `${scheme}://${host}` };
 }
 
 /**
  * Append an object key to a base URL, preserving exact decoded/encoded path forms.
- * @param {string} base Restricted HTTPS base URL.
+ * @param {string} base Restricted HTTPS (or optional HTTP) base URL.
  * @param {string} key Decoded object key; slashes retain hierarchy.
+ * @param {{allowHTTP?: boolean}} [options] Set `allowHTTP: true` for public access/CDN URLs; keep false for credentialed upload endpoints.
  * @returns {{host: string, rawPath: string, path: string, url: string}} Authority and exact request path/URL representations.
  * @throws {Error} For unsafe base URLs or keys.
  */
-export function target(base, key) {
-  const parsed = endpoint(base);
+export function target(base, key, options = {}) {
+  const parsed = endpoint(base, options);
   const rawPath = `${parsed.path}/${safePath(key)}`;
   const path = encodePath(rawPath);
   return { host: parsed.host, rawPath, path, url: parsed.origin + path };

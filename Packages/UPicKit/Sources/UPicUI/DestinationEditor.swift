@@ -119,7 +119,7 @@ struct DestinationEditor: View {
         }
     }
 
-    private struct FieldValidation: Error {
+    struct FieldValidation: Error {
         let fieldID: String
         let message: String
     }
@@ -1346,16 +1346,29 @@ struct DestinationEditor: View {
             switch field.type {
             case .choice:
                 let options = field.options ?? []
-                let currentValue = values[field.id] ?? field.defaultValue ?? options.first?.value ?? ""
+                let currentValue = (values[field.id]?.isEmpty == false)
+                    ? values[field.id]!
+                    : (field.defaultValue ?? options.first?.value ?? "")
                 let currentLabel = options.first(where: { $0.value == currentValue })?.label ?? currentValue
+                let displayValue = Self.splitOptionDisplay(currentLabel).title
                 IOSFormMenuPickerRow(
                     title: label,
-                    value: currentLabel,
+                    value: displayValue,
+                    symbol: field.id == "acl" ? "lock.shield" : nil,
                     accessibilityID: "destination.field.\(field.id)"
                 ) {
-                    Picker(label, selection: value(field.id)) {
+                    Picker(label, selection: choiceBinding(for: field)) {
                         ForEach(options, id: \.value) { option in
-                            Text(option.label).tag(option.value)
+                            let display = Self.splitOptionDisplay(option.label)
+                            if let detail = display.detail {
+                                Button {} label: {
+                                    Text(display.title)
+                                    Text(detail)
+                                }
+                                .tag(option.value)
+                            } else {
+                                Text(display.title).tag(option.value)
+                            }
                         }
                     }
                 }
@@ -1740,13 +1753,19 @@ struct DestinationEditor: View {
                 Toggle(L10n.tr("自定义上传地址"), isOn: customBinding)
                     .accessibilityIdentifier("destination.endpoint.customize")
                 if useEndpointComposer, let previewURL {
-                    Text(L10n.tr("上传至 \(previewURL)"))
+                    let displayURL = Self.wrappablePreviewURL(previewURL)
+                    Text(L10n.tr("上传至 \(displayURL)"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .truncationMode(.middle)
-                        .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contextMenu {
+                            Button { _ = model.copy(previewURL) } label: {
+                                Label(L10n.tr("复制地址"), systemImage: "doc.on.doc")
+                            }
+                        }
+                        .accessibilityLabel(L10n.tr("上传至 \(previewURL)"))
                         .accessibilityIdentifier("destination.endpoint.preview")
                 }
             }
@@ -1765,14 +1784,20 @@ struct DestinationEditor: View {
                 isStandalone: true
             )
             if useEndpointComposer, let previewURL {
-                Text(L10n.tr("上传至 \(previewURL)"))
+                let displayURL = Self.wrappablePreviewURL(previewURL)
+                Text(L10n.tr("上传至 \(displayURL)"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .truncationMode(.middle)
-                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 6)
+                    .contextMenu {
+                        Button { _ = model.copy(previewURL) } label: {
+                            Label(L10n.tr("复制地址"), systemImage: "doc.on.doc")
+                        }
+                    }
+                    .accessibilityLabel(L10n.tr("上传至 \(previewURL)"))
                     .accessibilityIdentifier("destination.endpoint.preview")
             }
             if !useEndpointComposer,
@@ -1782,6 +1807,43 @@ struct DestinationEditor: View {
             }
         }
         #endif
+    }
+
+    /// Formats a preview URL so CoreText keeps `scheme://` attached to the host
+    /// and prefers wrapping after domain/path separators (`.` and `/`) without
+    /// leaving `https://` stranded on line 1 or a short TLD (like `com`) orphaned on line 2.
+    static func wrappablePreviewURL(_ url: String) -> String {
+        let wordJoiner = "\u{2060}"
+        let breakOpportunity = "\u{200B}"
+        let schemeEnd: String.Index
+        var result = ""
+        if let range = url.range(of: "://") {
+            result.append(contentsOf: url[..<range.lowerBound])
+            result.append(":/\(wordJoiner)/\(wordJoiner)")
+            schemeEnd = range.upperBound
+        } else {
+            schemeEnd = url.startIndex
+        }
+        let remainder = url[schemeEnd...]
+        let hostEnd = remainder.firstIndex(where: { $0 == "/" || $0 == ":" || $0 == "?" || $0 == "#" }) ?? remainder.endIndex
+        for index in remainder.indices {
+            let char = remainder[index]
+            result.append(char)
+            let nextIndex = remainder.index(after: index)
+            guard nextIndex < remainder.endIndex else { continue }
+            if char == "/" {
+                result.append(breakOpportunity)
+            } else if char == "." {
+                if index < hostEnd {
+                    if remainder.distance(from: nextIndex, to: hostEnd) > 6 {
+                        result.append(breakOpportunity)
+                    }
+                } else {
+                    result.append(breakOpportunity)
+                }
+            }
+        }
+        return result
     }
 
     private func switchToManualEndpoint(composer: PluginEndpointComposer, previewURL: String?) {
@@ -2051,7 +2113,7 @@ struct DestinationEditor: View {
                 }
             case .choice:
                 ConfigurationFieldRow(label, help: help) {
-                    Picker(label, selection: value(field.id)) { ForEach(field.options ?? [], id: \.value) { Text($0.label).tag($0.value) } }
+                    Picker(label, selection: choiceBinding(for: field)) { ForEach(field.options ?? [], id: \.value) { Text($0.label).tag($0.value) } }
                         .accessibilityLabel(label)
                         .accessibilityIdentifier("destination.field.\(field.id)")
                 }
@@ -2167,6 +2229,17 @@ struct DestinationEditor: View {
     }
 
     private func value(_ key: String) -> Binding<String> { Binding(get: { values[key] ?? "" }, set: { values[key] = $0 }) }
+
+    private func choiceBinding(for field: PluginField) -> Binding<String> {
+        let fallback = field.defaultValue ?? field.options?.first?.value ?? ""
+        return Binding(
+            get: {
+                let stored = values[field.id]
+                return (stored?.isEmpty == false) ? stored! : fallback
+            },
+            set: { values[field.id] = $0 }
+        )
+    }
 
     private func choose(_ service: StorageService) {
         cancelTestUpload(clearState: true)
@@ -2293,10 +2366,12 @@ struct DestinationEditor: View {
             // Keep existing addresses byte-for-byte when unrelated fields are edited.
             // Third-party field semantics belong to their own plugin contract.
             if isOfficialService && pluginID != "app.upic.custom-http"
-                && submittedValues["allowInsecureHTTP"] != "true"
-                && (field.id == "endpoint" || field.id == "publicBaseURL")
                 && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
-                _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID))
+                if field.id == "endpoint", submittedValues["allowInsecureHTTP"] != "true" {
+                    _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID), allowHTTP: false)
+                } else if field.id == "publicBaseURL" || field.id == "customBaseURL" {
+                    _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID), allowHTTP: true)
+                }
             }
             configuration[field.id] = existing?.configuration[field.id] == raw ? raw : text
         }
@@ -2419,11 +2494,20 @@ struct DestinationEditor: View {
         }
     }
 
-    private func validatedAddress(_ text: String, fieldID: String, label: String) throws -> URL {
+    private func validatedAddress(_ text: String, fieldID: String, label: String, allowHTTP: Bool = false) throws -> URL {
+        try Self.validateAddress(text, fieldID: fieldID, label: label, allowHTTP: allowHTTP)
+    }
+
+    static func validateAddress(_ text: String, fieldID: String, label: String, allowHTTP: Bool = false) throws -> URL {
         guard !text.isEmpty else { throw FieldValidation(fieldID: fieldID, message: L10n.tr("请填写\(label)。")) }
-        guard let url = URL(string: text), url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
+        let allowedSchemes = allowHTTP ? ["https", "http"] : ["https"]
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme),
+              url.host?.isEmpty == false,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
-            throw FieldValidation(fieldID: fieldID, message: L10n.tr("请填写完整的 HTTPS 地址，不包含账号、密码、查询参数或片段。"))
+            let message = allowHTTP
+                ? L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。")
+                : L10n.tr("请填写完整的 HTTPS 地址，不包含账号、密码、查询参数或片段。")
+            throw FieldValidation(fieldID: fieldID, message: message)
         }
         do { try PluginNetworkPolicy.validateResultURL(text) }
         catch {

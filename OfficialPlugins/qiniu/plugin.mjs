@@ -18,7 +18,7 @@ export function prepareUpload(ctx) {
   const token = uploadToken(secret(ctx, 'accessKey'), secret(ctx, 'secretKey'), { scope: `${bucket}:${ctx.objectKey}`, deadline: expiry });
   return { url: `${destination.origin}/`, method: 'POST', headers: {},
     body: { kind: 'multipart', fileField: 'file', fields: { key: ctx.objectKey, token } },
-    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
+    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey, { allowHTTP: true }).url };
 }
 
 /**

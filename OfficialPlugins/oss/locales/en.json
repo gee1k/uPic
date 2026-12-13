@@ -37,10 +37,10 @@
   "fields.region.options.us-east-1.label": "US (Virginia) · us-east-1",
   "fields.region.options.me-east-1.label": "UAE (Dubai) · me-east-1",
   "fields.publicBaseURL.label": "Public URL",
-  "fields.publicBaseURL.help": "Public or CDN HTTPS address.",
+  "fields.publicBaseURL.help": "Public or CDN address (HTTP or HTTPS).",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key",
   "fields.sessionToken.label": "Session Token",
-  "fields.sessionToken.help": "For temporary STS credentials only; not renewed automatically."
+  "fields.sessionToken.help": "For temporary credentials only; not renewed automatically."
 }

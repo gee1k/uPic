@@ -1,7 +1,7 @@
 {
   "id": "app.upic.webdav",
   "name": "WebDAV",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "连接 WebDAV 服务器",
@@ -38,7 +38,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://cdn.example.com/uploads",
-      "help": "公开访问或 CDN 地址（HTTPS）。"
+      "help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。"
     },
     {
       "id": "username",
@@ -56,7 +56,7 @@
     },
     {
       "id": "createDirectories",
-      "label": "自动创建目录（MKCOL）",
+      "label": "自动创建目录",
       "type": "toggle",
       "required": false,
       "defaultValue": "true"

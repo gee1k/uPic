@@ -21,7 +21,7 @@ export function prepareUpload(ctx) {
   headers.authorization = signRequest({ method: 'PUT', rawPath: destination.rawPath, headers,
     keyTime: `${ctx.nowSeconds - 60};${expiry}`, accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
-    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
+    idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey, { allowHTTP: true }).url };
 }
 
 /**

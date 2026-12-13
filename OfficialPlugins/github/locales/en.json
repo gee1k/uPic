@@ -12,7 +12,7 @@
   "fields.token.help": "GitHub token with repository Contents read/write access.",
   "fields.customBaseURL.label": "Custom Public URL",
   "fields.customBaseURL.placeholder": "https://cdn.example.com/gh/octocat/images@main",
-  "fields.customBaseURL.help": "Optional HTTPS prefix. Leave blank to use GitHub Raw.",
+  "fields.customBaseURL.help": "Optional HTTP or HTTPS prefix. Leave blank to use GitHub Raw.",
   "fields.commitMessage.label": "Commit Message",
   "fields.commitMessage.placeholder": "Upload via uPic"
 }

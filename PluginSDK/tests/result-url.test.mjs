@@ -12,5 +12,5 @@ test('result URL validation agrees with shared native port and UTF-8 byte-count 
     if (vector.name.includes('at 8192')) assert.equal(Buffer.byteLength(value), 8192, vector.name);
     if (vector.name.includes('above 8192')) assert.ok(Buffer.byteLength(value) > 8192, vector.name);
   }
-  assert.throws(() => resultURL('https://example.invalid/\ud800'), /invalid HTTPS URL/);
+  assert.throws(() => resultURL('https://example.invalid/\ud800'), /invalid HTTP\(S\) URL/);
 });

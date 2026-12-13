@@ -80,21 +80,22 @@ export function validateFile(ctx) {
 /**
  * Validate a public result URL without rewriting signed query bytes.
  * This check complements, but never replaces, host URL and network permission checks.
- * @param {unknown} value Candidate HTTPS URL from the provider.
+ * @param {unknown} value Candidate HTTP or HTTPS URL from the provider.
  * @returns {string} Unchanged URL.
- * @throws {Error} For non-HTTPS URLs, credentials, whitespace/backslashes, invalid Unicode,
+ * @throws {Error} For non-HTTP(S) URLs, credentials, whitespace/backslashes, invalid Unicode,
  * ports outside 1..65535 or more than 8192 UTF-8 bytes. Signed query bytes remain unchanged.
  */
 export function resultURL(value) {
   const url = text(value, 'result URL');
-  const match = /^https:\/\/[a-zA-Z0-9.-]+(?::([0-9]+))?(?:[/?#]|$)/.exec(url);
-  const port = match?.[1] === undefined ? 443 : Number(match[1]);
+  const match = /^(https?):\/\/[a-zA-Z0-9.-]+(?::([0-9]+))?(?:[/?#]|$)/i.exec(url);
+  const scheme = match?.[1]?.toLowerCase();
+  const port = match?.[2] === undefined ? (scheme === 'https' ? 443 : 80) : Number(match[2]);
   if (!match || /[\s\\]/.test(url) || port < 1 || port > 65535 || url.length > 8192) {
-    throw new Error('Provider returned an invalid HTTPS URL');
+    throw new Error('Provider returned an invalid HTTP(S) URL');
   }
   let encoded;
-  try { encoded = encodeURIComponent(url); } catch { throw new Error('Provider returned an invalid HTTPS URL'); }
+  try { encoded = encodeURIComponent(url); } catch { throw new Error('Provider returned an invalid HTTP(S) URL'); }
   // Each percent triplet represents one UTF-8 octet. Unescaped ASCII is one byte.
-  if (encoded.replace(/%[0-9A-F]{2}/g, 'x').length > 8192) throw new Error('Provider returned an HTTPS URL longer than 8192 bytes');
+  if (encoded.replace(/%[0-9A-F]{2}/g, 'x').length > 8192) throw new Error('Provider returned an HTTP(S) URL longer than 8192 bytes');
   return url;
 }

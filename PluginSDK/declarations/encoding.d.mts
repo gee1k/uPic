@@ -13,26 +13,32 @@ export declare function encode(value: string): string;
  */
 export declare function encodePath(value: string): string;
 /**
- * Parse a restricted HTTPS base URL without browser globals.
+ * Parse a restricted HTTPS (or optional HTTP) base URL without browser globals.
  * No credentials, query, fragment, IPv6 literals, dot segments or encoded path separators are accepted.
  * Use literal / separators; encoded spaces, Unicode and literal percent bytes remain supported.
  * @param {string} value Absolute base URL; an encoded path is allowed.
- * @returns {{host: string, path: string, origin: string}} Lowercase authority, decoded path without trailing slash, and HTTPS origin.
+ * @param {{allowHTTP?: boolean}} [options] Set `allowHTTP: true` for public access/CDN URLs; keep false for credentialed upload endpoints.
+ * @returns {{host: string, path: string, origin: string}} Lowercase authority, decoded path without trailing slash, and normalized origin.
  * @throws {Error} For unsupported syntax, invalid ports, dot paths, encoded slashes or backslashes.
  */
-export declare function endpoint(value: string): {
+export declare function endpoint(value: string, options?: {
+    allowHTTP?: boolean;
+}): {
     host: string;
     path: string;
     origin: string;
 };
 /**
  * Append an object key to a base URL, preserving exact decoded/encoded path forms.
- * @param {string} base Restricted HTTPS base URL.
+ * @param {string} base Restricted HTTPS (or optional HTTP) base URL.
  * @param {string} key Decoded object key; slashes retain hierarchy.
+ * @param {{allowHTTP?: boolean}} [options] Set `allowHTTP: true` for public access/CDN URLs; keep false for credentialed upload endpoints.
  * @returns {{host: string, rawPath: string, path: string, url: string}} Authority and exact request path/URL representations.
  * @throws {Error} For unsafe base URLs or keys.
  */
-export declare function target(base: string, key: string): {
+export declare function target(base: string, key: string, options?: {
+    allowHTTP?: boolean;
+}): {
     host: string;
     rawPath: string;
     path: string;

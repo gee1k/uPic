@@ -444,7 +444,9 @@ test('invalid file digest, control characters and unsafe result URLs fail closed
   assert.throws(() => plugin.prepareUpload(badDigest), /SHA-256/);
   const badHeader = context(); badHeader.secrets.sessionToken = 'bad\r\nInjected: yes';
   assert.throws(() => plugin.prepareUpload(badHeader), /control characters/);
-  for (const value of ['javascript:alert(1)', 'https://user@cdn.example/a', 'http://cdn.example/a', 'https://cdn.example/a\nb']) assert.throws(() => sdk.resultURL(value));
+  for (const value of ['javascript:alert(1)', 'ftp://cdn.example/a', 'https://user@cdn.example/a', 'http://user@cdn.example/a', 'https://cdn.example/a\nb']) assert.throws(() => sdk.resultURL(value));
+  assert.equal(sdk.resultURL('http://cdn.example/a'), 'http://cdn.example/a');
+  assert.equal(sdk.resultURL('http://cdn.example:8080/a?x=1'), 'http://cdn.example:8080/a?x=1');
 });
 
 test('documented crypto options preserve RFC 4231 HMAC bytes and explicit key encoding', () => {
@@ -723,4 +725,88 @@ test('Custom HTTP supports POST/PUT, multipart/binary/json-base64, custom header
   protoCtx.config.responseURLTemplate = '__proto__.polluted';
   const protoPrepared = plain(plugin.prepareUpload(protoCtx));
   assert.throws(() => plugin.finishUpload({ ...protoCtx, prepared: protoPrepared, response: response({ data: { url: 'https://cdn.example.com/a.png' } }) }), /Unsafe property/);
+});
+
+test('S3 supports optional canned ACL overrides signed with SigV4 while defaulting to no ACL header', async () => {
+  const plugin = await load('s3');
+  const baseCtx = context();
+  const defaultPrepared = plain(plugin.prepareUpload(baseCtx));
+  assert.equal(defaultPrepared.headers['x-amz-acl'], undefined);
+
+  const explicitDefaultCtx = context();
+  explicitDefaultCtx.config.acl = 'default';
+  assert.deepEqual(plain(plugin.prepareUpload(explicitDefaultCtx)), defaultPrepared);
+
+  const canned = ['private', 'public-read', 'public-read-write', 'authenticated-read', 'aws-exec-read', 'bucket-owner-read', 'bucket-owner-full-control'];
+  for (const acl of canned) {
+    const ctx = context();
+    ctx.config.acl = acl;
+    const prepared = plain(plugin.prepareUpload(ctx));
+    assert.equal(prepared.headers['x-amz-acl'], acl);
+    assert.match(prepared.headers.authorization, /SignedHeaders=content-md5;content-type;host;x-amz-acl;x-amz-content-sha256;x-amz-date,/);
+    assert.notEqual(prepared.headers.authorization, defaultPrepared.headers.authorization);
+    const { authorization: _auth, ...unsignedHeaders } = prepared.headers;
+    const resigned = s3Signing.signRequest({
+      method: 'PUT',
+      path: '/folder/%E7%85%A7%E7%89%87%20%2B%25.png',
+      headers: unsignedHeaders,
+      payloadHash: ctx.file.sha256,
+      timestamp: prepared.headers['x-amz-date'],
+      region: 'us-east-1',
+      accessKey: ctx.secrets.accessKey,
+      secretKey: ctx.secrets.secretKey,
+    });
+    assert.equal(prepared.headers.authorization, resigned.authorization);
+  }
+
+  for (const badACL of ['everyone', 'public-read\r\nX-Injected: 1', 'PUBLIC-READ']) {
+    const ctx = context();
+    ctx.config.acl = badACL;
+    assert.throws(() => plugin.prepareUpload(ctx));
+  }
+});
+
+test('official plugins allow HTTP public access URLs while keeping upload endpoints HTTPS', async () => {
+  assert.equal(sdk.target('http://CDN.Example:80/images', 'a b.png', { allowHTTP: true }).url, 'http://cdn.example/images/a%20b.png');
+  assert.equal(sdk.target('http://cdn.example:8080/images', 'a.png', { allowHTTP: true }).url, 'http://cdn.example:8080/images/a.png');
+  assert.equal(sdk.target('http://cdn.example:443/images', 'a.png', { allowHTTP: true }).url, 'http://cdn.example:443/images/a.png');
+  assert.throws(() => sdk.target('http://cdn.example/images', 'a.png'));
+  assert.throws(() => sdk.target('ftp://cdn.example/images', 'a.png', { allowHTTP: true }));
+
+  for (const name of ['s3', 'oss', 'cos', 'qiniu', 'webdav']) {
+    const plugin = await load(name);
+    const ctx = context();
+    ctx.config.publicBaseURL = 'http://cdn.example:8080/images';
+    const prepared = plain(plugin.prepareUpload(ctx));
+    assert.equal(prepared.resultURL, 'http://cdn.example:8080/images/folder/%E7%85%A7%E7%89%87%20%2B%25.png', `${name}: HTTP publicBaseURL`);
+    const finishRes = name === 'qiniu' ? response({ key: ctx.objectKey, hash: 'etag' }) : response('');
+    assert.equal(plain(plugin.finishUpload({ ...ctx, prepared, response: finishRes })).url, prepared.resultURL, `${name}: finish HTTP URL`);
+
+    const insecureUpload = context();
+    insecureUpload.config.endpoint = 'http://upload.example.com/bucket';
+    assert.throws(() => plugin.prepareUpload(insecureUpload), /HTTPS/, `${name}: upload endpoint still requires HTTPS`);
+  }
+
+  const github = await load('github');
+  const ghCtx = context();
+  ghCtx.config.customBaseURL = 'http://cdn.example.com/gh/octocat/images@main';
+  const ghPrepared = plain(github.prepareUpload(ghCtx));
+  assert.equal(ghPrepared.resultURL, 'http://cdn.example.com/gh/octocat/images@main/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+
+  const lsky = await load('lsky');
+  const lskyCtx = context();
+  const lskyPrepared = plain(lsky.prepareUpload(lskyCtx));
+  assert.equal(
+    plain(lsky.finishUpload({ ...lskyCtx, prepared: lskyPrepared, response: response({ status: true, data: { key: 'k1', links: { url: 'http://img.example.com/i/1.png' } } }) })).url,
+    'http://img.example.com/i/1.png',
+  );
+
+  const customHTTP = await load('custom-http');
+  const customCtx = context();
+  customCtx.config.responseURLTemplate = 'http://img.example.com:8080/{{data.path}}';
+  const customPrepared = plain(customHTTP.prepareUpload(customCtx));
+  assert.equal(
+    plain(customHTTP.finishUpload({ ...customCtx, prepared: customPrepared, response: response({ data: { path: 'a.png' } }) })).url,
+    'http://img.example.com:8080/a.png',
+  );
 });

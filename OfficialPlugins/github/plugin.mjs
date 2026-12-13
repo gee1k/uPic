@@ -50,17 +50,17 @@ function githubHeaders(ctx) {
 }
 
 /**
- * Compute the public HTTPS URL using an optional custom CDN base (preserving literal @ for jsDelivr)
+ * Compute the public HTTP/HTTPS URL using an optional custom CDN base (preserving literal @ for jsDelivr)
  * or falling back to raw.githubusercontent.com.
  * @param {Pick<import('@upic/plugin-sdk').UPicContext, 'config'>} ctx Task context.
  * @param {{owner: string, repo: string, branch: string}} targetRepo Repository coordinates.
  * @param {string} path Validated repository-relative file path.
- * @returns {string} Validated public HTTPS URL.
+ * @returns {string} Validated public HTTP/HTTPS URL.
  */
 function publicURL(ctx, targetRepo, path) {
   const custom = ctx.config.customBaseURL?.trim();
   if (custom) {
-    const base = endpoint(custom);
+    const base = endpoint(custom, { allowHTTP: true });
     const encodedBase = base.path ? encodePath(base.path).replace(/%40/g, '@') : '';
     return resultURL(`${base.origin}${encodedBase}/${encodePath(path)}`);
   }

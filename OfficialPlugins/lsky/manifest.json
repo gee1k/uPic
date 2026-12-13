@@ -1,7 +1,7 @@
 {
   "id": "app.upic.lsky",
   "name": "兰空图床（Lsky Pro）",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "自建兰空图床（v2）",

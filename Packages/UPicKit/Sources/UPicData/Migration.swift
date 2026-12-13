@@ -80,9 +80,13 @@ public enum LegacyMigration {
                 config["authMode"] = "clientID"
                 secrets["clientID"] = string(old["clientId"])
             } else {
-                if let domain = string(old["domain"]), validWebURL(domain, httpsOnly: true) { config["publicBaseURL"] = domain }
+                if let domain = string(old["domain"]), validWebURL(domain) { config["publicBaseURL"] = domain }
                 if ["s3", "aliyun_oss"].contains(type) { config["region"] = string(old["region"]) }
                 if ["aliyun_oss", "qiniu_kodo"].contains(type) { config["bucket"] = string(old["bucket"]) }
+                if type == "s3", let rawACL = string(old["acl"])?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   s3CannedACLs.contains(rawACL) {
+                    config["acl"] = rawACL
+                }
                 secrets["accessKey"] = string(old[type == "tencent_cos" ? "secretId" : "accessKey"])
                 secrets["secretKey"] = string(old["secretKey"])
                 // Old S3 endpoints may be service-level rather than bucket-level, and provider
@@ -92,7 +96,8 @@ public enum LegacyMigration {
             secrets = secrets.filter { !$0.value.isEmpty }
             if !secrets.isEmpty { credentialCount += 1 }
             config.merge(secrets) { _, secret in secret }
-            if ["saveKeyPath", "suffix", "acl"].contains(where: { !(string(old[$0]) ?? "").isEmpty }) {
+            let hasUnconvertedACL = !(string(old["acl"]) ?? "").isEmpty && config["acl"] == nil
+            if ["saveKeyPath", "suffix"].contains(where: { !(string(old[$0]) ?? "").isEmpty }) || hasUnconvertedACL {
                 warnings.append(L10n.tr("第 \(index + 1) 个存储服务的旧保存路径、后缀或 ACL 未自动转换。"))
             }
             let rawName = string(host["name"])?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -127,6 +132,11 @@ public enum LegacyMigration {
 
     static let pluginIDs = ["s3": "app.upic.s3", "aliyun_oss": "app.upic.oss",
                             "tencent_cos": "app.upic.cos", "qiniu_kodo": "app.upic.qiniu", "imgur": "app.upic.imgur"]
+
+    private static let s3CannedACLs: Set<String> = [
+        "private", "public-read", "public-read-write", "authenticated-read",
+        "aws-exec-read", "bucket-owner-read", "bucket-owner-full-control"
+    ]
 
     /// Legacy macOS 1.x persisted `HostType` as an integer in early releases before switching to string raw values.
     private static let legacyIntegerHostTypes: [Int: String] = [

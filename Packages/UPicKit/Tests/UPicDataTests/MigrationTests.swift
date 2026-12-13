@@ -27,6 +27,26 @@ struct MigrationTests {
         #expect(!String(reflecting: preview).contains("fixture-"))
     }
 
+    @Test func migratesHTTPPublicDomainsAndValidS3ACLWhileWarningOnUnknownACL() throws {
+        let s3Config = ["region": "us-east-1", "bucket": "photos", "accessKey": "ak",
+                        "secretKey": "sk", "domain": "http://img.example.com:8080", "acl": "public-read"]
+        let badACLConfig = ["region": "us-east-1", "bucket": "photos", "accessKey": "ak2",
+                            "secretKey": "sk2", "domain": "http://cdn.example.com", "acl": "custom-acl"]
+        let hosts: [[String: Any]] = [
+            ["id": "1", "name": "S3 HTTP", "type": "s3", "data": s3Config],
+            ["id": "2", "name": "S3 Unknown ACL", "type": "s3", "data": badACLConfig]
+        ]
+        let preview = try LegacyMigration.preview(json: try JSONSerialization.data(withJSONObject: hosts))
+        #expect(preview.destinations.count == 2)
+        #expect(preview.destinations[0].configuration["publicBaseURL"] == "http://img.example.com:8080")
+        #expect(preview.destinations[0].configuration["acl"] == "public-read")
+        #expect(preview.destinations[1].configuration["publicBaseURL"] == "http://cdn.example.com")
+        #expect(preview.destinations[1].configuration["acl"] == nil)
+        #expect(preview.warnings.count == 3)
+        #expect(!preview.warnings.contains { $0.contains("1") && $0.contains("ACL") })
+        #expect(preview.warnings.contains { $0.contains("2") && $0.contains("ACL") })
+    }
+
     @Test func doesNotGuessNumericDateEpochOrAcceptCredentialURLs() throws {
         let rows: [[String: Any]] = [
             ["url": "https://example.com/photo.jpg", "createdDate": 1_700_000_000],

@@ -7,7 +7,7 @@
   "fields.bucket.label": "存储空间",
   "fields.bucket.placeholder": "my-bucket",
   "fields.publicBaseURL.label": "公开访问地址",
-  "fields.publicBaseURL.help": "公开访问或 CDN 地址（HTTPS）。",
+  "fields.publicBaseURL.help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key",

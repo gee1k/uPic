@@ -6,8 +6,8 @@
   "fields.endpoint.help": "Full HTTPS URL of the target WebDAV directory.",
   "fields.publicBaseURL.label": "Public URL",
   "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
-  "fields.publicBaseURL.help": "Public or CDN HTTPS base URL.",
+  "fields.publicBaseURL.help": "Public or CDN base URL (HTTP or HTTPS).",
   "fields.username.label": "Username",
   "fields.password.label": "Password",
-  "fields.createDirectories.label": "Create Directories (MKCOL)"
+  "fields.createDirectories.label": "Create Missing Directories"
 }

@@ -1,7 +1,7 @@
 {
   "id": "app.upic.github",
   "name": "GitHub",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "上传到 GitHub 仓库",

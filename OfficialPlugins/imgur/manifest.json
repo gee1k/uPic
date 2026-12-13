@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -48,7 +48,7 @@
       "label": "Refresh Token",
       "type": "secret",
       "required": false,
-      "help": "每次上传前自动换取新的 Access Token。",
+      "help": "用于自动续期访问凭据。",
       "credentialRole": "secret"
     },
     {
@@ -77,7 +77,7 @@
         },
         {
           "value": "title",
-          "label": "按相册名称（自动查找或创建）"
+          "label": "按相册名称 · 自动查找或创建"
         }
       ]
     },
@@ -87,7 +87,7 @@
       "type": "text",
       "required": false,
       "placeholder": "例如 abc1234 或 uPic 上传记录",
-      "help": "按 ID 模式填相册 ID（匿名模式可填相册 deletehash）；按名称模式填相册标题，不存在时自动创建。"
+      "help": "按 ID 填相册 ID（匿名用 deletehash），按名称填相册标题。"
     },
     {
       "id": "albumPrivacy",
@@ -99,15 +99,15 @@
       "options": [
         {
           "value": "hidden",
-          "label": "仅凭链接可见（Hidden）"
+          "label": "仅凭链接可见"
         },
         {
           "value": "public",
-          "label": "公开（Public）"
+          "label": "公开"
         },
         {
           "value": "secret",
-          "label": "私密（Secret）"
+          "label": "私密"
         }
       ]
     }

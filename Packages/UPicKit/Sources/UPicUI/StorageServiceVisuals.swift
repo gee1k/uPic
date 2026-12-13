@@ -405,7 +405,7 @@ enum DestinationFieldPolicy {
         case ("r2", "region"):
             return L10n.tr("Cloudflare R2 通常填写 auto。")
         case ("r2", "publicBaseURL"):
-            return L10n.tr("公开访问或自定义域名（HTTPS）。")
+            return L10n.tr("公开访问或自定义域名（支持 HTTP/HTTPS）。")
         case ("minio", "endpoint") where splitEndpoint:
             return L10n.tr("填写 MinIO 的 S3 API 地址（非管理控制台地址）。")
         case ("minio", "endpoint"):
@@ -413,19 +413,19 @@ enum DestinationFieldPolicy {
         case ("minio", "region"):
             return L10n.tr("区域需与 MinIO 服务端配置一致。")
         case ("minio", "publicBaseURL"):
-            return L10n.tr("公开访问或 CDN 地址（HTTPS）。")
+            return L10n.tr("公开访问或 CDN 地址（支持 HTTP/HTTPS）。")
         case ("amazon", "endpoint"):
             return L10n.tr("包含存储桶与区域的 HTTPS 访问地址。")
         case ("amazon", "region"):
             return L10n.tr("填写存储桶所在的 AWS 区域（如 us-east-1）。")
         case ("amazon", "publicBaseURL"):
-            return L10n.tr("公开访问或 CDN 地址（HTTPS）。")
+            return L10n.tr("公开访问或 CDN 地址（支持 HTTP/HTTPS）。")
         case ("s3", "endpoint"):
             return L10n.tr("包含存储桶的 S3 API HTTPS 地址。")
         case ("s3", "region"):
-            return L10n.tr("填写服务端配置的签名区域。")
+            return L10n.tr("填写服务端配置的存储区域。")
         case ("s3", "publicBaseURL"):
-            return L10n.tr("公开访问或 CDN 地址（HTTPS）。")
+            return L10n.tr("公开访问或 CDN 地址（支持 HTTP/HTTPS）。")
         default:
             return field.help?.isEmpty == true ? nil : field.help
         }

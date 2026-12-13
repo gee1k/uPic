@@ -49,9 +49,9 @@ export declare function validateFile(ctx: import('../types.js').UPicContext): vo
 /**
  * Validate a public result URL without rewriting signed query bytes.
  * This check complements, but never replaces, host URL and network permission checks.
- * @param {unknown} value Candidate HTTPS URL from the provider.
+ * @param {unknown} value Candidate HTTP or HTTPS URL from the provider.
  * @returns {string} Unchanged URL.
- * @throws {Error} For non-HTTPS URLs, credentials, whitespace/backslashes, invalid Unicode,
+ * @throws {Error} For non-HTTP(S) URLs, credentials, whitespace/backslashes, invalid Unicode,
  * ports outside 1..65535 or more than 8192 UTF-8 bytes. Signed query bytes remain unchanged.
  */
 export declare function resultURL(value: unknown): string;

@@ -953,6 +953,7 @@
 "请填写%@。" = "Enter %@.";
 "请填写存储桶名称。" = "Enter a bucket name.";
 "请填写完整的 HTTPS .upicplugin 插件包地址，不包含账号、密码或片段。" = "Enter a complete HTTPS .upicplugin package URL without a username, password, or fragment.";
+"请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。" = "Enter a complete HTTP or HTTPS address without a username, password, query, or fragment.";
 "请填写完整的 HTTPS 地址，不包含账号、密码、查询参数或片段。" = "Enter a complete HTTPS address without a username, password, query, or fragment.";
 "请将文件移入子文件夹后再上传。" = "Move the files into a subfolder before uploading.";
 "请打开 uPic，在“插件”中安装此目标需要的插件，再重新分享。" = "Open uPic, install the required plugin, then share again.";
@@ -1287,15 +1288,15 @@
 "请在系统设置中开启实时活动，离开应用继续上传时即可在锁屏查看进度。" = "Turn on Live Activities in Settings to see upload progress and completion on the Lock Screen.";
 "从 R2 控制台复制包含存储桶的 S3 API 地址。" = "Copy the R2 S3 API endpoint including the bucket name.";
 "Cloudflare R2 通常填写 auto。" = "Cloudflare R2 usually uses auto.";
-"公开访问或自定义域名（HTTPS）。" = "Public or custom HTTPS domain.";
+"公开访问或自定义域名（支持 HTTP/HTTPS）。" = "Public or custom domain (HTTP or HTTPS).";
 "填写 MinIO 的 S3 API 地址（非管理控制台地址）。" = "Enter the MinIO S3 API address, not the console URL.";
 "填写包含存储桶的 MinIO S3 API 地址。" = "Enter the MinIO S3 API address including the bucket name.";
 "区域需与 MinIO 服务端配置一致。" = "Match the region configured on your MinIO server.";
-"公开访问或 CDN 地址（HTTPS）。" = "Public or CDN HTTPS address.";
+"公开访问或 CDN 地址（支持 HTTP/HTTPS）。" = "Public or CDN address (HTTP or HTTPS).";
 "包含存储桶与区域的 HTTPS 访问地址。" = "HTTPS bucket endpoint including its region.";
 "填写存储桶所在的 AWS 区域（如 us-east-1）。" = "Enter the bucket’s AWS region (such as us-east-1).";
 "包含存储桶的 S3 API HTTPS 地址。" = "HTTPS S3 API endpoint including the bucket.";
-"填写服务端配置的签名区域。" = "Enter the signing region configured on your service.";
+"填写服务端配置的存储区域。" = "Enter the storage region configured on your service.";
 "请填写有效的地址。" = "Enter a valid URL.";
 "%@必须是有效的 HTTPS 地址。" = "%@ must be a valid HTTPS URL.";
 "%@必须使用 HTTPS 地址。" = "%@ must use HTTPS.";
@@ -1309,5 +1310,6 @@
 "输入 %@" = "Enter %@";
 "自定义上传地址" = "Custom Upload Endpoint";
 "上传至 %@" = "Uploads to %@";
+"复制地址" = "Copy URL";
 "区域代码" = "Region ID";
 "自定义值" = "Custom Value";

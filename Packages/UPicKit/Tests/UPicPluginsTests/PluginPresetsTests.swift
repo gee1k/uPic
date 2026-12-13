@@ -32,6 +32,17 @@ import UPicLocalization
         #expect(s3EN.presets?.map(\.id) == ["r2", "amazon", "minio", "s3"])
 
         let r2 = try #require(s3EN.presets?.first { $0.id == "r2" })
+        let s3ACLZH = try #require(s3ZH.fields.first { $0.id == "acl" })
+        let s3ACLEN = try #require(s3EN.fields.first { $0.id == "acl" })
+        #expect(s3ACLZH.defaultValue == "default")
+        #expect(s3ACLZH.options?.map(\.value) == [
+            "default", "public-read", "private", "public-read-write",
+            "authenticated-read", "aws-exec-read", "bucket-owner-read", "bucket-owner-full-control"
+        ])
+        #expect(s3ACLEN.label == "Object ACL")
+        #expect(PluginEndpointComposerEngine.isFieldHiddenByPreset(s3ACLEN, preset: r2, values: [:]))
+        #expect(PluginEndpointComposerEngine.isFieldHiddenByPreset(s3ACLEN, preset: r2, values: ["acl": "default"]))
+        #expect(!PluginEndpointComposerEngine.isFieldHiddenByPreset(s3ACLEN, preset: r2, values: ["acl": "public-read"]))
         let r2Composer = try #require(r2.endpointComposer)
         let r2URL = try PluginEndpointComposerEngine.compose(
             composer: r2Composer,

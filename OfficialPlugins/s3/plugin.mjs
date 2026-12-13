@@ -1,13 +1,36 @@
 /** @module s3 Amazon S3 / compatible single-request PutObject implementation. */
-import { expectStatus, field, hexBase64, optionalSecret, resultURL, safePath, secret, target, utcTimestamp, validateFile } from '@upic/plugin-sdk';
+import { expectStatus, field, hexBase64, optionalSecret, resultURL, safePath, secret, target, text, utcTimestamp, validateFile } from '@upic/plugin-sdk';
 import { signRequest } from './signing.mjs';
+
+const CANNED_ACLS = new Set([
+  'private',
+  'public-read',
+  'public-read-write',
+  'authenticated-read',
+  'aws-exec-read',
+  'bucket-owner-read',
+  'bucket-owner-full-control',
+]);
+
+/**
+ * Resolve optional S3 canned ACL override; returns empty string when inheriting bucket default.
+ * @param {string | undefined} raw Configured ACL value.
+ * @returns {string} Validated S3 canned ACL header value, or empty string when omitted or default.
+ */
+function resolveACL(raw) {
+  if (raw === undefined || raw === '') return '';
+  const value = text(raw, 'acl').trim();
+  if (!value || value === 'default') return '';
+  if (!CANNED_ACLS.has(value)) throw new Error('Unsupported S3 ACL');
+  return value;
+}
 
 /**
  * Prepare a signed file PUT with Content-MD5 integrity validation, including
- * Object Lock retention uploads; no bucket ACL or retention policy is changed.
+ * Object Lock retention uploads; x-amz-acl is sent only when explicitly overridden.
  * @param {import('@upic/plugin-sdk').UPicContext} ctx Immutable upload task snapshot.
  * @returns {import('@upic/plugin-sdk').UPicPreparedUpload} Request valid for 15 minutes; endpoint already includes the bucket.
- * @throws {Error} For missing credentials, unsafe URLs/keys, or invalid file metadata.
+ * @throws {Error} For missing credentials, unsafe URLs/keys, unsupported ACL, or invalid file metadata.
  */
 export function prepareUpload(ctx) {
   validateFile(ctx);
@@ -16,6 +39,8 @@ export function prepareUpload(ctx) {
   /** @type {Record<string, string>} */
   const headers = { host: destination.host, 'content-type': ctx.file.mimeType, 'content-md5': hexBase64(ctx.file.md5),
     'x-amz-date': utcTimestamp(ctx.nowSeconds), 'x-amz-content-sha256': ctx.file.sha256 };
+  const acl = resolveACL(ctx.config.acl);
+  if (acl) headers['x-amz-acl'] = acl;
   const token = optionalSecret(ctx, 'sessionToken');
   if (token) headers['x-amz-security-token'] = token;
   headers.authorization = signRequest({ method: 'PUT', path: destination.path, headers,
@@ -23,7 +48,8 @@ export function prepareUpload(ctx) {
     region, accessKey: secret(ctx, 'accessKey'),
     secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
-    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
+    idempotent: true, expiresAt: ctx.nowSeconds + 900,
+    resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey, { allowHTTP: true }).url };
 }
 
 /**

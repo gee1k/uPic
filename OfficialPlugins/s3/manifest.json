@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -30,7 +30,49 @@
       "type": "text",
       "required": true,
       "placeholder": "https://images.example.com",
-      "help": "公开访问或 CDN 地址（HTTPS）。"
+      "help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。"
+    },
+    {
+      "id": "acl",
+      "label": "对象权限（ACL）",
+      "type": "choice",
+      "required": false,
+      "defaultValue": "default",
+      "help": "默认沿用存储桶权限，需要覆盖时再选择。",
+      "options": [
+        {
+          "value": "default",
+          "label": "存储桶默认 · 不覆盖"
+        },
+        {
+          "value": "public-read",
+          "label": "公开读 · public-read"
+        },
+        {
+          "value": "private",
+          "label": "私有 · private"
+        },
+        {
+          "value": "public-read-write",
+          "label": "公开读写 · public-read-write"
+        },
+        {
+          "value": "authenticated-read",
+          "label": "认证用户可读 · authenticated-read"
+        },
+        {
+          "value": "aws-exec-read",
+          "label": "AWS Exec 可读 · aws-exec-read"
+        },
+        {
+          "value": "bucket-owner-read",
+          "label": "桶所有者可读 · bucket-owner-read"
+        },
+        {
+          "value": "bucket-owner-full-control",
+          "label": "桶所有者完全控制 · bucket-owner-full-control"
+        }
+      ]
     },
     {
       "id": "accessKey",
@@ -76,7 +118,11 @@
           "hiddenWhenDefault": true
         },
         "publicBaseURL": {
-          "help": "公开访问或自定义域名（HTTPS）。"
+          "help": "公开访问或自定义域名（支持 HTTP/HTTPS）。"
+        },
+        "acl": {
+          "defaultValue": "default",
+          "hiddenWhenDefault": true
         }
       },
       "endpointComposer": {
@@ -201,7 +247,7 @@
           ]
         },
         "publicBaseURL": {
-          "help": "公开访问或 CDN 地址（HTTPS）。"
+          "help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。"
         }
       },
       "endpointComposer": {
@@ -244,7 +290,7 @@
           "help": "区域需与 MinIO 服务端配置一致。"
         },
         "publicBaseURL": {
-          "help": "公开访问或 CDN 地址（HTTPS）。"
+          "help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。"
         }
       },
       "endpointComposer": {
@@ -280,10 +326,10 @@
         "region": {
           "defaultValue": "us-east-1",
           "placeholder": "us-east-1",
-          "help": "填写服务端配置的签名区域。"
+          "help": "填写服务端配置的存储区域。"
         },
         "publicBaseURL": {
-          "help": "公开访问或 CDN 地址（HTTPS）。"
+          "help": "公开访问或 CDN 地址（支持 HTTP/HTTPS）。"
         }
       }
     }

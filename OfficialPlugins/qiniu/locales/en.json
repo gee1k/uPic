@@ -7,7 +7,7 @@
   "fields.bucket.label": "Bucket Name",
   "fields.bucket.placeholder": "my-bucket",
   "fields.publicBaseURL.label": "Public URL",
-  "fields.publicBaseURL.help": "Public or CDN HTTPS address.",
+  "fields.publicBaseURL.help": "Public or CDN address (HTTP or HTTPS).",
   "fields.publicBaseURL.placeholder": "https://images.example.com",
   "fields.accessKey.label": "Access Key ID",
   "fields.secretKey.label": "Secret Access Key",

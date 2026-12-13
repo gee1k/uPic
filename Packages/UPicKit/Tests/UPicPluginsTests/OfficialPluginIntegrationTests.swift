@@ -118,3 +118,57 @@ func officialUpgradeRetainsPinned014WhileSelectingCurrent(name: String) async th
         #expect(result.url == "https://cdn.example/folder/a.png")
     }
 }
+
+@Test func s3SupportsOptionalACLOverrideAndHTTPPublicURLInQuickJS() async throws {
+    var repository = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { repository.deleteLastPathComponent() }
+    let source = repository.appendingPathComponent("OfficialPlugins/s3")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-s3-acl-http-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let catalog = try PluginCatalog(rootDirectory: root, bundledDirectories: [source])
+    let plugin = try await catalog.package(id: "app.upic.s3")
+    let runtime = QuickJSPluginRuntime(catalog: catalog)
+    let file = UploadFileInfo(
+        name: "a.png", size: 3, mimeType: "image/png",
+        sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        md5: "900150983cd24fb0d6963f7d28e17f72"
+    )
+    let overrideContext = PluginContext(
+        config: [
+            "endpoint": "https://bucket.storage.example",
+            "publicBaseURL": "http://cdn.example:8080/images",
+            "region": "us-east-1",
+            "acl": "public-read"
+        ],
+        secrets: ["accessKey": "test-access", "secretKey": "test-secret"],
+        file: file,
+        objectKey: "folder/a.png",
+        now: Date(timeIntervalSince1970: 1_600_000_060)
+    )
+    let prepared = try await runtime.prepare(plugin: plugin, context: overrideContext)
+    #expect(prepared.headers["x-amz-acl"] == "public-read")
+    #expect(prepared.headers["authorization"]?.contains("x-amz-acl;") == true)
+    #expect(prepared.resultURL == "http://cdn.example:8080/images/folder/a.png")
+    let finished = try await runtime.finish(
+        plugin: plugin,
+        context: overrideContext,
+        prepared: prepared,
+        response: PluginResponse(status: 200, body: "")
+    )
+    #expect(finished.url == "http://cdn.example:8080/images/folder/a.png")
+
+    let defaultContext = PluginContext(
+        config: [
+            "endpoint": "https://bucket.storage.example",
+            "publicBaseURL": "http://cdn.example/images",
+            "region": "us-east-1",
+            "acl": "default"
+        ],
+        secrets: ["accessKey": "test-access", "secretKey": "test-secret"],
+        file: file,
+        objectKey: "folder/a.png",
+        now: Date(timeIntervalSince1970: 1_600_000_060)
+    )
+    let defaultPrepared = try await runtime.prepare(plugin: plugin, context: defaultContext)
+    #expect(defaultPrepared.headers["x-amz-acl"] == nil)
+}

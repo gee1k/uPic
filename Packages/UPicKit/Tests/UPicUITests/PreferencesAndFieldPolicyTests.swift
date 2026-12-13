@@ -89,6 +89,61 @@ import UPicLocalization
         #expect(DestinationFieldPolicy.fieldPlaceholder(for: endpoint, service: presets["amazon"]) == "https://my-bucket.s3.us-east-1.amazonaws.com")
     }
 
+    @Test func officialAddressValidationAllowsHTTPPublicURLWhileKeepingEndpointsHTTPS() throws {
+        let httpPublic = try DestinationEditor.validateAddress(
+            "http://cdn.example.com:8080/uploads",
+            fieldID: "publicBaseURL",
+            label: "公开访问地址",
+            allowHTTP: true
+        )
+        #expect(httpPublic.absoluteString == "http://cdn.example.com:8080/uploads")
+        let httpsPublic = try DestinationEditor.validateAddress(
+            "https://cdn.example.com/uploads",
+            fieldID: "publicBaseURL",
+            label: "公开访问地址",
+            allowHTTP: true
+        )
+        #expect(httpsPublic.absoluteString == "https://cdn.example.com/uploads")
+
+        #expect(throws: DestinationEditor.FieldValidation.self) {
+            _ = try DestinationEditor.validateAddress(
+                "http://s3.example.com/my-bucket",
+                fieldID: "endpoint",
+                label: "上传地址",
+                allowHTTP: false
+            )
+        }
+        #expect(throws: DestinationEditor.FieldValidation.self) {
+            _ = try DestinationEditor.validateAddress(
+                "ftp://cdn.example.com/uploads",
+                fieldID: "publicBaseURL",
+                label: "公开访问地址",
+                allowHTTP: true
+            )
+        }
+        #expect(throws: DestinationEditor.FieldValidation.self) {
+            _ = try DestinationEditor.validateAddress(
+                "http://user:pass@cdn.example.com/uploads",
+                fieldID: "publicBaseURL",
+                label: "公开访问地址",
+                allowHTTP: true
+            )
+        }
+    }
+
+    @Test func previewURLFormattingKeepsSchemeAttachedAndBreaksAtSeparators() {
+        let raw = "https://design-assets.s3.eu-west-1.amazonaws.com/uploads"
+        let formatted = DestinationEditor.wrappablePreviewURL(raw)
+        #expect(formatted == "https:/\u{2060}/\u{2060}design-assets.\u{200B}s3.\u{200B}eu-west-1.\u{200B}amazonaws.com/\u{200B}uploads")
+        #expect(!formatted.hasSuffix("\u{200B}"))
+        let cnRaw = "https://my-bucket.s3.cn-north-1.amazonaws.com.cn"
+        #expect(DestinationEditor.wrappablePreviewURL(cnRaw) == "https:/\u{2060}/\u{2060}my-bucket.\u{200B}s3.\u{200B}cn-north-1.\u{200B}amazonaws.com.cn")
+        let stripped = formatted
+            .replacingOccurrences(of: "\u{2060}", with: "")
+            .replacingOccurrences(of: "\u{200B}", with: "")
+        #expect(stripped == raw)
+    }
+
     @Test func thirdPartyMultiVariantPluginDrivesServicesIdentificationAndHiddenDefaultWithoutHostHardcoding() {
         let endpoint = PluginField(id: "endpoint", label: "Endpoint", type: .text, required: true, help: "Generic endpoint")
         let region = PluginField(id: "region", label: "Region", type: .text, required: true, defaultValue: "us-east-1", help: "Generic region")
