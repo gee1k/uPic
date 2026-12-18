@@ -1,6 +1,6 @@
 # uPic 工程与发行状态
 
-更新日期：2026-12-13。
+更新日期：2026-12-18。
 
 ## 核心能力
 
@@ -37,5 +37,5 @@ CI（`.github/workflows/ci.yml`）与本地发布前检查：
 - [x] 上线双语官网、支持页与隐私政策并接入应用内入口。
 - [x] 完成 TestFlight 构建（macOS Build 133 / iOS Build 134）上传与外部测试分发/提审。
 - [x] 2.0.0（macOS Build 133 / iOS Build 134）及四项内购商品均已通过审核并正式上架 App Store（`可分发`）。
-- [x] 完成 2.1.2（macOS Build 140 / iOS Build 140）全量验证、归档上传与商店资料更新：在 2.1.1 全量升级（原生 MCP / `upic` CLI / `upload.steps`、`config.presets` 多变体与地域下拉、全新 iOS 表单、品牌化 iOS 灵动岛）基础上，新增 S3 兼容存储可选对象 ACL 覆盖（默认沿用存储桶权限，R2 预设默认隐藏）、放开各官方插件公开访问地址的 HTTP/HTTPS 支持、优化全部 10 个官方插件文案与 iOS 预览链接自然折行（S3 `1.2.0`、OSS/COS/七牛 `1.1.1`、Imgur `1.1.2`、GitHub/兰空/S.EE/WebDAV/自定义 HTTP `1.0.3`）；两端均已取消/撤回未发布的 2.1.1（Build 138）并同步提交 2.1.2（Build 140）至 App Review 审核（`WAITING_FOR_REVIEW`，手动发布 `MANUAL`）。
-- [ ] 等待 Apple App Review 审核通过并手动发布双端 2.1.2 正式版，随后同步发布 `1.2.0` / `1.1.1` / `1.1.2` / `1.0.3` 官方插件包至 R2 与 `uPic-Plugins/registry.json`。
+- [x] 完成 2.1.2（macOS Build 141 / iOS Build 141）全量验证、归档上传、商店资料更新与 App Review 过审发布（双端均为 `READY_FOR_SALE`）：在 2.1.1 全量升级（原生 MCP / `upic` CLI / `upload.steps`、`config.presets` 多变体与地域下拉、全新 iOS 表单、品牌化 iOS 灵动岛）基础上，新增 S3 兼容存储可选对象 ACL 覆盖（默认沿用存储桶权限，R2 预设默认隐藏）、放开各官方插件公开访问地址的 HTTP/HTTPS 支持、应用内插件更新提醒与一键升级/批量审核（官方内置插件常规修复自动静默更新），并优化全部 10 个官方插件文案与 iOS 预览链接自然折行（S3 `1.2.0`、OSS/COS/七牛 `1.1.1`、Imgur `1.1.2`、GitHub/兰空/S.EE/WebDAV/自定义 HTTP `1.0.3`）。
+- [x] 已通过 `plugin-artifacts.yml` 同步发布全部 10 个官方插件包、更新元数据 JSON 与 `registry.json` 至 Cloudflare R2，并同步更新 `gee1k/uPic-Plugins` 与 `gee1k/uPic-Website`。

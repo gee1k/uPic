@@ -30,6 +30,11 @@ on:
         type: boolean
         required: false
         default: false
+      sync_registry:
+        description: Also sync gee1k/uPic-Plugins registry.json to R2 root when plugin=all and publish_to_r2=true
+        type: boolean
+        required: false
+        default: true
 
 # This workflow prepares downloadable release artifacts (packages/ and plain
 # HTTPS + SHA-256 updates/) and optionally publishes them directly to Cloudflare
@@ -240,6 +245,8 @@ jobs:
           AWS_EC2_METADATA_DISABLED: 'true'
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          PLUGIN_SELECTION: ${{ inputs.plugin }}
+          SYNC_REGISTRY: ${{ inputs.sync_registry }}
         run: |
           set -euo pipefail
           for var in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
@@ -332,3 +339,47 @@ jobs:
           done <<< "${publish_list}"
 
           echo "Published ${published_count} plugin package(s) and update metadata file(s) to Cloudflare R2."
+
+          if [ "${PLUGIN_SELECTION}" = "all" ] && [ "${SYNC_REGISTRY}" = "true" ]; then
+            node --input-type=module <<'JS'
+          import { readFile, writeFile } from 'node:fs/promises';
+
+          const catalog = JSON.parse(await readFile('artifacts/plugin-release/updates/catalog.json', 'utf8'));
+          const res = await fetch('https://raw.githubusercontent.com/gee1k/uPic-Plugins/main/registry.json');
+          if (!res.ok) {
+            throw new Error(`Failed to fetch uPic-Plugins registry.json: HTTP ${res.status}`);
+          }
+          const raw = await res.text();
+          const registry = JSON.parse(raw);
+          if (registry.schemaVersion !== 1 || !Array.isArray(registry.plugins)) {
+            throw new Error('Invalid registry.json schema from gee1k/uPic-Plugins');
+          }
+          const byId = new Map(registry.plugins.map(p => [p.id, p]));
+          for (const plugin of catalog.plugins) {
+            const entry = byId.get(plugin.id);
+            if (!entry) {
+              throw new Error(`registry.json is missing official plugin ${plugin.id}`);
+            }
+            if (
+              entry.version !== plugin.version ||
+              entry.packageURL !== plugin.packageURL ||
+              entry.updateURL !== plugin.updateURL ||
+              entry.sha256 !== plugin.sha256
+            ) {
+              throw new Error(
+                `registry.json out of sync for ${plugin.id}: registry has ${entry.version} (${entry.sha256}), expected ${plugin.version} (${plugin.sha256}). Update gee1k/uPic-Plugins/registry.json first.`
+              );
+            }
+          }
+          await writeFile('artifacts/plugin-release/registry.json', raw, 'utf8');
+          console.log(`Verified uPic-Plugins registry.json (${registry.plugins.length} plugin(s), generatedAt=${registry.generatedAt}).`);
+          JS
+            aws s3 cp \
+              "artifacts/plugin-release/registry.json" \
+              "s3://${R2_BUCKET}/registry.json" \
+              --endpoint-url "${endpoint_url}" \
+              --content-type "application/json; charset=utf-8" \
+              --cache-control "public, max-age=300" \
+              --only-show-errors
+            echo "Synced registry.json to Cloudflare R2 root."
+          fi
