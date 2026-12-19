@@ -44,4 +44,6 @@ CI（`.github/workflows/ci.yml`）与本地发布前检查：
 - [x] 2.1.3 Build 144 已在 iOS 和 macOS TestFlight 处理完成，均已关联内部测试组 `App Store Connect Users`。两端从此构建开始按 `minHostVersion` 选择兼容插件。两端主应用及分享扩展均内置 S3 `1.2.2`、OSS/COS/七牛 `1.1.3`、Imgur `1.1.4`、GitHub/兰空/S.EE/WebDAV/自定义 HTTP `1.0.5`。
 - [x] [Publish Plugins](https://github.com/gee1k/uPic/actions/runs/50468583243) 已发布上述 10 个包和更新索引，最低宿主版本均为 `2.1.3`。[公开目录](https://github.com/gee1k/uPic-Plugins/commit/cc415086d0f8b10e00653b45a9fd3c4d380bb6cc)与 [R2 镜像](https://plugins.upic.svend.cc/registry.json) 内容一致。用 2.1.2 和 Build 142 / 143 的更新代码及归档内置插件复核，旧版读取保留的顶层索引，均未收到新包或发生降级。详见[发布手册](release/app-and-plugins.md)。
 - [x] 2.1.3 Build 145 已上传两端 TestFlight，增加本机已验证永久购买的 30 天缓冲和原购买账户恢复入口。试用、家庭共享与 Mac 旧版资格规则不变。
-- [ ] 2.1.3 Build 146 为双端送审候选，沿用 Build 144 内置插件。暂时无法验证应用信息时保留原购买期限并暂停该笔授权，重试成功后按原期限恢复。分享扩展分别提示更新购买状态、首次使用和试用结束。
+- [x] 2026-12-19，iOS 和 macOS 的 2.1.3（Build 146，`902b831`）均已提交 App Review。提交后两端均显示“等待审核”，保留手动发布。沿用 Build 144 内置插件。暂时无法验证应用信息时保留原购买期限并暂停该笔授权，重试成功后按原期限恢复。分享扩展分别提示更新购买状态、首次使用和试用结束。
+  - iOS 模拟器和 macOS 各通过 20 项 StoreKit 测试，覆盖购买记录暂缺、重试、过期、撤销和环境隔离。使用 StoreKit 测试环境模拟购买记录变化，未切换真实 Apple 账户。
+  - 已校验两端发行包的 6 个签名目标，并在 iPhone 16 Pro 上安装、启动 TestFlight 146。另用独立测试应用核对恢复购买入口、历史列表和大字模式分享结果。
