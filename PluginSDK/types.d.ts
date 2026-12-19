@@ -197,7 +197,7 @@ export interface UPicPluginEndpointComposerPart {
   forbidPath?: boolean;
 }
 
-/** Conditional HTTPS template override matched by exact value or prefix. */
+/** Conditional HTTP or HTTPS template override matched by exact value or prefix. */
 export interface UPicPluginEndpointComposerTemplateRule {
   field: string;
   equals?: string;
@@ -280,9 +280,9 @@ export interface UPicPluginManifest {
   homepage?: string;
   /** Optional HTTPS update metadata endpoint returning plain UPicPluginUpdateOffer JSON. */
   updateURL?: string;
-  /** Permitted hostname patterns; wildcard suffixes exclude their root hostname. */
+  /** Permitted HTTPS hostname patterns on port 443; wildcard suffixes exclude their root hostname. */
   allowedHosts: string[];
-  /** Ordinary text field IDs whose HTTPS origins may receive requests. */
+  /** Ordinary text field IDs whose HTTP or HTTPS origins may receive requests. */
   endpointFields: string[];
   /** Declarative native configuration form. */
   fields: UPicPluginField[];
@@ -350,7 +350,7 @@ export interface UPicContext {
 export interface UPicStepRequest {
   /** Permitted preparation method. */
   method: 'GET' | 'POST' | 'PUT' | 'PATCH';
-  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  /** Absolute permitted HTTP or HTTPS destination; native host revalidates authorization. */
   url: string;
   /** Explicit request headers. */
   headers: Record<string, string>;
@@ -370,7 +370,7 @@ export interface UPicPreparedStep {
 export interface UPicPreflightRequest {
   /** Permitted preflight method. */
   method: 'MKCOL';
-  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  /** Absolute permitted HTTP or HTTPS destination; native host revalidates authorization. */
   url: string;
   /** Explicit request headers. */
   headers: Record<string, string>;
@@ -378,7 +378,7 @@ export interface UPicPreflightRequest {
 
 /** One native HTTP transfer. Requests containing credentials are sensitive checkpoints. */
 export interface UPicPreparedUpload {
-  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  /** Absolute permitted HTTP or HTTPS destination; native host revalidates authorization. */
   url: string;
   /** Transfer method supported by ABI 1. */
   method: 'POST' | 'PUT' | 'PATCH';
@@ -471,7 +471,7 @@ export interface UPicDeleteContext {
 export interface UPicPreparedDelete {
   /** Permitted HTTP method for remote deletion (DELETE, or POST for RPC-style delete APIs such as Qiniu RS). */
   method: 'DELETE' | 'POST';
-  /** Absolute permitted HTTPS destination; native host revalidates authorization. */
+  /** Absolute permitted HTTP or HTTPS destination; native host revalidates authorization. */
   url: string;
   /** Explicit request headers. */
   headers: Record<string, string>;

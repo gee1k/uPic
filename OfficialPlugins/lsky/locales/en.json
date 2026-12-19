@@ -3,7 +3,7 @@
   "plugin.description": "Self-hosted Lsky Pro v2",
   "fields.endpoint.label": "Server URL",
   "fields.endpoint.placeholder": "https://img.example.com",
-  "fields.endpoint.help": "Site HTTPS root URL without /api/v1/upload.",
+  "fields.endpoint.help": "Site root URL without /api/v1/upload.",
   "fields.token.label": "API Token",
   "fields.token.help": "API token without the Bearer prefix.",
   "fields.strategyId.label": "Strategy ID",

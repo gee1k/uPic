@@ -25,6 +25,24 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>api.github.com</key>
+			<dict/>
+			<key>api.imgur.com</key>
+			<dict/>
+			<key>plugins.upic.svend.cc</key>
+			<dict/>
+			<key>rs.qiniuapi.com</key>
+			<dict/>
+			<key>s.ee</key>
+			<dict/>
+		</dict>
+	</dict>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

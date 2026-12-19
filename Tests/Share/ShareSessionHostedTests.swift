@@ -295,7 +295,7 @@ private enum HostedShareFailure: Error { case timeout, invalidPort, trialUnavail
     func destination(_ name: String) async throws -> Destination {
         let generation = try await model.store.accountGeneration()
         let destination = try await model.store.saveDestination(Destination(name: name, pluginID: "test.share.hosted",
-            configuration: ["endpoint": try server.origin, "allowInsecureHTTP": "true"]),
+            configuration: ["endpoint": try server.origin]),
             intent: .create, expectedGeneration: generation)
         await model.refresh()
         model.selectedDestinationID = destination.id

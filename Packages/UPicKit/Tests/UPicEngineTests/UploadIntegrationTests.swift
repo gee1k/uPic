@@ -299,7 +299,7 @@ private final class UploadFixture: @unchecked Sendable {
             try payload.write(to: source)
             var destination = Destination(name: "Local fixture", pluginID: manifest.id,
                 configuration: ["endpoint": origin, "path": path, "multipart": String(multipart),
-                                "allowInsecureHTTP": "true", "accessToken": "synthetic-test-only",
+                                "accessToken": "synthetic-test-only",
                                 "acceptedStatus": String(acceptedStatus), "finishFailure": String(finishFailure)])
             try await store.saveDestination(destination)
             destination = try #require(await store.snapshot().destinations.first { $0.id == destination.id })

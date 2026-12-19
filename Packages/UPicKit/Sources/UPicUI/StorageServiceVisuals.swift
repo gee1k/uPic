@@ -415,13 +415,13 @@ enum DestinationFieldPolicy {
         case ("minio", "publicBaseURL"):
             return L10n.tr("公开访问或 CDN 地址（支持 HTTP/HTTPS）。")
         case ("amazon", "endpoint"):
-            return L10n.tr("包含存储桶与区域的 HTTPS 访问地址。")
+            return L10n.tr("包含存储桶与区域的访问地址。")
         case ("amazon", "region"):
             return L10n.tr("填写存储桶所在的 AWS 区域（如 us-east-1）。")
         case ("amazon", "publicBaseURL"):
             return L10n.tr("公开访问或 CDN 地址（支持 HTTP/HTTPS）。")
         case ("s3", "endpoint"):
-            return L10n.tr("包含存储桶的 S3 API HTTPS 地址。")
+            return L10n.tr("包含存储桶的 S3 API 地址（支持 HTTP/HTTPS）。")
         case ("s3", "region"):
             return L10n.tr("填写服务端配置的存储区域。")
         case ("s3", "publicBaseURL"):

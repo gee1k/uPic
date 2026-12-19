@@ -34,7 +34,7 @@ export function prepareUpload(ctx) {
     headers, timestamp: headers['x-oss-date'], region,
     accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
-    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey, { allowHTTP: true }).url };
+    idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
 
 /**

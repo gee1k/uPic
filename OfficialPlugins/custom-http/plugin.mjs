@@ -8,18 +8,17 @@ const BLOCKED_HEADERS = new Set([
 ]);
 
 /**
- * Validate a custom HTTPS upload endpoint URL, permitting query parameters while forbidding credentials/fragments.
+ * Validate a custom HTTP or HTTPS upload endpoint URL, permitting query parameters while forbidding credentials/fragments.
  * @param {string} rawURL Configured upload endpoint URL.
- * @returns {string} Validated HTTPS upload URL.
+ * @returns {string} Validated HTTP or HTTPS upload URL.
  */
 function validateEndpointURL(rawURL) {
   const value = text(rawURL.trim(), 'endpoint');
-  const match = /^https:\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?(\?[^#]*)?$/.exec(value);
+  const match = /^https?:\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?(\?[^#]*)?$/i.exec(value);
   if (!match || !match[1] || match[1].includes('..') || /[\s\\]/.test(value) || value.includes('#')) {
-    throw new Error('Expected an HTTPS upload URL without credentials or a fragment');
+    throw new Error('Expected an HTTP or HTTPS upload URL without credentials or a fragment');
   }
-  const port = match[2] ? Number(match[2]) : 443;
-  if (port < 1 || port > 65535) throw new Error('Invalid HTTPS port');
+  if (match[2] && !(Number(match[2]) >= 1 && Number(match[2]) <= 65535)) throw new Error('Invalid HTTP(S) port');
   const rawPath = match[3] || '';
   if (rawPath) {
     let decoded;
@@ -166,9 +165,9 @@ export function prepareUpload(ctx) {
 }
 
 /**
- * Parse a JSON upload response and extract the public HTTPS URL using responseURLTemplate.
+ * Parse a JSON upload response and extract the public HTTP or HTTPS URL using responseURLTemplate.
  * @param {import('@upic/plugin-sdk').UPicFinishContext} ctx Original task, prepared request, and response.
- * @returns {import('@upic/plugin-sdk').UPicResult} Validated public HTTPS URL.
+ * @returns {import('@upic/plugin-sdk').UPicResult} Validated public HTTP or HTTPS URL.
  * @throws {Error} For HTTP/JSON errors, missing path, or unsafe URL; never echoes response bodies.
  */
 export function finishUpload(ctx) {

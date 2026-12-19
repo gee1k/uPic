@@ -130,8 +130,8 @@ function validatePresetOptions(options, path) {
 
 function parseTemplatePlaceholders(template, path) {
   if (typeof template !== 'string' || !template || Buffer.byteLength(template, 'utf8') > 512 ||
-      /[\x00-\x20\x7f?#@]/.test(template) || !template.toLowerCase().startsWith('https://')) {
-    throw new Error(`${path} must be a bounded HTTPS URL template`);
+      /[\x00-\x20\x7f?#@]/.test(template) || !/^https?:\/\//i.test(template)) {
+    throw new Error(`${path} must be a bounded HTTP or HTTPS URL template`);
   }
   const placeholders = [];
   const seen = new Set();

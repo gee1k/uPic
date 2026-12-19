@@ -73,7 +73,8 @@ A plugin directory contains `manifest.json`, `plugin.mjs` (plus optional local `
 ```
 
 - `fields`: `text`, `secret` (`credentialRole`: `"identifier"` or `"secret"`, optional `multiline: true`), `choice` (`options: [{ value, label }]`, max 100), `toggle` (`defaultValue`: `"true"` or `"false"` — all `defaultValue` values are strings).
-- `allowedHosts` / `endpointFields`: least-privilege HTTPS network allowlist enforced by the native host.
+- Use `endpointFields` for user-configured HTTP or HTTPS destinations. The host checks the scheme, hostname and effective port for every request, including preparation steps and deletion. Use `allowedHosts` for fixed HTTPS APIs on port 443.
+- SDK 0.16.0 accepts HTTP and HTTPS by default in `endpoint` and `target`. Rebuild plugins that bundle older helpers to support HTTP on compatible hosts. Use `{ allowHTTP: false }` for services that require HTTPS.
 
 ### `plugin.mjs`
 
@@ -127,8 +128,8 @@ export function finishUpload(ctx) {
 | `secret(ctx, name)` / `optionalSecret(ctx, name)` | Read single-line credential from `ctx.secrets` (multiline PEMs are read directly from `ctx.secrets`) |
 | `validateFile(ctx)` / `safePath(value)` | Validate file metadata/digests and reject `.` / `..` path segments |
 | `encode(value)` / `encodePath(value)` | RFC 3986 UTF-8 encoding (`encodePath` preserves `/`) |
-| `endpoint(base)` / `target(base, key)` | Strict HTTPS base URL parser & path joiner (rejects `%2F`, `%5C`, `\`) |
-| `resultURL(value)` | Validate final HTTPS result URL (1–65535 port, max 8192 UTF-8 bytes) |
+| `endpoint(base)` / `target(base, key)` | Strict HTTP or HTTPS base URL parser & path joiner (rejects `%2F`, `%5C`, `\`) |
+| `resultURL(value)` | Validate final HTTP or HTTPS result URL (1–65535 port, max 8192 UTF-8 bytes) |
 | `utcTimestamp(seconds)` | Format host task timestamp as UTC |
 | `hexBase64(hex)` / `urlBase64(base64)` | Hex-to-Base64 and URL-safe Base64 (padded) helpers |
 | `convertBytes(value, { from, to, padding? })` | Strict `hex` / `base64` / `base64url` conversion |
@@ -156,7 +157,7 @@ Declare any optional runtime capabilities in `manifest.json` under `requiredCapa
 | Capability | Purpose | Spec |
 | --- | --- | --- |
 | `upload.naming` | Client-controlled `filename` or `objectKey` via `fileSaveCapability` | [FILE-SAVING.md](docs/FILE-SAVING.md) |
-| `upload.steps` | Bounded pre-upload HTTPS preparation steps (up to 4, e.g. OAuth2 token refresh or album lookup/creation) | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |
+| `upload.steps` | Bounded pre-upload HTTP or HTTPS requests (up to 4, e.g. OAuth2 token refresh or album lookup/creation) | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |
 | `metadata.localization` | Bundled `locales/*.json` UI translations | [LOCALIZATION.md](docs/LOCALIZATION.md) |
 | `config.multiline` | Multiline `text` / `secret` editor fields (e.g. PEM, JSON) | [MULTILINE.md](docs/MULTILINE.md) |
 | `config.presets` | Multi-variant service presets (`presets`), editable `text` preset dropdowns (`options`), and declarative `endpointComposer` | [COMPATIBILITY.md](docs/COMPATIBILITY.md) |

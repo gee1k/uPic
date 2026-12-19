@@ -288,8 +288,7 @@ private struct PerfFixture: Sendable {
     let destination: Destination
     let generation: UUID
 
-    static func make(endpoint: String = "https://upload.example.invalid",
-                     allowInsecureHTTP: Bool = false) async throws -> PerfFixture {
+    static func make(endpoint: String = "https://upload.example.invalid") async throws -> PerfFixture {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("UPicCoordPerf-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         do {
@@ -332,8 +331,7 @@ private struct PerfFixture: Sendable {
             try Data(script.utf8).write(to: pkgDir.appendingPathComponent("plugin.js"))
             let package = try await catalog.install(from: pkgDir, trust: true)
             let generation = try await store.accountGeneration()
-            var config = ["endpoint": endpoint, "token": "synthetic-secret"]
-            if allowInsecureHTTP { config["allowInsecureHTTP"] = "true" }
+            let config = ["endpoint": endpoint, "token": "synthetic-secret"]
             let destination = try await store.saveDestination(
                 Destination(name: "Perf Target", pluginID: manifest.id, configuration: config),
                 intent: .create,
@@ -408,7 +406,7 @@ struct UploadCoordinatorPerformanceTests {
     @Test func updateProgressThrottlesInMemoryAndUsesSingleRowUpdateWithoutFullSnapshot() async throws {
         let server = try HoldableLoopbackServer()
         defer { server.stop() }
-        let fixture = try await PerfFixture.make(endpoint: server.origin, allowInsecureHTTP: true)
+        let fixture = try await PerfFixture.make(endpoint: server.origin)
         defer { fixture.cleanup() }
 
         // Seed history records so any accidental full-snapshot read would decode them.
@@ -884,7 +882,7 @@ struct UploadCoordinatorPerformanceTests {
     @Test func uploadInvocationCompletesPromptlyViaChangeEventsAndUnregistersObservers() async throws {
         let server = try HoldableLoopbackServer()
         defer { server.stop() }
-        let fixture = try await PerfFixture.make(endpoint: server.origin, allowInsecureHTTP: true)
+        let fixture = try await PerfFixture.make(endpoint: server.origin)
         defer { fixture.cleanup() }
 
         // Seed history records to ensure UploadInvocation never needs full snapshots.

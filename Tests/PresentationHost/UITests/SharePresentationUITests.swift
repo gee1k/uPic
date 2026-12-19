@@ -284,6 +284,41 @@ final class SharePresentationUITests: XCTestCase {
 final class ActivityPagePolishUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    @MainActor func testBatchHistoryDeletionRequiresConfirmation() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launch(app, page: "history-list", english: false, large: false, minimum: true)
+        let toggle = app.buttons["history.multiSelectToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        activate(toggle)
+        let selectAll = app.buttons["history.batch.selectAll"].firstMatch
+        let clear = app.buttons["history.batch.clear"].firstMatch
+        let delete = app.buttons["history.batch.delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertFalse(delete.isEnabled)
+        activate(selectAll)
+        XCTAssertTrue(delete.isEnabled && delete.isHittable)
+        activate(clear)
+        XCTAssertFalse(delete.isEnabled)
+        activate(selectAll)
+        activate(delete)
+        let title = app.staticTexts["删除所选的 3 条历史记录？"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["同时删除远端文件"].exists)
+        activate(app.buttons["取消"].firstMatch)
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(delete.isEnabled)
+        #if os(macOS)
+        app.typeKey(.delete, modifierFlags: [])
+        #else
+        activate(delete)
+        #endif
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        activate(app.buttons["删除 3 条记录"].firstMatch)
+        XCTAssertTrue(app.staticTexts["还没有上传记录"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(delete.exists)
+    }
+
     #if os(macOS)
     @MainActor func testMacErrorsStayBelowIdentityAtBothWindowSizes() throws {
         let app = XCUIApplication()

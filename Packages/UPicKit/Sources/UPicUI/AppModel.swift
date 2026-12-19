@@ -1421,11 +1421,21 @@ public struct ExternalOpenResult {
         catch { self.error = error.localizedDescription }
     }
     public func deleteRecord(_ id: UUID, expectedGeneration: UUID) async {
+        await deleteRecords([id], expectedGeneration: expectedGeneration)
+    }
+
+    @discardableResult
+    func deleteRecords(_ ids: Set<UUID>, expectedGeneration: UUID) async -> Bool {
+        guard !ids.isEmpty else { return false }
         do {
-            try await store.deleteRecord(id: id, expectedGeneration: expectedGeneration)
+            try await store.deleteRecords(ids: ids, expectedGeneration: expectedGeneration)
             await refresh()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            await refresh()
+            return false
         }
-        catch { self.error = error.localizedDescription }
     }
 
     public func canDeleteRemoteObject(for record: UploadRecord, expectedGeneration: UUID) async -> Bool {

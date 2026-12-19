@@ -28,9 +28,9 @@ export function prepareUpload(ctx) {
 }
 
 /**
- * Parse the provider's JSON response (`{ url, id }`) into a confirmed public HTTPS link.
+ * Parse the provider's JSON response (`{ url, id }`) into a confirmed public HTTP or HTTPS link.
  * @param {import('@upic/plugin-sdk').UPicFinishContext} ctx Original upload context and HTTP response.
- * @returns {import('@upic/plugin-sdk').UPicResult} Public HTTPS URL and optional remote object identifier.
+ * @returns {import('@upic/plugin-sdk').UPicResult} Public HTTP or HTTPS URL and optional remote object identifier.
  * @throws {Error} For unsuccessful/invalid responses without echoing response text.
  */
 export function finishUpload(ctx) {

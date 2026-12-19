@@ -36,7 +36,6 @@
 "App Store 暂未提供购买项目，请稍后再试。" = "This purchase is not available in the App Store yet. Try again shortly.";
 "Apple · 2001 年" = "Apple · 2001";
 "HTML 居中图片" = "Centered HTML Image";
-"HTTPS 地址" = "HTTPS Address";
 "HTTPS 插件包地址" = "HTTPS Plugin Package URL";
 "JPEG 质量" = "JPEG Quality";
 "JPEG 质量必须在 0 到 1 之间。" = "JPEG quality must be between 0 and 1.";
@@ -232,7 +231,6 @@
 "动图预览显示首帧" = "Showing the first frame of this animation";
 "包不能是符号链接" = "The package cannot be a symbolic link";
 "包内路径重复" = "Duplicate package path";
-"包含存储桶的完整 HTTPS 地址。R2 示例：https://ACCOUNT.r2.cloudflarestorage.com/BUCKET；MinIO 示例：https://minio.example.com/BUCKET。" = "Full HTTPS URL including the bucket. R2: https://ACCOUNT.r2.cloudflarestorage.com/BUCKET. MinIO: https://minio.example.com/BUCKET.";
 "包路径越界" = "Package path is outside its directory";
 "区域" = "Region";
 "升级描述身份不匹配" = "The update descriptor identifies a different plugin";
@@ -954,7 +952,6 @@
 "请填写存储桶名称。" = "Enter a bucket name.";
 "请填写完整的 HTTPS .upicplugin 插件包地址，不包含账号、密码或片段。" = "Enter a complete HTTPS .upicplugin package URL without a username, password, or fragment.";
 "请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。" = "Enter a complete HTTP or HTTPS address without a username, password, query, or fragment.";
-"请填写完整的 HTTPS 地址，不包含账号、密码、查询参数或片段。" = "Enter a complete HTTPS address without a username, password, query, or fragment.";
 "请将文件移入子文件夹后再上传。" = "Move the files into a subfolder before uploading.";
 "请打开 uPic，在“插件”中安装此目标需要的插件，再重新分享。" = "Open uPic, install the required plugin, then share again.";
 "请打开 uPic，在“插件”中确认此版本的权限，再重新分享。" = "Open uPic, review this version’s permissions in Plugins, then share again.";
@@ -1293,13 +1290,11 @@
 "填写包含存储桶的 MinIO S3 API 地址。" = "Enter the MinIO S3 API address including the bucket name.";
 "区域需与 MinIO 服务端配置一致。" = "Match the region configured on your MinIO server.";
 "公开访问或 CDN 地址（支持 HTTP/HTTPS）。" = "Public or CDN address (HTTP or HTTPS).";
-"包含存储桶与区域的 HTTPS 访问地址。" = "HTTPS bucket endpoint including its region.";
+"包含存储桶与区域的访问地址。" = "Bucket endpoint including its region.";
 "填写存储桶所在的 AWS 区域（如 us-east-1）。" = "Enter the bucket’s AWS region (such as us-east-1).";
-"包含存储桶的 S3 API HTTPS 地址。" = "HTTPS S3 API endpoint including the bucket.";
+"包含存储桶的 S3 API 地址（支持 HTTP/HTTPS）。" = "S3 API endpoint including the bucket (HTTP or HTTPS).";
 "填写服务端配置的存储区域。" = "Enter the storage region configured on your service.";
 "请填写有效的地址。" = "Enter a valid URL.";
-"%@必须是有效的 HTTPS 地址。" = "%@ must be a valid HTTPS URL.";
-"%@必须使用 HTTPS 地址。" = "%@ must use HTTPS.";
 "存储区域只能包含小写字母、数字和短横线。" = "Region can only contain lowercase letters, numbers, and hyphens.";
 "%@格式无效。" = "%@ has an invalid format.";
 "预设选项与多变体配置需要声明 config.presets 能力" = "Preset options and service variants require the config.presets capability";
@@ -1342,3 +1337,9 @@
 "部分插件更新失败，请稍后重试。" = "Some plugin updates failed. Try again later.";
 "全部插件已是最新版本。" = "All plugins are up to date.";
 "部分插件检查更新失败，请稍后重试。" = "Could not check some plugins for updates. Try again later.";
+"删除所选记录" = "Delete Selection";
+"删除所选的 1 条历史记录？" = "Delete 1 Selected History Record?";
+"删除所选的 %@ 条历史记录？" = "Delete %@ Selected History Records?";
+"删除 %@ 条记录" = "Delete %@ Records";
+"这条记录将从同步的历史中移除。远端文件不受影响。" = "This record will be removed from your synced history. The remote file will remain in storage.";
+"所选记录将从同步的历史中移除。远端文件不受影响。" = "The selected records will be removed from your synced history. Remote files will remain in storage.";

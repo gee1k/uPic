@@ -2,7 +2,7 @@
   "plugin.name": "Alibaba Cloud OSS",
   "plugin.description": "Alibaba Cloud object storage",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Bucket HTTPS endpoint without a path.",
+  "fields.endpoint.help": "Bucket endpoint without a path.",
   "fields.endpoint.placeholder": "https://my-bucket.oss-cn-hangzhou.aliyuncs.com",
   "fields.bucket.label": "Bucket Name",
   "fields.bucket.placeholder": "my-bucket",

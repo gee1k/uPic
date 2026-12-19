@@ -116,14 +116,16 @@ test('config.presets validation fails closed when capability is missing or templ
     },
   })), /endpointFields/);
 
+  const endpointComposer = {
+    targetField: 'endpoint',
+    mode: 'template',
+    template: 'http://{bucket}.example.com',
+    parts: [{ id: 'bucket', label: 'Bucket', pattern: 'bucket' }],
+  };
+  assert.doesNotThrow(() => validateManifest(baseManifest({ endpointComposer })));
   assert.throws(() => validateManifest(baseManifest({
-    endpointComposer: {
-      targetField: 'endpoint',
-      mode: 'template',
-      template: 'http://{bucket}.example.com',
-      parts: [{ id: 'bucket', label: 'Bucket', pattern: 'bucket' }],
-    },
-  })), /HTTPS URL template/);
+    endpointComposer: { ...endpointComposer, template: 'ftp://{bucket}.example.com' },
+  })), /HTTP or HTTPS URL template/);
 
   assert.throws(() => validateManifest(baseManifest({
     presets: [{

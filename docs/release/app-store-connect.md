@@ -85,6 +85,15 @@ Apple 的非订阅限时试用使用零价格非消耗型商品。非消耗型�
 4. 对应 App 版本也填写 **App Review Information** 的联系人及审核说明。上传服务需要外部账号时，提供仅用于审核、权限受限且可正常使用的测试存储配置，并在审核期间保持服务可用。秘密只填在后台审核资料，不提交到源码或截图。不要让审核者必须自费购买存储服务才能完成验收。
 5. 新版双语官网、支持页与隐私政策已通过独立仓库 `uPic-Website` 部署至 `https://upic.svend.cc/`（中文：`/`、`/support/`、`/privacy/`；英文：`/en/`、`/en/support/`、`/en/privacy/`），并同步到应用内入口与 App Store Connect 的 Marketing / Support / Privacy Policy URL。应用隐私申报与加密出口合规在提交前按最终构建再核实一次。
 
+支持 HTTP 上传地址的版本在两端 App Review Information 中附上 [ATS 例外说明](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowsarbitraryloads)。
+
+```text
+uPic and its share extension upload files to storage endpoints chosen by the user.
+Self-hosted services such as MinIO and WebDAV may use HTTP with hostnames unknown at build time.
+The user enters the endpoint, including the scheme. HTTP requests must match the configured
+scheme, host and port. Uploads do not follow redirects. Plugin updates require HTTPS.
+```
+
 试用商品 Review Notes（两端替换对应商品 ID）：
 
 ```text

@@ -32,7 +32,7 @@ npx --no-install tsc --project tsconfig.json
 ## Authoring Rules
 
 - Replace `example.custom-upload` with your own reverse-DNS plugin ID (do not use `app.upic.*`).
-- Keep `allowedHosts` least-privilege (explicit HTTPS hostnames only; use `endpointFields` for user-supplied endpoints).
+- Keep `allowedHosts` least-privilege (explicit HTTPS hostnames only; use `endpointFields` for user-supplied HTTP or HTTPS endpoints).
 - Split provider helpers into local `.mjs` modules with static `import` statements; only `prepareUpload` / `finishUpload` (and optional `prepareDelete` / `finishDelete` with `"object.delete"`) are exported as entry hooks.
 - Dynamic `import()`, `require`, `fetch`, Node/browser globals, `eval`, and `Promise` are rejected at build time.
 - All `defaultValue` values are strings (e.g. `"true"` / `"false"` for toggles).

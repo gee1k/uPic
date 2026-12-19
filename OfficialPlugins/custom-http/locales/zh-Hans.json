@@ -1,9 +1,9 @@
 {
   "plugin.name": "自定义 HTTP 接口",
-  "plugin.description": "自定义 HTTPS 上传接口",
+  "plugin.description": "自定义 HTTP/HTTPS 上传接口",
   "fields.endpoint.label": "上传接口地址",
   "fields.endpoint.placeholder": "https://api.example.com/upload",
-  "fields.endpoint.help": "上传接口的完整 HTTPS 地址（支持查询参数）。",
+  "fields.endpoint.help": "上传接口的完整地址（支持 HTTP/HTTPS 和查询参数）。",
   "fields.method.label": "请求方法",
   "fields.method.options.POST.label": "POST",
   "fields.method.options.PUT.label": "PUT",

@@ -329,24 +329,37 @@ public actor LibraryStore {
     }
 
     public func deleteRecord(id: UUID, expectedGeneration: UUID? = nil) throws {
-        let cleanup: (UUID, Set<String>)? = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
-            let rows = try Self.recordRows(context, id: id)
-            guard var value = try Self.resolveRecords(rows).first else { return nil }
-            var obsolete: Set<String> = ["\(id.uuidString.lowercased()).thumbnail"]
-            if let name = value.thumbnailName { obsolete.insert(name) }
-            for row in rows {
-                if let decoded = try? Self.decode(UploadRecord.self, row.value), let name = decoded.thumbnailName {
-                    obsolete.insert(name)
+        try deleteRecords(ids: [id], expectedGeneration: expectedGeneration)
+    }
+
+    /// Commit all selected tombstones together, including any duplicate CloudKit rows.
+    public func deleteRecords(ids: Set<UUID>, expectedGeneration: UUID? = nil) throws {
+        guard !ids.isEmpty else { return }
+        let (thumbnailID, obsoleteNames) = try persistence.transaction(expectedGeneration: expectedGeneration) { context, selection in
+            // Bound the SQL IN list even when "Select All" spans the entire library.
+            let requested = ids.map(Optional.some)
+            let batchSize = 500
+            var obsolete = Set<String>()
+            for start in stride(from: 0, to: requested.count, by: batchSize) {
+                let batch = Array(requested[start...].prefix(batchSize))
+                var fetch = FetchDescriptor<NativeRecord>(predicate: #Predicate { batch.contains($0.id) })
+                fetch.includePendingChanges = false
+                let rows = try context.fetch(fetch)
+                let groups = Dictionary(grouping: rows, by: \.id)
+                let (records, names) = try Self.resolveRecordsWithObsoleteThumbnails(rows, purgingAll: true)
+                obsolete.formUnion(names)
+                for var value in records {
+                    guard let group = groups[value.id] else { throw LibraryError.unreadableLibrary }
+                    value.updatedAt = Self.nextDate(value.updatedAt)
+                    value.deletedAt = Self.maxDate(value.deletedAt, value.updatedAt)
+                    value.thumbnailPurgedAt = Self.maxDate(value.thumbnailPurgedAt, value.updatedAt)
+                    value.thumbnailName = nil
+                    try Self.writeRecord(value, to: group, thumbnail: nil)
                 }
             }
-            value.updatedAt = Self.nextDate(value.updatedAt); value.deletedAt = value.updatedAt
-            value.thumbnailPurgedAt = value.updatedAt; value.thumbnailName = nil
-            try Self.putRecord(value, context: context)
             return (selection.current.thumbnailID, obsolete)
         }
-        if let (thumbnailID, obsoleteNames) = cleanup {
-            try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID, forceCheck: true)
-        }
+        try removeObsoleteThumbnailFiles(obsoleteNames, thumbnailID: thumbnailID, forceCheck: true)
     }
 
     public func saveJob(_ job: UploadJob, expectedGeneration: UUID? = nil) throws {
@@ -817,7 +830,9 @@ public actor LibraryStore {
     private static func resolveRecords(_ rows: [NativeRecord]) throws -> [UploadRecord] {
         try resolveRecordsWithObsoleteThumbnails(rows).records
     }
-    private static func resolveRecordsWithObsoleteThumbnails(_ rows: [NativeRecord]) throws -> (records: [UploadRecord], obsoleteThumbnailNames: Set<String>) {
+    private static func resolveRecordsWithObsoleteThumbnails(
+        _ rows: [NativeRecord], purgingAll: Bool = false
+    ) throws -> (records: [UploadRecord], obsoleteThumbnailNames: Set<String>) {
         var values: [UUID: UploadRecord] = [:]
         var rawThumbnailNames: [UUID: [String]] = [:]
         for row in rows {
@@ -837,7 +852,7 @@ public actor LibraryStore {
             values[value.id] = value
         }
         var obsolete: Set<String> = []
-        for (id, value) in values where value.deletedAt != nil || value.thumbnailPurgedAt != nil {
+        for (id, value) in values where purgingAll || value.deletedAt != nil || value.thumbnailPurgedAt != nil {
             obsolete.insert("\(id.uuidString.lowercased()).thumbnail")
             for name in rawThumbnailNames[id] ?? [] {
                 obsolete.insert(name)
@@ -877,6 +892,9 @@ public actor LibraryStore {
         if value.deletedAt != nil || value.thumbnailPurgedAt != nil { value.thumbnailName = nil }
         let targets: [NativeRecord]
         if rows.isEmpty { let row = NativeRecord(); context.insert(row); targets = [row] } else { targets = rows }
+        try writeRecord(value, to: targets, thumbnail: thumbnail)
+    }
+    private static func writeRecord(_ value: UploadRecord, to targets: [NativeRecord], thumbnail: Data?) throws {
         let bytes = try encode(value)
         for row in targets {
             row.id = value.id; row.value = bytes

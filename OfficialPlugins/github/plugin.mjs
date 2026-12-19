@@ -60,7 +60,7 @@ function githubHeaders(ctx) {
 function publicURL(ctx, targetRepo, path) {
   const custom = ctx.config.customBaseURL?.trim();
   if (custom) {
-    const base = endpoint(custom, { allowHTTP: true });
+    const base = endpoint(custom);
     const encodedBase = base.path ? encodePath(base.path).replace(/%40/g, '@') : '';
     return resultURL(`${base.origin}${encodedBase}/${encodePath(path)}`);
   }

@@ -1,10 +1,10 @@
 {
   "id": "app.upic.custom-http",
   "name": "自定义 HTTP 接口",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "sdkVersion": 2,
   "publisher": "uPic",
-  "description": "自定义 HTTPS 上传接口",
+  "description": "自定义 HTTP/HTTPS 上传接口",
   "homepage": "https://github.com/gee1k/uPic/tree/main/OfficialPlugins/custom-http",
   "updateURL": "https://plugins.upic.svend.cc/updates/app.upic.custom-http.json",
   "entry": "plugin.js",
@@ -28,7 +28,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://api.example.com/upload",
-      "help": "上传接口的完整 HTTPS 地址（支持查询参数）。"
+      "help": "上传接口的完整地址（支持 HTTP/HTTPS 和查询参数）。"
     },
     {
       "id": "method",

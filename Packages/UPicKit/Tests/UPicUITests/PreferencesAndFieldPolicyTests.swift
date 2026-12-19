@@ -89,45 +89,18 @@ import UPicLocalization
         #expect(DestinationFieldPolicy.fieldPlaceholder(for: endpoint, service: presets["amazon"]) == "https://my-bucket.s3.us-east-1.amazonaws.com")
     }
 
-    @Test func officialAddressValidationAllowsHTTPPublicURLWhileKeepingEndpointsHTTPS() throws {
-        let httpPublic = try DestinationEditor.validateAddress(
-            "http://cdn.example.com:8080/uploads",
-            fieldID: "publicBaseURL",
-            label: "公开访问地址",
-            allowHTTP: true
-        )
-        #expect(httpPublic.absoluteString == "http://cdn.example.com:8080/uploads")
-        let httpsPublic = try DestinationEditor.validateAddress(
-            "https://cdn.example.com/uploads",
-            fieldID: "publicBaseURL",
-            label: "公开访问地址",
-            allowHTTP: true
-        )
-        #expect(httpsPublic.absoluteString == "https://cdn.example.com/uploads")
-
-        #expect(throws: DestinationEditor.FieldValidation.self) {
-            _ = try DestinationEditor.validateAddress(
-                "http://s3.example.com/my-bucket",
-                fieldID: "endpoint",
-                label: "上传地址",
-                allowHTTP: false
-            )
-        }
-        #expect(throws: DestinationEditor.FieldValidation.self) {
-            _ = try DestinationEditor.validateAddress(
-                "ftp://cdn.example.com/uploads",
-                fieldID: "publicBaseURL",
-                label: "公开访问地址",
-                allowHTTP: true
-            )
-        }
-        #expect(throws: DestinationEditor.FieldValidation.self) {
-            _ = try DestinationEditor.validateAddress(
-                "http://user:pass@cdn.example.com/uploads",
-                fieldID: "publicBaseURL",
-                label: "公开访问地址",
-                allowHTTP: true
-            )
+    @Test func uploadAndPublicAddressesAcceptBothWebSchemes() throws {
+        for field in ["endpoint", "publicBaseURL", "customBaseURL"] {
+            for address in ["http://storage.example.com:8080/uploads", "https://storage.example.com/uploads"] {
+                let url = try DestinationEditor.validateAddress(address, fieldID: field, label: "地址")
+                #expect(url.absoluteString == address)
+            }
+            for address in ["ftp://cdn.example.com/uploads", "http://user:pass@cdn.example.com/uploads",
+                            "http://storage.example.com:65536/uploads", "http://storage.example.com/#fragment"] {
+                #expect(throws: DestinationEditor.FieldValidation.self) {
+                    _ = try DestinationEditor.validateAddress(address, fieldID: field, label: "地址")
+                }
+            }
         }
     }
 

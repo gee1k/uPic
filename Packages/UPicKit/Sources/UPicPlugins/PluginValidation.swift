@@ -365,13 +365,9 @@ public enum PluginNetworkPolicy {
         let matchingEndpoint = endpoints.contains { endpoint in
             endpoint.user == nil && endpoint.password == nil && origin(endpoint) == target
         }
-        if target.scheme == "http" {
-            guard configuration["allowInsecureHTTP"] == "true", matchingEndpoint else { throw PluginFailure.networkDenied }
-            return
-        }
-        guard target.scheme == "https" else { throw PluginFailure.networkDenied }
-        if matchingEndpoint { return }
-        guard target.port == 443, plugin.manifest.allowedHosts.contains(where: { rule in
+        // Only an explicitly configured origin can authorize cleartext requests.
+        if matchingEndpoint && (target.scheme == "https" || target.scheme == "http") { return }
+        guard target.scheme == "https", target.port == 443, plugin.manifest.allowedHosts.contains(where: { rule in
             if rule.hasPrefix("*.") { return target.host.hasSuffix(String(rule.dropFirst())) && target.host != String(rule.dropFirst(2)) }
             return target.host == rule
         }) else { throw PluginFailure.networkDenied }

@@ -1,7 +1,7 @@
 {
   "id": "app.upic.webdav",
   "name": "WebDAV",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "连接 WebDAV 服务器",
@@ -30,7 +30,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://dav.example.com/dav/uploads",
-      "help": "目标目录的完整 HTTPS 地址。"
+      "help": "目标目录的完整地址（支持 HTTP/HTTPS）。"
     },
     {
       "id": "publicBaseURL",

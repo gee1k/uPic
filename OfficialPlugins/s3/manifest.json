@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://s3.example.com/my-bucket",
-      "help": "包含存储桶的 S3 API HTTPS 地址。"
+      "help": "包含存储桶的 S3 API 地址（支持 HTTP/HTTPS）。"
     },
     {
       "id": "region",
@@ -158,7 +158,7 @@
       "fieldOverrides": {
         "endpoint": {
           "placeholder": "https://my-bucket.s3.us-east-1.amazonaws.com",
-          "help": "包含存储桶与区域的 HTTPS 访问地址。"
+          "help": "包含存储桶与区域的访问地址。"
         },
         "region": {
           "defaultValue": "us-east-1",
@@ -321,7 +321,7 @@
       "fieldOverrides": {
         "endpoint": {
           "placeholder": "https://s3.example.com/my-bucket",
-          "help": "包含存储桶的 S3 API HTTPS 地址。"
+          "help": "包含存储桶的 S3 API 地址（支持 HTTP/HTTPS）。"
         },
         "region": {
           "defaultValue": "us-east-1",

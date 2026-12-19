@@ -212,8 +212,7 @@ private final class RetryFixture: @unchecked Sendable {
                 pluginID: pluginID,
                 configuration: [
                     "endpoint": server.origin + "/upload",
-                    "accessToken": "bad-token",
-                    "allowInsecureHTTP": "true"
+                    "accessToken": "bad-token"
                 ],
                 fileSaveOptions: FileSaveOptions(directoryMode: .custom, nameMode: .custom,
                                                  directoryTemplate: "old", nameTemplate: "{filename}")

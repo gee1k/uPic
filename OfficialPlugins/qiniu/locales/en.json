@@ -2,7 +2,7 @@
   "plugin.name": "Qiniu Kodo",
   "plugin.description": "Qiniu object storage",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Regional HTTPS upload domain for your bucket.",
+  "fields.endpoint.help": "Regional upload domain for your bucket.",
   "fields.endpoint.placeholder": "https://upload.qiniup.com",
   "fields.bucket.label": "Bucket Name",
   "fields.bucket.placeholder": "my-bucket",

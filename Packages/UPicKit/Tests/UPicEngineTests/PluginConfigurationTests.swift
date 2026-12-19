@@ -14,10 +14,10 @@ struct PluginConfigurationTests {
 
     @Test func unifiedConfigurationSeparatesSecretsWithoutChangingTheirBytes() throws {
         let input = ["endpoint": "https://storage.example.com", "token": "  synthetic token\n",
-                     "session": "temporary-token", "allowInsecureHTTP": "false"]
+                     "session": "temporary-token", "extraFlag": "false"]
         let resolved = try PluginConfiguration(input, manifest: manifest)
         #expect(resolved.secrets == ["token": "  synthetic token\n", "session": "temporary-token"])
-        #expect(resolved.values == ["endpoint": "https://storage.example.com", "region": "default-region", "allowInsecureHTTP": "false"])
+        #expect(resolved.values == ["endpoint": "https://storage.example.com", "region": "default-region", "extraFlag": "false"])
         #expect(Set(resolved.values.keys).isDisjoint(with: resolved.secrets.keys))
         #expect(input["region"] == nil)
     }

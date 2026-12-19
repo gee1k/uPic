@@ -29,7 +29,7 @@
   "plugin.description": "Upload files to your own service.",
   "fields.endpoint.label": "Upload Endpoint",
   "fields.endpoint.placeholder": "https://upload.example.invalid/upload",
-  "fields.endpoint.help": "Full HTTPS URL of your upload API.",
+  "fields.endpoint.help": "Full HTTP or HTTPS URL of your upload API.",
   "fields.region.options.auto.label": "Automatic"
 }
 ```

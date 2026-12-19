@@ -1,9 +1,9 @@
 {
   "plugin.name": "Custom HTTP API",
-  "plugin.description": "Custom HTTPS upload endpoint",
+  "plugin.description": "Custom HTTP or HTTPS upload endpoint",
   "fields.endpoint.label": "Upload URL",
   "fields.endpoint.placeholder": "https://api.example.com/upload",
-  "fields.endpoint.help": "Full HTTPS upload URL (query parameters allowed).",
+  "fields.endpoint.help": "Full HTTP or HTTPS upload URL (query parameters allowed).",
   "fields.method.label": "HTTP Method",
   "fields.method.options.POST.label": "POST",
   "fields.method.options.PUT.label": "PUT",

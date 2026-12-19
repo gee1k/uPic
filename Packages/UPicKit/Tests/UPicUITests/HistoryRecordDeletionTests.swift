@@ -3,6 +3,7 @@ import Testing
 import UPicData
 import UPicDomain
 import UPicEngine
+import UPicLocalization
 @testable import UPicUI
 
 @MainActor @Suite(.serialized)
@@ -24,6 +25,53 @@ struct HistoryRecordDeletionTests {
         #expect(snapshot.destinations == [destination])
         #expect(model.records == [retained])
         #expect(model.error == nil)
+    }
+
+    @Test func batchConfirmationFreezesVisibleLegacyRecordsAndLeavesNewUploadsAlone() async throws {
+        let model = try makeModel()
+        let generation = try await model.store.accountGeneration()
+        let legacy = Destination(name: "旧版历史", pluginID: "legacy.unknown")
+        let other = Destination(name: "Other", pluginID: "app.upic.s3")
+        let a = try await save("a.png", destination: legacy, in: model, generation: generation)
+        let b = try await save("b.png", destination: legacy, in: model, generation: generation)
+        let hidden = try await save("hidden.png", destination: other, in: model, generation: generation)
+        let unselected = try await save("keep.png", destination: legacy, in: model, generation: generation)
+        await model.refresh()
+        let visible = HistoryQuery(destinationID: legacy.id).apply(to: model.records)
+        #expect(HistoryBatchDeletionIntent(selectedIDs: [hidden.id], visibleRecords: visible, generation: generation) == nil)
+        let intent = try #require(HistoryBatchDeletionIntent(selectedIDs: [a.id, b.id, hidden.id],
+                                                             visibleRecords: visible, generation: generation))
+        #expect(intent.ids == [a.id, b.id])
+        #expect(intent.alertTitle == L10n.tr("删除所选的 \(2) 条历史记录？"))
+        #expect(intent.confirmButtonTitle == L10n.tr("删除 \(2) 条记录"))
+        #expect(intent.alertMessage == L10n.tr("所选记录将从同步的历史中移除。远端文件不受影响。"))
+        let singleIntent = try #require(HistoryBatchDeletionIntent(selectedIDs: [a.id],
+                                                                   visibleRecords: visible, generation: generation))
+        #expect(singleIntent.alertTitle == L10n.tr("删除所选的 1 条历史记录？"))
+        #expect(singleIntent.confirmButtonTitle == L10n.tr("删除记录"))
+        #expect(singleIntent.alertMessage == L10n.tr("这条记录将从同步的历史中移除。远端文件不受影响。"))
+        let later = try await save("later.png", destination: legacy, in: model, generation: generation)
+        #expect(await model.deleteRecords(intent.ids, expectedGeneration: intent.generation))
+        #expect(Set(model.records.map(\.id)) == [hidden.id, unselected.id, later.id])
+        #expect(model.error == nil)
+    }
+
+    @Test func batchConfirmationCannotCrossAccounts() async throws {
+        let model = try makeModel()
+        try await model.store.activateCloudAccount("synthetic-batch-account-A")
+        let generation = try await model.store.accountGeneration()
+        let destination = Destination(name: "Synthetic", pluginID: "test.history")
+        let a = try await save("a.png", destination: destination, in: model, generation: generation)
+        let b = try await save("b.png", destination: destination, in: model, generation: generation)
+        let intent = try #require(HistoryBatchDeletionIntent(selectedIDs: [a.id, b.id], visibleRecords: [a, b],
+                                                             generation: generation))
+        try await model.store.activateCloudAccount("synthetic-batch-account-B")
+        let newGeneration = try await model.store.accountGeneration()
+        let retained = try await save("other.png", id: a.id, destination: destination, in: model, generation: newGeneration)
+        #expect(try await model.store.snapshot(expectedGeneration: newGeneration).records == [retained])
+        #expect(await !model.deleteRecords(intent.ids, expectedGeneration: intent.generation))
+        #expect(model.error == LibraryError.accountChanged.localizedDescription)
+        #expect(try await model.store.snapshot(expectedGeneration: newGeneration).records == [retained])
     }
 
     @Test func cancellingConfirmationPreservesHistory() async throws {

@@ -295,7 +295,7 @@ struct RemoteDeleteAndExtendedUploadTests {
         var destination = Destination(
             name: "Delete Target",
             pluginID: pkg.manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "synthetic-secret"],
+            configuration: ["endpoint": server.origin, "token": "synthetic-secret"],
             imageOptions: ImageOptions(jpegQuality: 0.2, outputFormat: .jpeg),
             fileSaveOptions: FileSaveOptions(directoryMode: .custom, nameMode: .custom,
                                              directoryTemplate: "ts-{timestamp}",
@@ -432,7 +432,7 @@ struct RemoteDeleteAndExtendedUploadTests {
 
         // 1. json-base64 upload
         var jsonDest = Destination(name: "JSON", pluginID: manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "tok-1", "mode": "json"])
+            configuration: ["endpoint": server.origin, "token": "tok-1", "mode": "json"])
         try await store.saveDestination(jsonDest)
         jsonDest = try #require(await store.snapshot().destinations.first { $0.id == jsonDest.id })
 
@@ -448,7 +448,7 @@ struct RemoteDeleteAndExtendedUploadTests {
 
         // 2. WebDAV MKCOL preflight + PUT (tolerating 405 already-exists & 201 created)
         var davDest = Destination(name: "WebDAV", pluginID: manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "basic-1", "mode": "dav"])
+            configuration: ["endpoint": server.origin, "token": "basic-1", "mode": "dav"])
         try await store.saveDestination(davDest)
         davDest = try #require(await store.snapshot().destinations.first { $0.id == davDest.id })
 
@@ -460,7 +460,7 @@ struct RemoteDeleteAndExtendedUploadTests {
 
         // 3. Failing MKCOL preflight marks job .failed (not .uncertain) and never sends PUT
         var badDav = Destination(name: "Bad WebDAV", pluginID: manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "basic-1", "mode": "dav", "preflightPrefix": "/forbidden"])
+            configuration: ["endpoint": server.origin, "token": "basic-1", "mode": "dav", "preflightPrefix": "/forbidden"])
         try await store.saveDestination(badDav)
         badDav = try #require(await store.snapshot().destinations.first { $0.id == badDav.id })
 

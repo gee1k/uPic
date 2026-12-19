@@ -161,6 +161,20 @@ func resourceAndHookFailuresStayContained(script: String) async throws {
     #expect(prepared.headers["digestBase64"] == "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=")
 }
 
+@Test(arguments: ["app.upic.s3", "app.upic.webdav", "example.third-party"])
+func httpRequestsStayOnTheConfiguredOrigin(pluginID: String) throws {
+    let manifest = PluginManifest(id: pluginID, name: "Storage", endpointFields: ["endpoint"])
+    let plugin = PluginPackage(manifest: manifest, directory: URL(fileURLWithPath: "/unused"))
+    let url = try #require(URL(string: "http://storage.example:9000/photos/key"))
+    try PluginNetworkPolicy.validate(url: url, plugin: plugin, configuration: ["endpoint": "http://storage.example:9000/photos"])
+    for endpoint in ["https://storage.example:9000/photos", "http://other.example:9000/photos",
+                     "http://storage.example:9001/photos", "http://user@storage.example:9000/photos"] {
+        #expect(throws: PluginFailure.networkDenied) {
+            try PluginNetworkPolicy.validate(url: url, plugin: plugin, configuration: ["endpoint": endpoint])
+        }
+    }
+}
+
 @Test func networkTargetsAreBoundToManifestAndUserEndpoint() throws {
     let manifest = PluginManifest(id: "example.test", name: "Test", allowedHosts: ["uploads.example.com", "*.storage.example.com"], endpointFields: ["endpoint"])
     let plugin = PluginPackage(manifest: manifest, directory: URL(fileURLWithPath: "/unused"))
@@ -171,9 +185,14 @@ func resourceAndHookFailuresStayContained(script: String) async throws {
         #expect(throws: PluginFailure.networkDenied) { try PluginNetworkPolicy.validate(url: #require(URL(string: value)), plugin: plugin, configuration: [:]) }
     }
     let local = try #require(URL(string: "http://localhost:9000/bucket/key"))
-    #expect(throws: PluginFailure.networkDenied) { try PluginNetworkPolicy.validate(url: local, plugin: plugin, configuration: ["endpoint": "http://localhost:9000"]) }
-    try PluginNetworkPolicy.validate(url: local, plugin: plugin, configuration: ["endpoint": "http://localhost:9000", "allowInsecureHTTP": "true"])
-    #expect(throws: PluginFailure.networkDenied) { try PluginNetworkPolicy.validate(url: local, plugin: plugin, configuration: ["endpoint": "http://localhost:9001", "allowInsecureHTTP": "true"]) }
+    try PluginNetworkPolicy.validate(url: local, plugin: plugin, configuration: ["endpoint": "http://localhost:9000"])
+    for config in [["endpoint": "http://localhost:9001"], ["other": "http://localhost:9000"]] {
+        #expect(throws: PluginFailure.networkDenied) { try PluginNetworkPolicy.validate(url: local, plugin: plugin, configuration: config) }
+    }
+    let ftp = try #require(URL(string: "ftp://localhost:9000/key"))
+    #expect(throws: PluginFailure.networkDenied) {
+        try PluginNetworkPolicy.validate(url: ftp, plugin: plugin, configuration: ["endpoint": ftp.absoluteString])
+    }
     var request = PreparedUpload(url: "https://uploads.example.com/x", method: "PUT", headers: ["Authorization": "secret\r\nInjected: yes"], body: UploadBody(kind: .file))
     #expect(throws: PluginFailure.invalidRequest) { try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: [:]) }
     request.headers = ["Host": "evil.test"]

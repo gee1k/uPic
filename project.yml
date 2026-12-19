@@ -465,6 +465,17 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        # Storage endpoints are user-supplied and can be arbitrary HTTP hostnames.
+        # PluginNetworkPolicy checks each request against the configured origin,
+        # while NSExceptionDomains re-enables strict ATS for fixed HTTPS hosts.
+        NSAppTransportSecurity: &storageTransportSecurity
+          NSAllowsArbitraryLoads: true
+          NSExceptionDomains:
+            api.github.com: {}
+            api.imgur.com: {}
+            plugins.upic.svend.cc: {}
+            rs.qiniuapi.com: {}
+            s.ee: {}
         NSHumanReadableCopyright: Copyright © 2026 uPic contributors
         NSPhotoLibraryUsageDescription: 选择照片上传到你的存储服务。
         ITSAppUsesNonExemptEncryption: false
@@ -518,6 +529,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSAppTransportSecurity: *storageTransportSecurity
         NSPhotoLibraryUsageDescription: 选择照片或读取最新截图上传到你的存储服务。
         NSSupportsLiveActivities: true
         UILaunchScreen: {}
@@ -635,6 +647,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSAppTransportSecurity: *storageTransportSecurity
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -667,6 +680,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: 连接你配置的局域网存储服务（例如 MinIO）并上传文件。
+        NSAppTransportSecurity: *storageTransportSecurity
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

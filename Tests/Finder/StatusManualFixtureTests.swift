@@ -45,7 +45,7 @@ final class StatusManualFixtureTests: XCTestCase {
         try await catalog.setTrusted(package, trusted: true)
         let generation = try await store.accountGeneration()
         let target = try await store.saveDestination(Destination(name: "本机进度验收", pluginID: manifest.id,
-            configuration: ["endpoint": origin, "allowInsecureHTTP": "true"]), intent: .create,
+            configuration: ["endpoint": origin]), intent: .create,
             expectedGeneration: generation)
         try await store.savePreferences(AppPreferences(defaultDestinationID: target.id, copyAfterUpload: false),
                                         expectedGeneration: generation)

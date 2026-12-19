@@ -30,7 +30,7 @@ public enum PluginEndpointComposerEngine {
         case placeholder(String)
     }
 
-    /// Parses an HTTPS template such as `"https://{bucket}.oss-{region}.aliyuncs.com"`
+    /// Parses an HTTP or HTTPS template such as `"https://{bucket}.oss-{region}.aliyuncs.com"`
     /// into literal and `{placeholder}` segments. Returns `nil` if braces are malformed.
     public static func parseTemplate(_ template: String) -> [TemplateSegment]? {
         guard !template.isEmpty, template.utf8.count <= 512,
@@ -65,7 +65,7 @@ public enum PluginEndpointComposerEngine {
         }
         if !literal.isEmpty { segments.append(.literal(literal)) }
         guard case .literal(let first) = segments.first,
-              first.lowercased().hasPrefix("https://") else {
+              first.lowercased().hasPrefix("https://") || first.lowercased().hasPrefix("http://") else {
             return nil
         }
         return segments
@@ -125,14 +125,12 @@ public enum PluginEndpointComposerEngine {
     public static func previewURL(
         composer: PluginEndpointComposer,
         partValues: [String: String],
-        fieldValues: [String: String],
-        allowInsecureHTTP: Bool = false
+        fieldValues: [String: String]
     ) -> String? {
         try? compose(
             composer: composer,
             partValues: partValues,
-            fieldValues: fieldValues,
-            allowInsecureHTTP: allowInsecureHTTP
+            fieldValues: fieldValues
         )
     }
 
@@ -140,8 +138,7 @@ public enum PluginEndpointComposerEngine {
     public static func compose(
         composer: PluginEndpointComposer,
         partValues: [String: String],
-        fieldValues: [String: String],
-        allowInsecureHTTP: Bool = false
+        fieldValues: [String: String]
     ) throws -> String {
         switch composer.mode {
         case .appendPath:
@@ -151,7 +148,7 @@ public enum PluginEndpointComposerEngine {
             let basePart = parts[0]
             let segmentPart = parts[1]
             let rawBase = (partValues[basePart.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let baseURL = try validateBaseURL(rawBase, part: basePart, allowInsecureHTTP: allowInsecureHTTP)
+            let baseURL = try validateBaseURL(rawBase, part: basePart)
             let rawSegment = (partValues[segmentPart.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let segment = try validateValue(rawSegment, id: segmentPart.id, label: segmentPart.label, pattern: segmentPart.pattern)
             return baseURL.appendingPathComponent(segment).absoluteString
@@ -187,7 +184,7 @@ public enum PluginEndpointComposerEngine {
                 }
             }
             guard let url = URL(string: built),
-                  url.scheme?.lowercased() == "https",
+                  let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
                   let host = url.host, !host.isEmpty,
                   url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
                 throw ValidationError(fieldID: composer.targetField, message: L10n.tr("请填写有效的地址。"))
@@ -339,24 +336,17 @@ public enum PluginEndpointComposerEngine {
 
     private static func validateBaseURL(
         _ text: String,
-        part: PluginEndpointComposer.Part,
-        allowInsecureHTTP: Bool
+        part: PluginEndpointComposer.Part
     ) throws -> URL {
         guard !text.isEmpty else {
             throw ValidationError(fieldID: part.id, message: L10n.tr("请填写\(part.label)。"))
         }
         guard let url = URL(string: text),
               let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
               let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
-            throw ValidationError(fieldID: part.id, message: L10n.tr("\(part.label)必须是有效的 HTTPS 地址。"))
-        }
-        if scheme == "http" {
-            guard allowInsecureHTTP else {
-                throw ValidationError(fieldID: part.id, message: L10n.tr("\(part.label)必须使用 HTTPS 地址。"))
-            }
-        } else if scheme != "https" {
-            throw ValidationError(fieldID: part.id, message: L10n.tr("\(part.label)必须使用 HTTPS 地址。"))
+            throw ValidationError(fieldID: part.id, message: L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。"))
         }
         if part.forbidPath == true && !url.path.isEmpty && url.path != "/" {
             throw ValidationError(fieldID: part.id, message: L10n.tr("账户 API 地址不应包含存储桶名称，请将名称填写在下方。"))

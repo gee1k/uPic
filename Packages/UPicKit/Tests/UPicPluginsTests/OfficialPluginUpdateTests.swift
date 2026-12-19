@@ -8,16 +8,16 @@ import UPicDomain
     private static let githubReleaseBaseURL = "https://github.com/gee1k/uPic/releases/download/plugins-v1.0.1/"
     private static let githubAssetBaseURL = "https://objects.githubusercontent.com/github-production-release-asset/"
     private static let expectedSlugs: [(slug: String, id: String, version: String)] = [
-        ("cos", "app.upic.cos", "1.1.1"),
-        ("custom-http", "app.upic.custom-http", "1.0.3"),
-        ("github", "app.upic.github", "1.0.3"),
+        ("cos", "app.upic.cos", "1.1.2"),
+        ("custom-http", "app.upic.custom-http", "1.0.4"),
+        ("github", "app.upic.github", "1.0.4"),
         ("imgur", "app.upic.imgur", "1.1.2"),
-        ("lsky", "app.upic.lsky", "1.0.3"),
-        ("oss", "app.upic.oss", "1.1.1"),
-        ("qiniu", "app.upic.qiniu", "1.1.1"),
-        ("s3", "app.upic.s3", "1.2.0"),
+        ("lsky", "app.upic.lsky", "1.0.4"),
+        ("oss", "app.upic.oss", "1.1.2"),
+        ("qiniu", "app.upic.qiniu", "1.1.2"),
+        ("s3", "app.upic.s3", "1.2.1"),
         ("see", "app.upic.see", "1.0.3"),
-        ("webdav", "app.upic.webdav", "1.0.3"),
+        ("webdav", "app.upic.webdav", "1.0.4"),
     ]
 
     private var repository: URL {
@@ -331,9 +331,14 @@ import UPicDomain
             return (offer, archive)
         }
 
+        let parts = try PluginVersion(baseline.manifest.version).parts
+        func patch(_ increment: Int) -> String {
+            "\(parts[0]).\(parts[1]).\(parts[2] + increment)"
+        }
+
         // 1. Official bundled plugin adding a new non-secret field activates silently.
         var featureManifest = baseline.manifest
-        featureManifest.version = "1.2.1"
+        featureManifest.version = patch(1)
         featureManifest.fields.append(
             PluginField(
                 id: "storageClass",
@@ -350,7 +355,7 @@ import UPicDomain
             source: source
         )
         if case .installed(let installed) = autoOutcome {
-            #expect(installed.manifest.version == "1.2.1")
+            #expect(installed.manifest.version == featureManifest.version)
             #expect(try await catalog.isTrusted(installed))
         } else {
             Issue.record("Expected official feature update to install silently, got \(autoOutcome)")
@@ -359,7 +364,7 @@ import UPicDomain
         // 2. When automatic updates are OFF, manual update activates a safe official update immediately.
         try await catalog.setAutomaticUpdates(for: "app.upic.s3", enabled: false)
         var manualManifest = featureManifest
-        manualManifest.version = "1.2.2"
+        manualManifest.version = patch(2)
         let (manualOffer, manualArchive) = try buildArchive(manifest: manualManifest)
         let offOutcome = try await catalog.applyAutomaticUpdate(
             offer: manualOffer,
@@ -392,7 +397,7 @@ import UPicDomain
             protocolClasses: [OfficialUpdateStubProtocol.self]
         )
         if case .installed(let installed) = manualOutcome {
-            #expect(installed.manifest.version == "1.2.2")
+            #expect(installed.manifest.version == manualManifest.version)
             #expect(try await catalog.isTrusted(installed))
         } else {
             Issue.record("Expected manual update on official plugin to install immediately, got \(manualOutcome)")
@@ -401,7 +406,7 @@ import UPicDomain
         // 3. Adding a new secret credential field or allowedHost still stages for approval.
         try await catalog.setAutomaticUpdates(for: "app.upic.s3", enabled: true)
         var secretManifest = manualManifest
-        secretManifest.version = "1.2.3"
+        secretManifest.version = patch(3)
         secretManifest.fields.append(PluginField(id: "extraSecret", label: "Extra Secret", type: .secret, required: false))
         let (secretOffer, secretArchive) = try buildArchive(manifest: secretManifest)
         let secretOutcome = try await catalog.applyAutomaticUpdate(
@@ -410,7 +415,7 @@ import UPicDomain
             source: source
         )
         if case .approvalRequired(let staged) = secretOutcome {
-            #expect(staged.manifest.version == "1.2.3")
+            #expect(staged.manifest.version == secretManifest.version)
             #expect(try await !catalog.isTrusted(staged))
         } else {
             Issue.record("Expected secret field addition to require approval, got \(secretOutcome)")

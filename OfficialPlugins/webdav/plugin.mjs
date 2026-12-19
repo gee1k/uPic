@@ -64,7 +64,7 @@ export function prepareUpload(ctx) {
     headers: { Authorization: authorization, 'Content-Type': ctx.file.mimeType },
     body: { kind: 'file' },
     idempotent: true,
-    resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey, { allowHTTP: true }).url,
+    resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url,
   };
   if (preflight.length) prepared.preflight = preflight;
   return prepared;

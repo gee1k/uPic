@@ -47,8 +47,8 @@ const textURL = convertBytes(base64('照片'), { from: 'base64', to: 'base64url'
 ## Query、URL 与请求体
 
 - **`queryString(entries)`**：将 `[key, value]` 数组按 RFC 3986 编码并保留原顺序、重复键与空值（不含前导 `?`，空格编为 `%20`，`+` 编为 `%2B`）。
-- **`endpoint(base)` / `target(base, key)`**：严格解析 HTTPS 基址并拼接对象键；拒绝基址中的 `%2F`、`%5C` 与 `\`（字面 `%252F` 保留）。
-- **`resultURL(value)`**：校验最终公开 HTTPS 链接（无凭据/空白/反斜杠、端口 `1–65535`、最多 8192 UTF-8 字节），原样保留签名查询参数。
+- **`endpoint(base)` / `target(base, key)`**：解析 HTTP 或 HTTPS 基址并拼接对象键。服务要求 HTTPS 时可传入 `{ allowHTTP: false }`。拒绝基址中的 `%2F`、`%5C` 与 `\`（字面 `%252F` 保留）。
+- **`resultURL(value)`**：校验最终公开 HTTP 或 HTTPS 链接（无凭据/空白/反斜杠、端口 `1–65535`、最多 8192 UTF-8 字节），原样保留签名查询参数。
 - **上传请求体（`body.kind`）**：支持 `file`（原文件流）、`multipart`（含单文件的流式表单）与 `json-base64`（宿主将文件编码为标准 Base64 写入指定 JSON 字段并与 `fields` 合并发送，未指定时自动设置 `Content-Type: application/json`）。
 
 ## 加密原语总览

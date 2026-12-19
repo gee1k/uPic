@@ -21,7 +21,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://upload.example.invalid/upload",
-      "help": "Full HTTPS URL of your upload API endpoint."
+      "help": "Full HTTP or HTTPS URL of your upload API endpoint."
     },
     {
       "id": "token",

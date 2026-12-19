@@ -2,7 +2,7 @@
   "plugin.name": "Tencent Cloud COS",
   "plugin.description": "Tencent Cloud object storage",
   "fields.endpoint.label": "Upload Endpoint",
-  "fields.endpoint.help": "Bucket HTTPS endpoint with APPID and region (no path).",
+  "fields.endpoint.help": "Bucket endpoint with APPID and region (no path).",
   "fields.endpoint.placeholder": "https://my-bucket-1250000000.cos.ap-guangzhou.myqcloud.com",
   "fields.publicBaseURL.label": "Public URL",
   "fields.publicBaseURL.help": "Public or CDN address (HTTP or HTTPS).",

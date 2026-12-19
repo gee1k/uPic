@@ -69,6 +69,24 @@
 	<string>public.app-category.productivity</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>api.github.com</key>
+			<dict/>
+			<key>api.imgur.com</key>
+			<dict/>
+			<key>plugins.upic.svend.cc</key>
+			<dict/>
+			<key>rs.qiniuapi.com</key>
+			<dict/>
+			<key>s.ee</key>
+			<dict/>
+		</dict>
+	</dict>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 uPic contributors</string>
 	<key>NSLocalNetworkUsageDescription</key>

@@ -1,19 +1,21 @@
 # 官方插件协议参考
 
-十个官方内置插件各自维护独立的协议与签名模块，SDK 仅提供通用的编码、校验与加密原语。S3 兼容插件支持可选对象 ACL 覆盖（默认遵循存储桶策略，不发送 `x-amz-acl`）；公开访问域名或 CDN 支持 HTTP/HTTPS，需在对应存储服务中预先配置。
+十个官方内置插件各自维护独立的协议与签名模块，SDK 仅提供通用的编码、校验与加密原语。S3 兼容插件支持可选对象 ACL 覆盖（默认遵循存储桶策略，不发送 `x-amz-acl`）。
+
+用户填写的上传地址和公开访问地址均支持 HTTP 和 HTTPS。上传、预检和删除请求使用配置中的协议、主机和端口。GitHub、Imgur、S.EE 的固定 API 和七牛的管理接口使用 HTTPS。
 
 | 插件 | 上传 / 删除协议 | 配置要点 |
 | --- | --- | --- |
-| **S3 兼容** | AWS Signature V4 `PutObject` + `DeleteObject`（含 `x-amz-content-sha256`、`Content-MD5` 与可选 `x-amz-acl`） | 含 bucket 的 HTTPS Endpoint、Region、AK/SK、可选对象 ACL 与临时令牌、公开域名（HTTP/HTTPS） |
+| **S3 兼容** | AWS Signature V4 `PutObject` + `DeleteObject`（含 `x-amz-content-sha256`、`Content-MD5` 与可选 `x-amz-acl`） | 含 bucket 的 HTTP/HTTPS Endpoint、Region、AK/SK、可选对象 ACL 与临时令牌、公开域名（HTTP/HTTPS） |
 | **阿里云 OSS** | OSS4-HMAC-SHA256 `PutObject` + `DeleteObject`（`UNSIGNED-PAYLOAD` + `Content-MD5`） | Bucket Endpoint、Bucket、Region、AK/SK、可选 STS、公开域名 |
 | **腾讯云 COS** | XML API `PutObject` + `DeleteObject`（HMAC-SHA1 + `Content-MD5`） | 含 APPID 的 Bucket Endpoint、SecretId/SecretKey、可选临时令牌、公开域名 |
 | **七牛云 Kodo** | `bucket:key` 限定上传凭证表单上传 + Qiniu V2 管理凭证删除（`rs.qiniuapi.com`） | 区域上传域名、空间名、AK/SK、公开域名 |
 | **S.EE** | `POST /api/v1/file/upload`（`multipart`，原始 API Key `Authorization`） | API Key、可选分享域名；返回接口直链 `data.url` |
 | **Imgur** | `POST /3/image`（`multipart`，仅 `image/*`，`Client-ID` 或 `Bearer`） | Client ID（匿名）或 Access Token（账号） |
 | **GitHub** | Contents API `PUT`（`json-base64`）+ `DELETE`（JSON `message`/`sha`/`branch`），`Bearer` PAT | Owner/Repo/Branch、PAT、可选 jsDelivr/自定义 CDN（保留 `@`） |
-| **兰空图床 Lsky Pro** | Lsky Pro v2 `POST /api/v1/upload` + `DELETE /api/v1/images/{key}`，`Bearer` Token | 站点 HTTPS 根地址、API Token、可选正整数 `strategy_id` |
-| **WebDAV** | RFC 4918 HTTP Basic `PUT` + 可选多级 `MKCOL` 预检（最多 16 级）+ `DELETE` | 目标目录 HTTPS 地址、公开域名、用户名（不可含冒号）/密码 |
-| **自定义 HTTP** | 通用 `POST`/`PUT`，支持 `multipart` / `binary` / `json-base64`、自定义 JSON 头与附加字段 | 接口 HTTPS 地址（允许 query）、可选密文凭据、JSON 路径或 `{{path}}` 模板 |
+| **兰空图床 Lsky Pro** | Lsky Pro v2 `POST /api/v1/upload` + `DELETE /api/v1/images/{key}`，`Bearer` Token | 站点根地址、API Token、可选正整数 `strategy_id` |
+| **WebDAV** | RFC 4918 HTTP Basic `PUT` + 可选多级 `MKCOL` 预检（最多 16 级）+ `DELETE` | 目标目录地址、公开域名、用户名（不可含冒号）/密码 |
+| **自定义 HTTP** | 通用 `POST`/`PUT`，支持 `multipart` / `binary` / `json-base64`、自定义 JSON 头与附加字段 | 接口地址（允许 query）、可选密文凭据、JSON 路径或 `{{path}}` 模板 |
 
 ## 各服务实现依据
 

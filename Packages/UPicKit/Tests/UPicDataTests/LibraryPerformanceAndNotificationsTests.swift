@@ -54,6 +54,63 @@ struct LibraryPerformanceAndNotificationsTests {
         )
     }
 
+    @Test func batchHistoryDeletionCommitsOnceAndPurgesOnlySelectedThumbnails() async throws {
+        let dir = try directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try LibraryStore(directory: dir, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let ids = [UUID(), UUID(), UUID()]
+        var records: [UploadRecord] = []
+        var paths: [URL] = []
+        for id in ids {
+            let name = try await store.writeThumbnail(Data([1, 2, 3]), for: id)
+            paths.append(try store.thumbnailURL(named: name))
+            let record = makeRecord(id: id, thumbnailName: name)
+            records.append(record)
+            try await store.saveRecord(record)
+        }
+        // A second device independently imported the first item.
+        let duplicate = records[0]
+        try store.nativePersistence.transaction { context, _ in
+            let row = NativeRecord()
+            row.id = duplicate.id
+            row.value = try JSONEncoder().encode(duplicate)
+            row.thumbnail = Data([4, 5, 6])
+            context.insert(row)
+        }
+        let before = store.nativePersistence.transactionCount
+        try await store.deleteRecords(ids: [ids[0], ids[1], UUID()], expectedGeneration: generation)
+        #expect(store.nativePersistence.transactionCount == before + 1)
+        #expect(paths.map { FileManager.default.fileExists(atPath: $0.path) } == [false, false, true])
+        try store.nativePersistence.transaction { context, _ in
+            let rows = try context.fetch(FetchDescriptor<NativeRecord>()).filter { $0.id != ids[2] }
+            #expect(rows.count == 3)
+            #expect(rows.allSatisfy { $0.deletedAt != nil && $0.thumbnailPurgedAt != nil && $0.thumbnail == nil })
+        }
+        try await store.saveRecord(duplicate)
+        let reopened = try LibraryStore(directory: dir, allowsCloudSync: false)
+        #expect(try await reopened.snapshot().records.map(\.id) == [ids[2]])
+    }
+
+    @Test func deletingLargeHistorySelectionKeepsOneAtomicCommit() async throws {
+        let dir = try directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try LibraryStore(directory: dir, allowsCloudSync: false)
+        let generation = try await store.accountGeneration()
+        let ids = Set((0..<1_100).map { _ in UUID() })
+        let retained = makeRecord()
+        try store.nativePersistence.transaction { context, _ in
+            for id in ids.union([retained.id]) {
+                let row = NativeRecord()
+                row.id = id
+                row.value = try JSONEncoder().encode(makeRecord(id: id))
+                context.insert(row)
+            }
+        }
+        let before = store.nativePersistence.transactionCount
+        try await store.deleteRecords(ids: ids, expectedGeneration: generation)
+        #expect(store.nativePersistence.transactionCount == before + 1)
+        #expect(try await store.snapshot().records.map(\.id) == [retained.id])
+    }
+
     @Test func snapshotWithGenerationPerformsSingleTransactionAndRecoversPendingReceipts() async throws {
         let dir = try directory(); defer { try? FileManager.default.removeItem(at: dir) }
         let store = try LibraryStore(directory: dir)

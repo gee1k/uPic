@@ -1732,8 +1732,7 @@ struct DestinationEditor: View {
         let previewURL = PluginEndpointComposerEngine.previewURL(
             composer: composer,
             partValues: composerPartValues,
-            fieldValues: values,
-            allowInsecureHTTP: values["allowInsecureHTTP"] == "true"
+            fieldValues: values
         )
         let customBinding = Binding<Bool>(
             get: { !useEndpointComposer },
@@ -2023,7 +2022,7 @@ struct DestinationEditor: View {
                         ? "https://account-id.r2.cloudflarestorage.com"
                         : "https://minio.example.com"
                     TextField(
-                        L10n.tr("HTTPS 地址"),
+                        L10n.tr("服务地址"),
                         text: Binding(get: { apiAddress }, set: { apiAddress = $0; endpointEdited = true }),
                         prompt: Text(verbatim: endpointPlaceholder)
                     )
@@ -2329,8 +2328,7 @@ struct DestinationEditor: View {
                 let composed = try PluginEndpointComposerEngine.compose(
                     composer: composer,
                     partValues: composerPartValues,
-                    fieldValues: submittedValues,
-                    allowInsecureHTTP: submittedValues["allowInsecureHTTP"] == "true"
+                    fieldValues: submittedValues
                 )
                 submittedValues[composer.targetField] = composed
             } catch let issue as PluginEndpointComposerEngine.ValidationError {
@@ -2339,8 +2337,10 @@ struct DestinationEditor: View {
                 throw FieldValidation(fieldID: mappedID, message: issue.message)
             }
         } else if splitEndpoint && (existing == nil || endpointEdited) {
-            let base = try validatedAddress(apiAddress.trimmingCharacters(in: .whitespacesAndNewlines),
-                                            fieldID: "endpoint", label: service.id == "r2" ? L10n.tr("账户 API 地址") : L10n.tr("服务地址"))
+            let base = try Self.validateAddress(
+                apiAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+                fieldID: "endpoint", label: service.id == "r2" ? L10n.tr("账户 API 地址") : L10n.tr("服务地址")
+            )
             let bucket = bucketName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !bucket.isEmpty else { throw FieldValidation(fieldID: "storageBucket", message: L10n.tr("请填写存储桶名称。")) }
             guard bucket.range(of: #"^[a-z0-9][a-z0-9.\-]*$"#, options: .regularExpression) != nil else {
@@ -2367,10 +2367,8 @@ struct DestinationEditor: View {
             // Third-party field semantics belong to their own plugin contract.
             if isOfficialService && pluginID != "app.upic.custom-http"
                 && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
-                if field.id == "endpoint", submittedValues["allowInsecureHTTP"] != "true" {
-                    _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID), allowHTTP: false)
-                } else if field.id == "publicBaseURL" || field.id == "customBaseURL" {
-                    _ = try validatedAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID), allowHTTP: true)
+                if field.id == "endpoint" || field.id == "publicBaseURL" || field.id == "customBaseURL" {
+                    _ = try Self.validateAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID))
                 }
             }
             configuration[field.id] = existing?.configuration[field.id] == raw ? raw : text
@@ -2494,20 +2492,12 @@ struct DestinationEditor: View {
         }
     }
 
-    private func validatedAddress(_ text: String, fieldID: String, label: String, allowHTTP: Bool = false) throws -> URL {
-        try Self.validateAddress(text, fieldID: fieldID, label: label, allowHTTP: allowHTTP)
-    }
-
-    static func validateAddress(_ text: String, fieldID: String, label: String, allowHTTP: Bool = false) throws -> URL {
+    static func validateAddress(_ text: String, fieldID: String, label: String) throws -> URL {
         guard !text.isEmpty else { throw FieldValidation(fieldID: fieldID, message: L10n.tr("请填写\(label)。")) }
-        let allowedSchemes = allowHTTP ? ["https", "http"] : ["https"]
-        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme),
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
               url.host?.isEmpty == false,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
-            let message = allowHTTP
-                ? L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。")
-                : L10n.tr("请填写完整的 HTTPS 地址，不包含账号、密码、查询参数或片段。")
-            throw FieldValidation(fieldID: fieldID, message: message)
+            throw FieldValidation(fieldID: fieldID, message: L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。"))
         }
         do { try PluginNetworkPolicy.validateResultURL(text) }
         catch {

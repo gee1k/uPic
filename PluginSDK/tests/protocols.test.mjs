@@ -155,7 +155,7 @@ test('URL encoding preserves slashes, percent literals, Unicode and repeated sep
   assert.equal(sdk.target('https://example.com:9443/bucket', 'a.png').host, 'example.com:9443');
   assert.equal(sdk.target('https://example.com/bucket', '图片 文件/重命名 +%2F%5C%25?#.png').url,
     'https://example.com/bucket/%E5%9B%BE%E7%89%87%20%E6%96%87%E4%BB%B6/%E9%87%8D%E5%91%BD%E5%90%8D%20%2B%252F%255C%2525%3F%23.png');
-  for (const base of ['http://example.com', 'https://user@example.com', 'https://example.com?x=1', 'https://example.com/#x',
+  for (const base of ['ftp://example.com', 'https://user@example.com', 'https://example.com?x=1', 'https://example.com/#x',
     'https://example.com/../x', 'https://example.com/%2E%2e/x', 'https://example.com:99999', 'https://example.com/\r\nx']) {
     assert.throws(() => sdk.target(base, 'a.png'));
   }
@@ -766,12 +766,64 @@ test('S3 supports optional canned ACL overrides signed with SigV4 while defaulti
   }
 });
 
-test('official plugins allow HTTP public access URLs while keeping upload endpoints HTTPS', async () => {
-  assert.equal(sdk.target('http://CDN.Example:80/images', 'a b.png', { allowHTTP: true }).url, 'http://cdn.example/images/a%20b.png');
-  assert.equal(sdk.target('http://cdn.example:8080/images', 'a.png', { allowHTTP: true }).url, 'http://cdn.example:8080/images/a.png');
-  assert.equal(sdk.target('http://cdn.example:443/images', 'a.png', { allowHTTP: true }).url, 'http://cdn.example:443/images/a.png');
-  assert.throws(() => sdk.target('http://cdn.example/images', 'a.png'));
-  assert.throws(() => sdk.target('ftp://cdn.example/images', 'a.png', { allowHTTP: true }));
+test('S3 signs HTTP PUT and DELETE for the configured host and port', async () => {
+  const plugin = await load('s3');
+  for (const [base, host] of [['http://192.168.1.10:9000', '192.168.1.10:9000'],
+    ['http://Storage.Example:80', 'storage.example'], ['http://minio.local:443', 'minio.local:443']]) {
+    const upload = context();
+    upload.config.endpoint = base + '/photos';
+    const deletion = deleteContext({ config: upload.config });
+    const put = plugin.prepareUpload(upload);
+    const remove = plugin.prepareDelete(deletion);
+    assert.equal(put.url, 'http://' + host + '/photos/folder/%E7%85%A7%E7%89%87%20%2B%25.png');
+    assert.equal(remove.url, put.url);
+    assert.equal(put.headers.host, host);
+    assert.equal(remove.headers.host, host);
+    assert.match(put.headers.authorization, /^AWS4-HMAC-SHA256 /);
+    assert.match(remove.headers.authorization, /^AWS4-HMAC-SHA256 /);
+    assert.ok(put.resultURL.startsWith('https://cdn.example/'));
+  }
+  for (const endpoint of ['ftp://host/bucket', 'http://user:password@host/bucket', 'http://host/bucket?x=1',
+    'http://host/bucket#fragment', 'http://host:90000/bucket']) {
+    const ctx = context();
+    ctx.config.endpoint = endpoint;
+    assert.throws(() => plugin.prepareUpload(ctx));
+    assert.throws(() => plugin.prepareDelete(deleteContext({ config: ctx.config })));
+  }
+});
+
+test('every configurable provider uses the chosen HTTP origin for its storage requests', async () => {
+  const origin = 'http://storage.example.com:8080';
+  const paths = { s3: '/bucket', oss: '', cos: '', qiniu: '', webdav: '/dav', lsky: '/site', 'custom-http': '/upload?dir=a%2Fb' };
+  for (const name of plugins) {
+    const manifest = JSON.parse(await readFile(new URL(name + '/manifest.json', root), 'utf8'));
+    if (!manifest.endpointFields.length) continue;
+    assert.ok(Object.hasOwn(paths, name), name);
+    const plugin = await load(name);
+    const ctx = context();
+    ctx.config.endpoint = origin + paths[name];
+    const upload = plain(plugin.prepareUpload(ctx));
+    assert.equal(new URL(upload.url).origin, origin, name);
+    if (name === 'custom-http') assert.equal(upload.url, ctx.config.endpoint);
+    if (name === 'lsky') assert.equal(upload.url, origin + '/site/api/v1/upload');
+    if (name === 'webdav') assert.deepEqual(upload.preflight.map(step => step.url), [origin + '/dav/folder/']);
+    if (typeof plugin.prepareDelete === 'function') {
+      const deletion = plugin.prepareDelete(deleteContext({ config: ctx.config }));
+      assert.equal(new URL(deletion.url).origin, name === 'qiniu' ? 'https://rs.qiniuapi.com' : origin, name);
+    }
+    for (const invalid of ['ftp://storage.example', 'http://user@storage.example', 'http://storage.example:65536', 'http://storage.example/#fragment']) {
+      ctx.config.endpoint = invalid;
+      assert.throws(() => plugin.prepareUpload(ctx), name + ': ' + invalid);
+    }
+  }
+});
+
+test('official plugins allow HTTP public URLs independently of their upload scheme', async () => {
+  assert.equal(sdk.target('http://CDN.Example:80/images', 'a b.png').url, 'http://cdn.example/images/a%20b.png');
+  assert.equal(sdk.target('http://cdn.example:8080/images', 'a.png').url, 'http://cdn.example:8080/images/a.png');
+  assert.equal(sdk.target('http://cdn.example:443/images', 'a.png').url, 'http://cdn.example:443/images/a.png');
+  assert.throws(() => sdk.target('http://cdn.example/images', 'a.png', { allowHTTP: false }));
+  assert.throws(() => sdk.target('ftp://cdn.example/images', 'a.png'));
 
   for (const name of ['s3', 'oss', 'cos', 'qiniu', 'webdav']) {
     const plugin = await load(name);
@@ -781,10 +833,6 @@ test('official plugins allow HTTP public access URLs while keeping upload endpoi
     assert.equal(prepared.resultURL, 'http://cdn.example:8080/images/folder/%E7%85%A7%E7%89%87%20%2B%25.png', `${name}: HTTP publicBaseURL`);
     const finishRes = name === 'qiniu' ? response({ key: ctx.objectKey, hash: 'etag' }) : response('');
     assert.equal(plain(plugin.finishUpload({ ...ctx, prepared, response: finishRes })).url, prepared.resultURL, `${name}: finish HTTP URL`);
-
-    const insecureUpload = context();
-    insecureUpload.config.endpoint = 'http://upload.example.com/bucket';
-    assert.throws(() => plugin.prepareUpload(insecureUpload), /HTTPS/, `${name}: upload endpoint still requires HTTPS`);
   }
 
   const github = await load('github');

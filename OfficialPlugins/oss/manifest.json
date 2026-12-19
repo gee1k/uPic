@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "sdkVersion": 2,
   "publisher": "uPic",
   "entry": "plugin.js",
@@ -14,7 +14,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://my-bucket.oss-cn-hangzhou.aliyuncs.com",
-      "help": "存储桶 HTTPS 访问域名（不含路径）。"
+      "help": "存储桶访问地址（不含路径）。"
     },
     {
       "id": "bucket",

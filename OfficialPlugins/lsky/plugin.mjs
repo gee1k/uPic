@@ -4,7 +4,7 @@ import { deleteJSONResponse, encode, encodePath, endpoint, expectStatus, field, 
 /**
  * Resolve the Lsky Pro v2 API v1 base URL from the configured site root.
  * Accepts optional subpath deployments and strips accidental /api/v1(/upload) suffixes.
- * @param {string} rawBase Configured HTTPS base URL.
+ * @param {string} rawBase Configured HTTP or HTTPS base URL.
  * @returns {string} Canonical API v1 base URL without a trailing slash.
  */
 function apiBase(rawBase) {
@@ -51,7 +51,7 @@ export function prepareUpload(ctx) {
 /**
  * Confirm Lsky Pro v2 upload success and return the public image URL plus server-assigned key.
  * @param {import('@upic/plugin-sdk').UPicFinishContext} ctx Original task, prepared request, and response.
- * @returns {import('@upic/plugin-sdk').UPicResult} Public HTTPS URL and optional Lsky image key.
+ * @returns {import('@upic/plugin-sdk').UPicResult} Public HTTP or HTTPS URL and optional Lsky image key.
  * @throws {Error} For HTTP/JSON errors, status !== true, or invalid URL; never echoes raw body.
  */
 export function finishUpload(ctx) {

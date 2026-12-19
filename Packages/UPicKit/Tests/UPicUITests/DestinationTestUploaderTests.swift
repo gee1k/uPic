@@ -107,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/status/"):
             code = int(self.path.split("/")[2])
             self.reply(code, {"error": f"http {code}"})
+        elif self.path == "/site/api/v1/upload":
+            self.reply(200, {"status": True, "data": {"url": "http://cdn.example.invalid/pixel.png", "key": "pixel"}})
         else:
             self.reply(200, {"url": "https://cdn.example.invalid/uploaded/pixel.png"})
 
@@ -114,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
         self.record()
         if self.path.startswith("/reject-delete/"):
             self.reply(403, {"error": "delete forbidden"})
+        elif self.path == "/site/api/v1/images/pixel":
+            self.reply(200, {"status": True})
         else:
             self.reply(200, {"deleted": True})
 
@@ -234,6 +238,82 @@ struct DestinationTestUploaderTests {
         #expect(image.height == 1)
     }
 
+    @MainActor @Test func officialMinIOUsesTypedHTTPOriginForTestUploadAndCleanup() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("UPicMinIO-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = try await TestUploadLoopbackServer(root: root)
+        defer { server.stop() }
+        var repository = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { repository.deleteLastPathComponent() }
+        let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"),
+                                        bundledDirectories: [repository.appendingPathComponent("OfficialPlugins/s3")])
+        let plugin = try await catalog.package(id: "app.upic.s3")
+        let composer = try #require(plugin.manifest.presets?.first { $0.id == "minio" }?.endpointComposer)
+        let parts = ["apiAddress": server.origin, "storageBucket": "photos"]
+        let endpoint = try PluginEndpointComposerEngine.compose(composer: composer, partValues: parts, fieldValues: [:])
+        #expect(endpoint == server.origin + "/photos")
+        #expect(PluginEndpointComposerEngine.previewURL(composer: composer, partValues: parts, fieldValues: [:]) == endpoint)
+        #expect(PluginEndpointComposerEngine.decompose(endpoint: endpoint, composer: composer)?.partValues == parts)
+        _ = try DestinationEditor.validateAddress(endpoint, fieldID: "endpoint", label: "上传地址")
+        let draft = Destination(name: "MinIO", pluginID: plugin.manifest.id, configuration: [
+            "endpoint": endpoint, "publicBaseURL": endpoint, "region": "us-east-1",
+            "accessKey": "test-access", "secretKey": "test-secret"
+        ], fileSaveOptions: FileSaveOptions(directoryMode: .root, nameMode: .original))
+        let outcome = try await DestinationTestUploader(catalog: catalog).testUpload(destination: draft, plugin: plugin)
+        #expect(outcome.cleanup == .cleanedUp)
+        #expect(outcome.uploadedURL == endpoint + "/" + outcome.objectKey)
+        let events = try await server.events()
+        #expect(events.map(\.method) == ["PUT", "DELETE"])
+        #expect(events.allSatisfy { $0.path == "/photos/" + outcome.objectKey })
+        #expect(events.allSatisfy { $0.authorization?.hasPrefix("AWS4-HMAC-SHA256 ") == true })
+        #expect(events.first?.bodyData == DestinationTestUploader.samplePNGData)
+    }
+
+    @Test(arguments: ["webdav", "custom-http", "lsky", "oss", "cos"])
+    func officialPluginsSendRequestsToConfiguredHTTPServer(slug: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("UPicHTTP-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = try await TestUploadLoopbackServer(root: root)
+        defer { server.stop() }
+        var repository = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { repository.deleteLastPathComponent() }
+        let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"),
+                                        bundledDirectories: [repository.appendingPathComponent("OfficialPlugins/\(slug)")])
+        let plugin = try await catalog.package(id: "app.upic.\(slug)")
+        let config: [String: String]
+        switch slug {
+        case "webdav":
+            config = ["endpoint": server.origin + "/dav", "publicBaseURL": server.origin + "/dav",
+                      "username": "test", "password": "test"]
+        case "custom-http":
+            config = ["endpoint": server.origin + "/upload?path=a%2Fb", "responseURLTemplate": "url"]
+        case "lsky":
+            config = ["endpoint": server.origin + "/site", "token": "test"]
+        default:
+            config = ["endpoint": server.origin, "publicBaseURL": server.origin, "bucket": "photos",
+                      "accessKey": "test", "secretKey": "test"]
+        }
+        let draft = Destination(name: slug, pluginID: plugin.manifest.id, configuration: config,
+                                fileSaveOptions: FileSaveOptions(directoryMode: .root, nameMode: .original))
+        let outcome = try await DestinationTestUploader(catalog: catalog).testUpload(destination: draft, plugin: plugin)
+        let events = try await server.events()
+        #expect(outcome.cleanup == (slug == "custom-http" ? .notSupported : .cleanedUp))
+        switch slug {
+        case "custom-http":
+            #expect(events.map(\.method) == ["POST"])
+            #expect(events.first?.path == "/upload?path=a%2Fb")
+        case "lsky":
+            #expect(events.map(\.method) == ["POST", "DELETE"])
+            #expect(events.map(\.path) == ["/site/api/v1/upload", "/site/api/v1/images/pixel"])
+        default:
+            #expect(events.map(\.method) == ["PUT", "DELETE"])
+            #expect(events.allSatisfy { $0.path == (slug == "webdav" ? "/dav/" : "/") + outcome.objectKey })
+            #expect(events.first?.bodyData == DestinationTestUploader.samplePNGData)
+        }
+    }
+
     @Test func successWithRemoteDeleteAutomaticallyCleansUpTestFile() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("UPicDestTest-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -285,7 +365,7 @@ struct DestinationTestUploaderTests {
         let draft = Destination(
             name: "Unsaved Draft",
             pluginID: pkg.manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "draft-secret"],
+            configuration: ["endpoint": server.origin, "token": "draft-secret"],
             fileSaveOptions: FileSaveOptions(directoryMode: .root, nameMode: .original)
         )
 
@@ -344,7 +424,7 @@ struct DestinationTestUploaderTests {
         let draft = Destination(
             name: "S.EE Style",
             pluginID: pkg.manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "apiKey": "key-xyz"],
+            configuration: ["endpoint": server.origin, "apiKey": "key-xyz"],
             urlSuffix: "?style=thumb"
         )
 
@@ -401,7 +481,7 @@ struct DestinationTestUploaderTests {
         let draft = Destination(
             name: "JSON + MKCOL",
             pluginID: pkg.manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "tok"]
+            configuration: ["endpoint": server.origin, "token": "tok"]
         )
 
         let outcome = try await DestinationTestUploader(catalog: catalog).testUpload(destination: draft, plugin: pkg)
@@ -461,7 +541,7 @@ struct DestinationTestUploaderTests {
         let draft = Destination(
             name: "Write Only Token",
             pluginID: pkg.manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "token": "write-only"]
+            configuration: ["endpoint": server.origin, "token": "write-only"]
         )
 
         let outcome = try await DestinationTestUploader(catalog: catalog).testUpload(destination: draft, plugin: pkg)
@@ -510,7 +590,7 @@ struct DestinationTestUploaderTests {
             let draft = Destination(
                 name: "HTTP \(code)",
                 pluginID: pkg.manifest.id,
-                configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true", "statusCode": "\(code)"]
+                configuration: ["endpoint": server.origin, "statusCode": "\(code)"]
             )
             do {
                 _ = try await uploader.testUpload(destination: draft, plugin: pkg)
@@ -593,7 +673,7 @@ struct DestinationTestUploaderTests {
         let draft = Destination(
             name: "Slow",
             pluginID: pkg.manifest.id,
-            configuration: ["endpoint": server.origin, "allowInsecureHTTP": "true"]
+            configuration: ["endpoint": server.origin]
         )
 
         let uploader = DestinationTestUploader(catalog: catalog)

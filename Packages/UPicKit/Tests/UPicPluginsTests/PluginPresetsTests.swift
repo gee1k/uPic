@@ -178,6 +178,17 @@ import UPicLocalization
         )
         try PackageValidation.manifest(base)
 
+        var custom = base
+        custom.endpointComposer?.template = "http://upload-{region}.example.com:8080"
+        try PackageValidation.manifest(custom)
+        let httpComposer = try #require(custom.endpointComposer)
+        let values = ["region": "cn-hangzhou"]
+        let url = try PluginEndpointComposerEngine.compose(composer: httpComposer, partValues: [:], fieldValues: values)
+        #expect(url == "http://upload-cn-hangzhou.example.com:8080")
+        #expect(PluginEndpointComposerEngine.decompose(endpoint: url, composer: httpComposer)?.fieldValues == values)
+        custom.endpointComposer?.template = "ftp://upload-{region}.example.com"
+        #expect(throws: PluginFailure.self) { try PackageValidation.manifest(custom) }
+
         // Older host without config.presets rejects it.
         #expect(throws: PluginFailure.unsupportedCapabilities(["config.presets"])) {
             try PluginHostCompatibility.validate(

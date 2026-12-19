@@ -49,7 +49,7 @@ export function prepareUpload(ctx) {
     secretKey: secret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
     idempotent: true, expiresAt: ctx.nowSeconds + 900,
-    resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey, { allowHTTP: true }).url };
+    resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
 
 /**

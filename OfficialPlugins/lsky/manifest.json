@@ -1,7 +1,7 @@
 {
   "id": "app.upic.lsky",
   "name": "兰空图床（Lsky Pro）",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "sdkVersion": 2,
   "publisher": "uPic",
   "description": "自建兰空图床（v2）",
@@ -28,7 +28,7 @@
       "type": "text",
       "required": true,
       "placeholder": "https://img.example.com",
-      "help": "站点 HTTPS 根地址（不含 /api/v1/upload）。"
+      "help": "站点根地址（不含 /api/v1/upload）。"
     },
     {
       "id": "token",

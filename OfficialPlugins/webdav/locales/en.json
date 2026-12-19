@@ -3,7 +3,7 @@
   "plugin.description": "Connect any WebDAV server",
   "fields.endpoint.label": "WebDAV Endpoint",
   "fields.endpoint.placeholder": "https://dav.example.com/dav/uploads",
-  "fields.endpoint.help": "Full HTTPS URL of the target WebDAV directory.",
+  "fields.endpoint.help": "Full HTTP or HTTPS URL of the target WebDAV directory.",
   "fields.publicBaseURL.label": "Public URL",
   "fields.publicBaseURL.placeholder": "https://cdn.example.com/uploads",
   "fields.publicBaseURL.help": "Public or CDN base URL (HTTP or HTTPS).",
