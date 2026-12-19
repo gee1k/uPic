@@ -3,6 +3,9 @@ import SwiftUI
 import WidgetKit
 
 struct UPicUploadLiveActivity: Widget {
+    // Keep the icon and progress bar inside the expanded island’s rounded corners.
+    private static let expandedHorizontalInset: CGFloat = 12
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: UPicUploadActivityAttributes.self) { context in
             LockScreenUploadBannerView(
@@ -15,25 +18,17 @@ struct UPicUploadLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
                         UPicWidgetAppIconTile(
-                            size: 36,
+                            size: 32,
                             badgeSymbol: terminalBadgeSymbol(for: context.state.phase),
                             badgeColor: dynamicIslandTintColor(for: context.state.phase),
                             onDarkSurface: true
                         )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: "uPic")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            if let destination = formattedDestinationLabel(context.attributes.destinationName) {
-                                Text(destination)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
+                        Text(verbatim: "uPic")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
                     }
-                    .padding(.leading, 4)
+                    .padding(.leading, Self.expandedHorizontalInset)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -54,9 +49,11 @@ struct UPicUploadLiveActivity: Widget {
                             .font(.caption2.monospacedDigit().weight(.medium))
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.trailing, 4)
+                    .padding(.trailing, Self.expandedHorizontalInset)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    let destination = formattedDestinationLabel(context.attributes.destinationName)
+                    let filename = context.state.currentFilename
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Text(context.state.summaryText)
@@ -68,12 +65,22 @@ struct UPicUploadLiveActivity: Widget {
                                 CopiedLinkCapsule(onDarkSurface: true)
                             }
                         }
-                        if !context.state.currentFilename.isEmpty {
-                            Text(context.state.currentFilename)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                        if destination != nil || !filename.isEmpty {
+                            HStack(spacing: 5) {
+                                if let destination {
+                                    Text(destination)
+                                    if !filename.isEmpty {
+                                        Text("·")
+                                    }
+                                }
+                                if !filename.isEmpty {
+                                    Text(filename)
+                                        .truncationMode(.middle)
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         }
                         UPicUploadProgressBar(
                             progress: context.state.clampedProgress,
@@ -81,8 +88,8 @@ struct UPicUploadLiveActivity: Widget {
                             onDarkSurface: true
                         )
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 4)
+                    .padding(.horizontal, Self.expandedHorizontalInset)
+                    .padding(.bottom, 8)
                 }
             } compactLeading: {
                 UPicWidgetAppIconTile(size: 21, onDarkSurface: true)
