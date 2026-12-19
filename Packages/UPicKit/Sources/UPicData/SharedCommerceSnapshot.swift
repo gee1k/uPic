@@ -3,7 +3,8 @@ import Security
 
 /// A device-local result of the containing application's verified StoreKit
 /// scan or transaction event. Share extensions consume this state rather than
-/// calling StoreKit. This value is never an independent proof of ownership.
+/// calling StoreKit. Only a previously verified direct purchase can bridge
+/// a missing transaction on this device.
 public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
     public enum Platform: String, Codable, Sendable { case macOS, iOS }
 
@@ -15,11 +16,30 @@ public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
     /// it must not survive refunds indefinitely without a containing-app check.
     public static let permanentFreshness: TimeInterval = 30 * 86_400
 
+    /// Independent of publication time. A trial event, a cold start, or an
+    /// empty refresh must never renew this timestamp.
+    public struct DirectPurchase: Codable, Equatable, Sendable {
+        public let verifiedAt: Date
+        public let environment: String
+
+        public init(verifiedAt: Date, environment: String) {
+            self.verifiedAt = verifiedAt
+            self.environment = environment
+        }
+
+        public func isFresh(at now: Date, latestSeen: Date) -> Bool {
+            verifiedAt.timeIntervalSince1970 > 0 && verifiedAt <= now
+                && max(now, latestSeen).timeIntervalSince(verifiedAt) < SharedCommerceSnapshot.permanentFreshness
+        }
+    }
+
     public let schemaVersion: Int
     public let platform: Platform
     public let productID: String
     public let trialProductID: String
     public let isPro: Bool
+    /// Older snapshots do not distinguish direct purchases from other grants.
+    public let directPurchase: DirectPurchase?
     public let trialStartedAt: Date?
     public let hasActiveTrialTransaction: Bool
     public let latestSeen: Date
@@ -30,12 +50,13 @@ public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
     /// is a receipt: only verified main-app StoreKit results may be published.
     public init(platform: Platform, productID: String, trialProductID: String,
                 isPro: Bool, trialStartedAt: Date?, hasActiveTrialTransaction: Bool,
-                latestSeen: Date, verifiedAt: Date) {
+                latestSeen: Date, verifiedAt: Date, directPurchase: DirectPurchase? = nil) {
         schemaVersion = Self.currentSchemaVersion
         self.platform = platform; self.productID = productID; self.trialProductID = trialProductID
         self.isPro = isPro; self.trialStartedAt = trialStartedAt
         self.hasActiveTrialTransaction = hasActiveTrialTransaction
         self.latestSeen = latestSeen; self.verifiedAt = verifiedAt
+        self.directPurchase = directPurchase
     }
 
     /// Validate before consuming a decoded snapshot. Platform and product IDs
@@ -48,6 +69,11 @@ public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
               now.timeIntervalSince1970.isFinite, verifiedAt.timeIntervalSince1970.isFinite,
               latestSeen.timeIntervalSince1970.isFinite, verifiedAt.timeIntervalSince1970 > 0,
               latestSeen >= verifiedAt, verifiedAt <= now else { throw SharedCommerceError.invalidSnapshot }
+        if let directPurchase {
+            guard isPro, !directPurchase.environment.isEmpty,
+                  directPurchase.verifiedAt.timeIntervalSince1970 > 0,
+                  directPurchase.verifiedAt <= verifiedAt else { throw SharedCommerceError.invalidSnapshot }
+        }
         if let trialStartedAt {
             guard trialStartedAt.timeIntervalSince1970.isFinite, trialStartedAt.timeIntervalSince1970 > 0,
                   trialStartedAt <= latestSeen else { throw SharedCommerceError.invalidSnapshot }
@@ -62,15 +88,20 @@ public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
     /// Invalid or stale values fail closed even if called without store loading.
     public func remainingTrialDays(at now: Date = .now) -> Int {
         guard (try? validate(platform: platform, productID: productID, trialProductID: trialProductID, now: now)) != nil,
+              max(now, latestSeen).timeIntervalSince(verifiedAt) < Self.trialFreshness,
               hasActiveTrialTransaction, let trialStartedAt else { return 0 }
         let seconds = trialStartedAt.addingTimeInterval(Self.trialDuration).timeIntervalSince(max(now, latestSeen))
         guard seconds.isFinite, seconds > 0 else { return 0 }
         return Int(ceil(min(Self.trialDuration, seconds) / 86_400))
     }
 
-    public func canUpload(at now: Date = .now) -> Bool {
+    public func hasPro(at now: Date = .now) -> Bool {
         guard (try? validate(platform: platform, productID: productID, trialProductID: trialProductID, now: now)) != nil else { return false }
-        return isPro || remainingTrialDays(at: now) > 0
+        return isPro && (directPurchase?.isFresh(at: now, latestSeen: latestSeen) ?? true)
+    }
+
+    public func canUpload(at now: Date = .now) -> Bool {
+        hasPro(at: now) || remainingTrialDays(at: now) > 0
     }
 }
 

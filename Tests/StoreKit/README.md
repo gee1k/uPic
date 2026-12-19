@@ -52,7 +52,7 @@ pressing a purchase button, rather than infer it from the runner's product looku
 
 ## Current functional coverage
 
-The shared 15-case suite covers no-purchase preflight, direct permanent purchase,
+The shared 18-case suite covers no-purchase preflight, direct permanent purchase,
 permanent restore/refund, explicit trial acquisition, restored original trial
 time, expiry without restart followed by upgrade, revoked trial, cancelled trial
 and retry, pending approval, 20 concurrent post-refund refreshes, and independent
@@ -63,8 +63,14 @@ query Apple's current ownership rather than receive replayed hub state.
 The reader tests use the signed host's real shared access group and a random
 service; they do not replace separate-process Share Extension acceptance.
 The suite checks verified `.xcode` transactions, not only a local UI flag.
-Pure policy tests cover exact 7 × 24-hour
-expiry, last-observed time, malformed dates, and product identity/type boundaries.
+After a verified direct purchase, clearing only the test session's history
+models a missing record on the same device. The app and Share retain access
+for up to 30 days from the last verification. Relaunch and an empty restore
+must leave the deadline unchanged. Test a new vault, a missing trial, a refund
+while closed, and a subsequent successful restore separately. This simulates
+the StoreKit result, not a switch between two real Apple Accounts.
+Pure policy tests cover the exact 7- and 30-day boundaries, clock rollback,
+ownership type, mismatched environments and older snapshots without purchase evidence.
 
 Current engineering and release status is recorded in
 [project status](../../docs/STATUS.md).

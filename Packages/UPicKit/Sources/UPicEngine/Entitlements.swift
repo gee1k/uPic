@@ -31,6 +31,19 @@ enum EntitlementPolicy {
             && revocationDate == nil && expirationDate == nil
     }
 
+    static func directPurchase(ownership: Transaction.OwnershipType, environment: AppStore.Environment,
+                               now: Date = .now) -> SharedCommerceSnapshot.DirectPurchase? {
+        guard ownership == .purchased else { return nil }
+        return .init(verifiedAt: now, environment: environment.rawValue)
+    }
+
+    static func cachedPurchase(in snapshot: SharedCommerceSnapshot?, environment: AppStore.Environment?,
+                               now: Date = .now) -> SharedCommerceSnapshot.DirectPurchase? {
+        guard let snapshot, let purchase = snapshot.directPurchase, snapshot.hasPro(at: now),
+              purchase.environment == environment?.rawValue else { return nil }
+        return purchase
+    }
+
     /// Only the configured, verified non-consumable can establish a trial.
     /// Its original acquisition time is preserved on restore and repurchase.
     static func trialPurchaseDate(productID: String, expectedProductID: String,
@@ -62,6 +75,7 @@ enum EntitlementPolicy {
               previous.productID == candidate.productID,
               previous.trialProductID == candidate.trialProductID,
               previous.isPro == candidate.isPro,
+              previous.directPurchase == candidate.directPurchase,
               previous.trialStartedAt == candidate.trialStartedAt,
               previous.hasActiveTrialTransaction == candidate.hasActiveTrialTransaction else {
             return true
@@ -93,11 +107,18 @@ enum EntitlementPolicy {
     private var lastCompletedScanAt: ContinuousClock.Instant?
     private var extensionSnapshot: SharedCommerceSnapshot?
     public var isExtensionReader: Bool { source == .sharedSnapshot }
-    public private(set) var isPro = false {
-        didSet {
-            // A pending approval may arrive after the purchase sheet closed.
-            if isPro { clearMessage() }
-        }
+    private var directPurchase: SharedCommerceSnapshot.DirectPurchase?
+    public var isUsingPurchaseGrace: Bool {
+        !isExtensionReader && !hasPermanentTransaction && !hasLegacyMacPro
+            && directPurchase?.isFresh(at: .now, latestSeen: latestSeen) == true
+    }
+    public var purchaseGraceEnd: Date? {
+        guard isUsingPurchaseGrace else { return nil }
+        return directPurchase?.verifiedAt.addingTimeInterval(SharedCommerceSnapshot.permanentFreshness)
+    }
+    public var isPro: Bool {
+        if isExtensionReader { return extensionSnapshot?.hasPro() ?? false }
+        return hasPermanentTransaction || hasLegacyMacPro || isUsingPurchaseGrace
     }
     public private(set) var trialStartedAt: Date?
     public private(set) var products: [Product] = []
@@ -247,16 +268,20 @@ enum EntitlementPolicy {
         guard !Task.isCancelled else { return false }
         startObservingTransactions()
         let revision = entitlementRevision
-        var currentPro = false
+        var currentPro: Transaction?
+        var hasProRecord = false
         var legacyPro = false
         var currentTrialDate: Date?
         var firstTrialOriginalID: UInt64?
         var trialSignedDate = Date.distantPast
         for await result in Transaction.currentEntitlements {
+            // An unverified or otherwise ineligible record can block fallback,
+            // but must never grant or renew access.
+            if result.unsafePayloadValue.productID == productID { hasProRecord = true }
             if case .verified(let transaction) = result,
                EntitlementPolicy.grantsPermanentPro(productID: transaction.productID, expectedProductID: productID,
                    productType: transaction.productType, revocationDate: transaction.revocationDate,
-                   expirationDate: transaction.expirationDate) { currentPro = true }
+                   expirationDate: transaction.expirationDate) { currentPro = transaction }
             if case .verified(let transaction) = result,
                transaction.revocationDate == nil, transaction.expirationDate == nil,
                let date = trialDate(transaction) {
@@ -271,6 +296,9 @@ enum EntitlementPolicy {
         // trial cannot make the app advertise a brand-new seven-day period.
         var firstTrialDate = currentTrialDate
         for await result in Transaction.all {
+            // Refunded transactions disappear from currentEntitlements. Also
+            // check history when the app was closed during a revocation.
+            if result.unsafePayloadValue.productID == productID { hasProRecord = true }
             if case .verified(let transaction) = result, let date = trialDate(transaction) {
                 if firstTrialDate == nil || date < firstTrialDate! {
                     firstTrialOriginalID = transaction.originalID
@@ -281,6 +309,7 @@ enum EntitlementPolicy {
                 firstTrialDate = min(firstTrialDate ?? date, date)
             }
         }
+        let previous = hasProRecord ? nil : try? loadSnapshotHandler(.now)
         #if os(macOS)
         // Only a verified app transaction can grant legacy ownership. Sandbox's
         // fixed original version (1.0) is not evidence of a real paid acquisition.
@@ -294,11 +323,23 @@ enum EntitlementPolicy {
            EntitlementPolicy.grantsLegacyMacPro(originalVersion: app.originalAppVersion, environment: app.environment) {
             legacyPro = true
         }
+        #else
+        // Read the signed app environment only for an existing cache entry.
+        // In particular, a TestFlight purchase cannot unlock an App Store build.
+        let appResult = previous?.directPurchase == nil ? nil : try? await AppTransaction.shared
         #endif
         guard !Task.isCancelled, entitlementRevision == revision else { return false }
-        hasPermanentTransaction = currentPro
+        hasPermanentTransaction = currentPro != nil
         hasLegacyMacPro = legacyPro
-        isPro = currentPro || legacyPro
+        if let currentPro {
+            directPurchase = EntitlementPolicy.directPurchase(ownership: currentPro.ownershipType,
+                                                              environment: currentPro.environment)
+        } else if !legacyPro, case .verified(let app) = appResult {
+            directPurchase = EntitlementPolicy.cachedPurchase(in: previous, environment: app.environment)
+        } else {
+            directPurchase = nil
+        }
+        if hasPermanentTransaction || hasLegacyMacPro { clearMessage() }
         trialStartedAt = firstTrialDate
         hasActiveTrialTransaction = currentTrialDate != nil
         if let firstTrialOriginalID {
@@ -306,6 +347,7 @@ enum EntitlementPolicy {
             // a floor; the local cache only guards observed clock rollback.
             recordTrialClock(originalID: firstTrialOriginalID, signedDate: trialSignedDate)
         } else { latestSeen = .distantPast }
+        if directPurchase != nil, let previous { latestSeen = max(latestSeen, previous.latestSeen) }
         publishSharedSnapshot()
         return true
     }
@@ -315,8 +357,7 @@ enum EntitlementPolicy {
     }
     /// A verified purchase result/update is ownership evidence in its own right.
     /// Commit it before finishing; StoreKit's query cache can lag the event.
-    /// A later explicit refresh replaces this state with the current account's
-    /// full snapshot. No event overlay is persisted or merged across accounts.
+    /// Revocation immediately replaces the saved purchase, including for Share.
     func acceptVerifiedTransaction(_ transaction: Transaction) -> Bool {
         guard !isExtensionReader else { return false }
         guard transaction.productType == .nonConsumable,
@@ -327,7 +368,9 @@ enum EntitlementPolicy {
                 productID: transaction.productID, expectedProductID: productID,
                 productType: transaction.productType, revocationDate: transaction.revocationDate,
                 expirationDate: transaction.expirationDate)
-            isPro = hasPermanentTransaction || hasLegacyMacPro
+            directPurchase = hasPermanentTransaction ? EntitlementPolicy.directPurchase(
+                ownership: transaction.ownershipType, environment: transaction.environment) : nil
+            if hasPermanentTransaction { clearMessage() }
         } else if let date = trialDate(transaction) {
             trialStartedAt = min(trialStartedAt ?? date, date)
             hasActiveTrialTransaction = transaction.revocationDate == nil && transaction.expirationDate == nil
@@ -343,7 +386,8 @@ enum EntitlementPolicy {
         let snapshot = SharedCommerceSnapshot(platform: sharedCommerceStore.platform,
             productID: productID, trialProductID: trialProductID, isPro: isPro,
             trialStartedAt: trialStartedAt, hasActiveTrialTransaction: hasActiveTrialTransaction,
-            latestSeen: max(latestSeen, verifiedAt), verifiedAt: verifiedAt)
+            latestSeen: max(latestSeen, verifiedAt), verifiedAt: verifiedAt,
+            directPurchase: isPro ? directPurchase : nil)
         if lastPublishedSnapshot == nil {
             lastPublishedSnapshot = try? loadSnapshotHandler(verifiedAt)
         }
@@ -354,20 +398,23 @@ enum EntitlementPolicy {
             try publishSnapshotHandler(snapshot)
             lastPublishedSnapshot = snapshot
         } catch {
+            if !isPro {
+                // If replacement fails, do not leave a refunded grant available
+                // to a subsequent launch or the extension.
+                try? sharedCommerceStore.clear()
+                lastPublishedSnapshot = nil
+            }
             Logger(subsystem: "com.svend.uPic", category: "Commerce")
                 .error("Unable to publish verified purchase state to shared Keychain")
         }
     }
     private func refreshSharedSnapshot() {
         extensionSnapshot = nil
-        isPro = false; hasPermanentTransaction = false; hasLegacyMacPro = false
         trialStartedAt = nil; hasActiveTrialTransaction = false
         do {
             guard let snapshot = try loadSnapshotHandler(.now) else { return }
             extensionSnapshot = snapshot
             message = nil
-            isPro = snapshot.isPro
-            hasPermanentTransaction = snapshot.isPro
             trialStartedAt = snapshot.trialStartedAt
             hasActiveTrialTransaction = snapshot.hasActiveTrialTransaction
             latestSeen = max(snapshot.latestSeen, .now)
@@ -474,13 +521,14 @@ enum EntitlementPolicy {
             // On a freshly set up Mac, AppTransaction.shared may not yet hold a
             // current signed app receipt for legacy 1.x paid buyers. Request a
             // fresh app transaction only when sync + cached state did not unlock Pro.
-            if !isPro, let refreshed = try? await AppTransaction.refresh() {
+            if !hasPermanentTransaction && !hasLegacyMacPro, let refreshed = try? await AppTransaction.refresh() {
                 await performRefresh(appTransaction: refreshed, force: true)
             }
             #endif
-            if !canUpload {
-                message = trialStartedAt == nil ? L10n.tr("未找到此平台的 Pro 购买记录。")
-                    : L10n.tr("体验已结束，恢复购买不会重新开始体验。")
+            if isUsingPurchaseGrace || (!canUpload && trialStartedAt == nil) {
+                message = L10n.tr("请在“媒体与购买项目”中登录购买 Pro 时使用的 Apple 账户，然后恢复购买。")
+            } else if !canUpload {
+                message = L10n.tr("体验已结束，恢复购买不会重新开始体验。")
             }
         }
         catch { message = error.localizedDescription }

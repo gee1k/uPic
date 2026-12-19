@@ -4,6 +4,46 @@ import Testing
 import UPicData
 @testable import UPicEngine
 
+@Test func onlyDirectPurchasesCanBridgeMissingTransactions() throws {
+    let start = Date(timeIntervalSince1970: 1_790_000_000)
+    let direct = try #require(EntitlementPolicy.directPurchase(ownership: .purchased, environment: .production, now: start))
+    #expect(EntitlementPolicy.directPurchase(ownership: .familyShared, environment: .production, now: start) == nil)
+    let old = SharedCommerceSnapshot(platform: .iOS, productID: "pro", trialProductID: "trial", isPro: true,
+        trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: start, verifiedAt: start)
+    let existing = try JSONDecoder().decode(SharedCommerceSnapshot.self, from: JSONEncoder().encode(old))
+    #expect(EntitlementPolicy.cachedPurchase(in: existing, environment: .production, now: start) == nil)
+    let fresh = SharedCommerceSnapshot(platform: .iOS, productID: "pro", trialProductID: "trial", isPro: true,
+        trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: start, verifiedAt: start, directPurchase: direct)
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: fresh, previous: existing))
+    #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: existing, previous: fresh))
+    #expect(EntitlementPolicy.cachedPurchase(in: fresh, environment: .production, now: start) == direct)
+    #expect(EntitlementPolicy.cachedPurchase(in: fresh, environment: .sandbox, now: start) == nil)
+    #expect(EntitlementPolicy.cachedPurchase(in: fresh, environment: nil, now: start) == nil)
+}
+
+@Test func republicationAndClockChangesCannotRenewDirectPurchase() throws {
+    let start = Date(timeIntervalSince1970: 1_790_000_000)
+    let direct = try #require(EntitlementPolicy.directPurchase(ownership: .purchased, environment: .production, now: start))
+    let end = start.addingTimeInterval(30 * 86_400)
+    let lastSecond = end.addingTimeInterval(-1)
+    func published(latestSeen: Date, activeTrial: Bool = false) -> SharedCommerceSnapshot {
+        SharedCommerceSnapshot(platform: .iOS, productID: "pro", trialProductID: "trial", isPro: true,
+            trialStartedAt: activeTrial ? lastSecond : nil, hasActiveTrialTransaction: activeTrial,
+            latestSeen: latestSeen, verifiedAt: lastSecond, directPurchase: direct)
+    }
+    let snapshot = published(latestSeen: lastSecond)
+    #expect(EntitlementPolicy.cachedPurchase(in: snapshot, environment: .production, now: lastSecond) == direct)
+    #expect(EntitlementPolicy.cachedPurchase(in: snapshot, environment: .production, now: end) == nil)
+    #expect(snapshot.canUpload(at: lastSecond))
+    #expect(!snapshot.canUpload(at: end))
+    #expect(!snapshot.canUpload(at: start.addingTimeInterval(-1)))
+    #expect(!published(latestSeen: end).canUpload(at: lastSecond))
+    let withTrial = published(latestSeen: lastSecond, activeTrial: true)
+    #expect(!withTrial.hasPro(at: end))
+    #expect(withTrial.canUpload(at: end))
+    #expect(!withTrial.canUpload(at: lastSecond.addingTimeInterval(86_400)))
+}
+
 @Test func legacyMacOwnershipUsesMarketingVersionBeforeFreeTransition() {
     for version in ["1", "1.0", "1.0.0", "1.4.9", "1.5.0", "1.99.999"] {
         #expect(EntitlementPolicy.grantsLegacyMacPro(originalVersion: version, environment: .production))

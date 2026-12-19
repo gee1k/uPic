@@ -674,7 +674,8 @@
 "未找到内置上传脚本。" = "Built-in upload script not found.";
 "未找到内置快捷指令，请手动在“快捷指令”中新建“通过 uPic 上传”。" = "Built-in shortcut not found. Create “Upload with uPic” in Shortcuts manually.";
 "未找到名为“%@”的上传目标。" = "No destination named “%@” was found.";
-"未找到此平台的 Pro 购买记录。" = "No Pro purchase was found for this platform.";
+"请在“媒体与购买项目”中登录购买 Pro 时使用的 Apple 账户，然后恢复购买。" = "Sign in to Media & Purchases with the Apple Account you used to buy Pro, then restore purchases.";
+"请在 %@ 前用购买时的 Apple 账户恢复购买，以继续在本机使用 Pro。" = "To keep using Pro on this device, restore purchases with the original Apple Account before %@.";
 "未找到系统“快捷指令”命令行工具。" = "The system Shortcuts command-line tool wasn’t found.";
 "未提供更新来源" = "No update source provided";
 "未收到存储服务响应，请检查远端文件。" = "No response was received from the storage service. Check the remote file.";

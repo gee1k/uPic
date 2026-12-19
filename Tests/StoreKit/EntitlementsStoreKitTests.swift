@@ -174,11 +174,92 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertEqual(restored.originalID, purchased.originalID)
     }
 
-    @MainActor func testRefundRevokesPurchaseAndRestoreDoesNotRegrantIt() async throws {
+    @MainActor func testMissingPurchaseAfterVerifiedProOnSameDevice() async throws {
         let session = try await makeSession()
+        let vault = try sharedVault()
         _ = try await session.buyProduct(identifier: productID)
         try await waitForVerifiedOwnership(productID)
-        let entitlements = makeEntitlements()
+        let main = makeEntitlements(vault: vault)
+        await main.refresh()
+        XCTAssertTrue(main.isPro)
+        let reader = makeEntitlements(vault: vault, source: .sharedSnapshot)
+        await reader.refresh()
+        XCTAssertTrue(reader.canUpload)
+        await main.stopObservingTransactions()
+
+        // Model an empty StoreKit history after switching Media & Purchases.
+        // This removes only local test data and does not simulate a refund.
+        session.clearTransactions()
+        XCTAssertTrue(session.allTransactions().isEmpty)
+        let fresh = makeEntitlements(vault: vault)
+        await fresh.refresh()
+        XCTAssertTrue(fresh.isPro, "A missing record should not immediately discard a verified purchase")
+        let deadline = try XCTUnwrap(fresh.purchaseGraceEnd)
+        await fresh.restore()
+        XCTAssertNotNil(fresh.message, "Missing transactions must not be reported as a successful restore")
+        XCTAssertEqual(fresh.purchaseGraceEnd, deadline)
+        let reopened = makeEntitlements(vault: vault)
+        await reopened.refresh()
+        XCTAssertEqual(reopened.purchaseGraceEnd, deadline)
+        await reader.refresh()
+        XCTAssertTrue(reader.canUpload)
+        let unrelated = makeEntitlements()
+        await unrelated.refresh()
+        XCTAssertFalse(unrelated.canUpload)
+
+        _ = try await session.buyProduct(identifier: productID)
+        await fresh.restore()
+        XCTAssertTrue(fresh.isPro)
+        XCTAssertNil(fresh.purchaseGraceEnd)
+        XCTAssertNil(fresh.message)
+    }
+
+    @MainActor func testRefundWhileClosedInvalidatesDeviceAndShareEvenAfterHistoryDisappears() async throws {
+        let session = try await makeSession()
+        let vault = try sharedVault()
+        _ = try await session.buyProduct(identifier: productID)
+        try await waitForVerifiedOwnership(productID)
+        let main = makeEntitlements(vault: vault)
+        await main.refresh()
+        XCTAssertTrue(main.isPro)
+        await main.stopObservingTransactions()
+        let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == productID })
+        try session.refundTransaction(identifier: transaction.identifier)
+        try await AppStore.sync()
+        let fresh = makeEntitlements(vault: vault)
+        await fresh.refresh()
+        XCTAssertFalse(fresh.canUpload)
+        let reader = makeEntitlements(vault: vault, source: .sharedSnapshot)
+        await reader.refresh()
+        XCTAssertFalse(reader.canUpload)
+        session.clearTransactions()
+        await fresh.refresh()
+        XCTAssertFalse(fresh.isPro)
+    }
+
+    @MainActor func testMissingTrialHasNoPurchaseGrace() async throws {
+        let session = try await makeSession()
+        let vault = try sharedVault()
+        let main = makeEntitlements(vault: vault)
+        await main.startTrial()
+        XCTAssertTrue(main.canUpload)
+        await main.stopObservingTransactions()
+        session.clearTransactions()
+        let fresh = makeEntitlements(vault: vault)
+        await fresh.refresh()
+        XCTAssertNil(fresh.purchaseGraceEnd)
+        XCTAssertFalse(fresh.canUpload)
+        let reader = makeEntitlements(vault: vault, source: .sharedSnapshot)
+        await reader.refresh()
+        XCTAssertFalse(reader.canUpload)
+    }
+
+    @MainActor func testRefundRevokesPurchaseAndRestoreDoesNotRegrantIt() async throws {
+        let session = try await makeSession()
+        let vault = try sharedVault()
+        _ = try await session.buyProduct(identifier: productID)
+        try await waitForVerifiedOwnership(productID)
+        let entitlements = makeEntitlements(vault: vault)
         await entitlements.refresh()
         XCTAssertTrue(entitlements.isPro)
         let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == productID })
@@ -189,11 +270,14 @@ final class EntitlementsStoreKitTests: XCTestCase {
         while entitlements.isPro && clock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(entitlements.isPro, "Refund was not reflected through Transaction.updates")
         XCTAssertFalse(entitlements.canUpload)
-        let fresh = makeEntitlements()
+        let reader = makeEntitlements(vault: vault, source: .sharedSnapshot)
+        await reader.refresh()
+        XCTAssertFalse(reader.canUpload)
+        let fresh = makeEntitlements(vault: vault)
         await fresh.restore()
         XCTAssertFalse(fresh.isPro)
         XCTAssertFalse(fresh.canUpload)
-        XCTAssertEqual(fresh.message, "未找到此平台的 Pro 购买记录。")
+        XCTAssertEqual(fresh.message, "请在“媒体与购买项目”中登录购买 Pro 时使用的 Apple 账户，然后恢复购买。")
     }
 
     @MainActor func testFreeTrialRequiresAnAppleTransactionAndRestoresOriginalStart() async throws {

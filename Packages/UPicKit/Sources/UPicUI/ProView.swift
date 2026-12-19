@@ -62,6 +62,21 @@ struct ProView: View {
         model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
     }
 
+    @ViewBuilder private var purchaseGrace: some View {
+        if let end = model.entitlements.purchaseGraceEnd {
+            VStack(spacing: 8) {
+                Text(L10n.tr("请在 \(end.formatted(date: .abbreviated, time: .shortened)) 前用购买时的 Apple 账户恢复购买，以继续在本机使用 Pro。"))
+                    .font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L10n.tr("恢复购买")) { Task { await model.entitlements.restore() } }
+                    .buttonStyle(.bordered)
+                    .disabled(model.entitlements.busy)
+                    .accessibilityIdentifier("pro.restore")
+            }
+        }
+    }
+
     #if !os(macOS)
     private var offer: some View {
         ScrollView {
@@ -250,6 +265,7 @@ struct ProView: View {
                     }
                 }
 
+                purchaseGrace
                 if let message = model.entitlements.message {
                     Text(message)
                         .font(.subheadline)
@@ -460,6 +476,7 @@ struct ProView: View {
                         }
                     }
                 }
+                purchaseGrace
                 if let message = model.entitlements.message {
                     Text(message).font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
