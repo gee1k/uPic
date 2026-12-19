@@ -50,6 +50,50 @@ class EntitlementParsingTests(unittest.TestCase):
 
 
 class ProfileAuthorizationTests(unittest.TestCase):
+    def test_widget_requires_widgetkit_and_authorized_group_without_cloud_or_push(self):
+        identifier = "com.svend.uPic.ios.widgets"
+        entitlements = {
+            "application-identifier": f"{verification.TEAM}.{identifier}",
+            "com.apple.developer.team-identifier": verification.TEAM,
+            "com.apple.security.application-groups": [verification.APP_GROUP],
+        }
+        profile = {
+            "ApplicationIdentifierPrefix": [verification.TEAM],
+            "TeamIdentifier": [verification.TEAM],
+            "ExpirationDate": datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1),
+            "Entitlements": dict(entitlements),
+        }
+        info = {
+            "CFBundleIdentifier": identifier, "CFBundleVersion": "142",
+            "CFBundleShortVersionString": "2.1.3", "CFBundleExecutable": "Widgets",
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        }
+
+        def checked(*args):
+            if args[:2] == ("/usr/bin/security", "cms"):
+                return plistlib.dumps(profile)
+            if args[:2] == ("/usr/bin/lipo", "-archs"):
+                return b"arm64\n"
+            self.fail("Unexpected external command")
+
+        bundle = Path("Widgets.appex")
+        with patch.object(verification, "info_plist", return_value=info), \
+             patch.object(verification, "signed_entitlements", return_value=entitlements), \
+             patch.object(verification, "checked", side_effect=checked), \
+             patch.object(verification, "run", return_value=subprocess.CompletedProcess([], 0, b"", b"")):
+            widget = verification.inspect_bundle(bundle, "142")
+            self.assertTrue(widget["passed"])
+            self.assertEqual(widget["platform"], "iOS")
+            self.assertEqual(widget["sharedKeychainGroup"], "not-required")
+            self.assertFalse(verification.inspect_bundle(bundle, "143")["passed"])
+            with patch.dict(info, NSExtension={"NSExtensionPointIdentifier": "com.apple.share-services"}):
+                self.assertFalse(verification.inspect_bundle(bundle, "142")["passed"])
+            profile["Entitlements"].pop("com.apple.security.application-groups")
+            self.assertFalse(verification.inspect_bundle(bundle, "142")["passed"])
+            info["CFBundleIdentifier"] = "com.svend.uPic.ios.unexpected"
+            with self.assertRaisesRegex(RuntimeError, "Unexpected distribution bundle"):
+                verification.inspect_bundle(bundle, "142")
+
     def test_apple_allowlists_can_authorize_production_without_textual_equality(self):
         self.assertTrue(verification.profile_authorizes("Production", ["Development", "Production"]))
         self.assertTrue(verification.profile_authorizes("CloudKit", "*"))

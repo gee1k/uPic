@@ -128,6 +128,7 @@ uPic does not provide file hosting or a paid storage quota.
 | 两端主 App | 对应 Explicit App ID；App Groups、iCloud / CloudKit、Keychain Sharing、所需 Push Notifications；各自永久与试用商品属于正确的 App 记录 |
 | 两端 Share Extension | 各自 Explicit App ID；相同 App Group、CloudKit 容器与合法 Keychain access group；发行 profile 授权与最终签名一致 |
 | macOS Finder Sync Extension | 自己的 Explicit App ID、相同 App Group；独立 App Sandbox；仅用户选择文件的读取与 bookmark 权限 |
+| iOS 小组件扩展 | 独立 App ID、相同 App Group 和 WidgetKit 扩展标识。通过共享快照读取数据，无需 CloudKit、共享钥匙串或推送权限。 |
 | macOS App 与 Share Extension | App Sandbox 开启；必要文件授权及网络客户端 entitlement；没有测试专用 sandbox exception |
 | iOS 主 App / Share Extension | 使用系统 iOS sandbox；保留 App Group 交接、后台传输能力及其 profile 授权；不能把 macOS entitlement 生搬到 iOS |
 

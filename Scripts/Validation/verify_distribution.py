@@ -30,6 +30,7 @@ EXPECTED = {
     "com.svend.uPic.macos.FinderExtension": ("macOS", False, False),
     "com.svend.uPic.ios": ("iOS", True, True),
     "com.svend.uPic.ios.share": ("iOS", True, True),
+    "com.svend.uPic.ios.widgets": ("iOS", False, False),
 }
 
 
@@ -132,6 +133,8 @@ def profile_authorizes(value, allowlist):
 def inspect_bundle(bundle, expected_build):
     info = info_plist(bundle)
     bundle_id = info["CFBundleIdentifier"]
+    if bundle_id not in EXPECTED:
+        raise RuntimeError(f"Unexpected distribution bundle: {bundle_id}")
     platform, uses_cloud, uses_push = EXPECTED[bundle_id]
     entitlements = signed_entitlements(bundle)
     signature = run("/usr/bin/codesign", "--verify", "--deep", "--strict", "--all-architectures", "--verbose=2", bundle)
@@ -169,6 +172,10 @@ def inspect_bundle(bundle, expected_build):
         "profileCurrent": profile_current,
         "noSandboxExceptions": not any(key.startswith("com.apple.security.temporary-exception") for key in entitlements),
     }
+    if bundle_id == "com.svend.uPic.ios.widgets":
+        checks["widgetExtension"] = (
+            info.get("NSExtension", {}).get("NSExtensionPointIdentifier") == "com.apple.widgetkit-extension"
+        )
     if platform == "macOS":
         checks["appSandbox"] = entitlements.get("com.apple.security.app-sandbox") is True
         if bundle_id.endswith("FinderExtension"):
@@ -283,7 +290,7 @@ def main():
         bundles = [bundle for app in apps for bundle in [app, *app.rglob("*.appex")]]
         report["bundles"] = [inspect_bundle(bundle, args.expected_build) for bundle in bundles]
         seen = [entry["bundle"] for entry in report["bundles"]]
-        report["expectedFiveBundles"] = len(seen) == 5 and set(seen) == set(EXPECTED)
+        report["allExpectedBundles"] = len(seen) == len(EXPECTED) and set(seen) == set(EXPECTED)
         expected_provided = {identifier for identifier, (platform, _, _) in EXPECTED.items() if platform in platforms}
         report["expectedProvidedBundles"] = len(seen) == len(expected_provided) and set(seen) == expected_provided
         shared_groups = [entry["sharedKeychainGroup"] for entry in report["bundles"]
