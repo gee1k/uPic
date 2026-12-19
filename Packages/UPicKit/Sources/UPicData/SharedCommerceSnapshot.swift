@@ -38,6 +38,8 @@ public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
     public let productID: String
     public let trialProductID: String
     public let isPro: Bool
+    /// Evidence is independent of access. When isPro is false it may be
+    /// awaiting application verification or be past its original deadline.
     /// Older snapshots do not distinguish direct purchases from other grants.
     public let directPurchase: DirectPurchase?
     public let trialStartedAt: Date?
@@ -70,7 +72,7 @@ public struct SharedCommerceSnapshot: Codable, Equatable, Sendable {
               latestSeen.timeIntervalSince1970.isFinite, verifiedAt.timeIntervalSince1970 > 0,
               latestSeen >= verifiedAt, verifiedAt <= now else { throw SharedCommerceError.invalidSnapshot }
         if let directPurchase {
-            guard isPro, !directPurchase.environment.isEmpty,
+            guard !directPurchase.environment.isEmpty,
                   directPurchase.verifiedAt.timeIntervalSince1970 > 0,
                   directPurchase.verifiedAt <= verifiedAt else { throw SharedCommerceError.invalidSnapshot }
         }
@@ -137,7 +139,7 @@ public struct SharedCommerceStore: Sendable {
 
     /// Missing state returns nil. Malformed, foreign, or stale state throws so
     /// the extension can request a main-app refresh without granting access.
-    public func load(now: Date = .now) throws -> SharedCommerceSnapshot? {
+    public func load(now: Date = .now, includingStale: Bool = false) throws -> SharedCommerceSnapshot? {
         var query = baseQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -146,7 +148,7 @@ public struct SharedCommerceStore: Sendable {
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw SharedCommerceError.keychain(status) }
         guard let data = result as? Data else { throw SharedCommerceError.invalidSnapshot }
-        return try decode(data, now: now)
+        return try decode(data, now: now, includingStale: includingStale)
     }
 
     /// Only the containing app publishes after verified StoreKit evidence.
@@ -175,12 +177,17 @@ public struct SharedCommerceStore: Sendable {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw SharedCommerceError.keychain(status) }
     }
 
-    func decode(_ data: Data, now: Date) throws -> SharedCommerceSnapshot {
+    func decode(_ data: Data, now: Date, includingStale: Bool = false) throws -> SharedCommerceSnapshot {
         guard data.count <= Self.maximumDataSize,
               let snapshot = try? JSONDecoder().decode(SharedCommerceSnapshot.self, from: data) else {
             throw SharedCommerceError.invalidSnapshot
         }
-        try snapshot.validate(platform: platform, productID: productID, trialProductID: trialProductID, now: now)
+        do {
+            try snapshot.validate(platform: platform, productID: productID, trialProductID: trialProductID, now: now)
+        } catch SharedCommerceError.staleSnapshot where includingStale {
+            // Preserve the reason for denial. hasPro and canUpload still
+            // validate access, including when the reader stays open.
+        }
         return snapshot
     }
 

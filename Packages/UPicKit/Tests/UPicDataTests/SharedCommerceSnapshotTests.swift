@@ -94,6 +94,15 @@ struct SharedCommerceSnapshotTests {
         let expired = now.addingTimeInterval(SharedCommerceSnapshot.permanentFreshness)
         #expect(throws: SharedCommerceError.staleSnapshot) { try validate(permanent, at: expired) }
         #expect(!permanent.canUpload(at: expired))
+        let data = try JSONEncoder().encode(permanent)
+        #expect(throws: SharedCommerceError.staleSnapshot) { try store().decode(data, now: expired) }
+        let forDisplay = try store().decode(data, now: expired, includingStale: true)
+        #expect(forDisplay.isPro)
+        #expect(!forDisplay.hasPro(at: expired))
+        #expect(!forDisplay.canUpload(at: expired))
+        #expect(throws: SharedCommerceError.invalidSnapshot) {
+            try store(platform: .iOS).decode(data, now: expired, includingStale: true)
+        }
     }
 
     @Test func sharedCommerceClockRollbackCannotExtendFreshnessOrRestartTrial() {

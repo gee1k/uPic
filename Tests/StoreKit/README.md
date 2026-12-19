@@ -52,7 +52,7 @@ pressing a purchase button, rather than infer it from the runner's product looku
 
 ## Current functional coverage
 
-The shared 18-case suite covers no-purchase preflight, direct permanent purchase,
+The shared 20-case suite covers no-purchase preflight, direct permanent purchase,
 permanent restore/refund, explicit trial acquisition, restored original trial
 time, expiry without restart followed by upgrade, revoked trial, cancelled trial
 and retry, pending approval, 20 concurrent post-refund refreshes, and independent
@@ -69,6 +69,13 @@ for up to 30 days from the last verification. Relaunch and an empty restore
 must leave the deadline unchanged. Test a new vault, a missing trial, a refund
 while closed, and a subsequent successful restore separately. This simulates
 the StoreKit result, not a switch between two real Apple Accounts.
+Simulated AppTransaction outages must suspend access without erasing the
+deadline. Reopening and retrying with a signed app transaction must restore
+the original deadline in the app and Share. On macOS the tests explicitly
+sync local SKTestSession changes after preflight, because the test daemon can
+accept a command without publishing the resulting transaction. This does not
+refresh the entitlement model. Listener tests still require delivery through
+Transaction.updates. Production uses AppStore.sync only for a user-initiated restore.
 Pure policy tests cover the exact 7- and 30-day boundaries, clock rollback,
 ownership type, mismatched environments and older snapshots without purchase evidence.
 

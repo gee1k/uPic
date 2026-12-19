@@ -2,7 +2,7 @@ import XCTest
 import StoreKit
 import StoreKitTest
 import UPicData
-import UPicEngine
+@testable import UPicEngine
 
 // StoreKitTest owns one process-wide environment. Run this target serially.
 final class EntitlementsStoreKitTests: XCTestCase {
@@ -46,6 +46,15 @@ final class EntitlementsStoreKitTests: XCTestCase {
         // must be cancelled and drained before resetting the global test store.
         addTeardownBlock { @MainActor in fixture.reset() }
         return fixture.session
+    }
+
+    // macOS StoreKitTest can accept control-plane changes without notifying
+    // the application. Flush the local test store, never the entitlement model.
+    // The adapter still has to receive and process Transaction.updates itself.
+    @MainActor private func publishFixtureChanges() async throws {
+        #if os(macOS)
+        try await AppStore.sync()
+        #endif
     }
 
     @MainActor func testOnlyPreflightVerifiesLocalFixtureWithoutPurchasing() async throws {
@@ -102,6 +111,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertEqual(session.allTransactions().count, 1, "Reader actions must never create another transaction")
         let trial = try XCTUnwrap(session.allTransactions().first)
         try session.refundTransaction(identifier: trial.identifier)
+        try await publishFixtureChanges()
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         var revoked = false
         while !revoked && ContinuousClock.now < deadline {
@@ -178,6 +188,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         let session = try await makeSession()
         let vault = try sharedVault()
         _ = try await session.buyProduct(identifier: productID)
+        try await publishFixtureChanges()
         try await waitForVerifiedOwnership(productID)
         let main = makeEntitlements(vault: vault)
         await main.refresh()
@@ -190,6 +201,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         // Model an empty StoreKit history after switching Media & Purchases.
         // This removes only local test data and does not simulate a refund.
         session.clearTransactions()
+        try await publishFixtureChanges()
         XCTAssertTrue(session.allTransactions().isEmpty)
         let fresh = makeEntitlements(vault: vault)
         await fresh.refresh()
@@ -214,10 +226,92 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertNil(fresh.message)
     }
 
+    @MainActor func testTemporaryAppTransactionFailurePreservesOriginalDeviceDeadline() async throws {
+        let session = try await makeSession()
+        let vault = try sharedVault()
+        _ = try await session.buyProduct(identifier: productID)
+        try await publishFixtureChanges()
+        try await waitForVerifiedOwnership(productID)
+        let owner = makeEntitlements(vault: vault)
+        await owner.refresh()
+        XCTAssertTrue(owner.isPro)
+        await owner.stopObservingTransactions()
+        session.clearTransactions()
+        try await publishFixtureChanges()
+        let first = makeEntitlements(vault: vault)
+        await first.refresh()
+        let deadline = try XCTUnwrap(first.purchaseGraceEnd)
+        await first.stopObservingTransactions()
+
+        let reader = makeEntitlements(vault: vault, source: .sharedSnapshot)
+        var attempts = 0
+        func openApp() -> Entitlements {
+            let app = Entitlements(vault: vault, productID: productID, trialProductID: trialProductID,
+                publishSnapshot: nil, loadSnapshot: nil, scanOverride: nil, appTransactionProvider: {
+                    attempts += 1
+                    if attempts <= 2 { throw URLError(.notConnectedToInternet) }
+                    return try await AppTransaction.shared
+                })
+            addTeardownBlock { @MainActor in await app.stopObservingTransactions() }
+            return app
+        }
+        let offline = openApp()
+        await offline.refresh()
+        XCTAssertFalse(offline.isPro)
+        XCTAssertNotNil(offline.purchaseNotice)
+        await reader.refresh()
+        XCTAssertFalse(reader.canUpload)
+        XCTAssertEqual(reader.message, "请打开 uPic 更新购买状态，然后重新分享。")
+        await offline.stopObservingTransactions()
+
+        let reopened = openApp()
+        await reopened.refresh()
+        XCTAssertFalse(reopened.canUpload)
+        await reopened.refreshIfNeeded(cooldown: 3_600)
+        XCTAssertEqual(attempts, 3, "A temporary error cannot suppress the next foreground check")
+        XCTAssertEqual(reopened.purchaseGraceEnd, deadline)
+        XCTAssertTrue(reopened.canUpload)
+        XCTAssertNil(reopened.purchaseNotice)
+        await reader.refresh()
+        XCTAssertTrue(reader.canUpload)
+        XCTAssertNil(reader.message)
+    }
+
+    @MainActor func testExpiredPurchaseUnderFreshSnapshotStaysExpiredAfterMainAppCheck() async throws {
+        _ = try await makeSession()
+        let vault = try sharedVault()
+        #if os(macOS)
+        let platform = SharedCommerceSnapshot.Platform.macOS
+        #else
+        let platform = SharedCommerceSnapshot.Platform.iOS
+        #endif
+        let store = SharedCommerceStore(vault: vault, platform: platform,
+            productID: productID, trialProductID: trialProductID, role: .publisher)
+        let now = Date.now
+        let verified = now.addingTimeInterval(-SharedCommerceSnapshot.permanentFreshness)
+        try store.publish(.init(platform: platform, productID: productID, trialProductID: trialProductID,
+            isPro: true, trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: now, verifiedAt: now,
+            directPurchase: .init(verifiedAt: verified, environment: AppStore.Environment.xcode.rawValue)))
+        let reader = makeEntitlements(vault: vault, source: .sharedSnapshot)
+        for _ in 0..<2 {
+            await reader.refresh()
+            XCTAssertFalse(reader.canUpload)
+            XCTAssertEqual(reader.message, "请打开 uPic 更新购买状态，然后重新分享。")
+            let app = makeEntitlements(vault: vault)
+            await app.refresh()
+            XCTAssertFalse(app.isPro)
+            XCTAssertNil(app.purchaseGraceEnd)
+            XCTAssertEqual(app.purchaseNotice, "请在“媒体与购买项目”中登录购买 Pro 时使用的 Apple 账户，然后恢复购买。")
+            XCTAssertEqual(try store.load()?.directPurchase?.verifiedAt, verified)
+            await app.stopObservingTransactions()
+        }
+    }
+
     @MainActor func testRefundWhileClosedInvalidatesDeviceAndShareEvenAfterHistoryDisappears() async throws {
         let session = try await makeSession()
         let vault = try sharedVault()
         _ = try await session.buyProduct(identifier: productID)
+        try await publishFixtureChanges()
         try await waitForVerifiedOwnership(productID)
         let main = makeEntitlements(vault: vault)
         await main.refresh()
@@ -233,6 +327,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         await reader.refresh()
         XCTAssertFalse(reader.canUpload)
         session.clearTransactions()
+        try await publishFixtureChanges()
         await fresh.refresh()
         XCTAssertFalse(fresh.isPro)
     }
@@ -245,6 +340,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertTrue(main.canUpload)
         await main.stopObservingTransactions()
         session.clearTransactions()
+        try await publishFixtureChanges()
         let fresh = makeEntitlements(vault: vault)
         await fresh.refresh()
         XCTAssertNil(fresh.purchaseGraceEnd)
@@ -258,12 +354,14 @@ final class EntitlementsStoreKitTests: XCTestCase {
         let session = try await makeSession()
         let vault = try sharedVault()
         _ = try await session.buyProduct(identifier: productID)
+        try await publishFixtureChanges()
         try await waitForVerifiedOwnership(productID)
         let entitlements = makeEntitlements(vault: vault)
         await entitlements.refresh()
         XCTAssertTrue(entitlements.isPro)
         let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == productID })
         try session.refundTransaction(identifier: transaction.identifier)
+        try await publishFixtureChanges()
         // Observe the production Transaction.updates listener; do not refresh here.
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(10))
@@ -332,6 +430,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
     @MainActor func testRevokedTrialDisablesUploadAndCannotBeStartedAgain() async throws {
         let session = try await makeSession()
         _ = try await session.buyProduct(identifier: trialProductID)
+        try await publishFixtureChanges()
         try await waitForVerifiedOwnership(trialProductID)
         let entitlement = makeEntitlements()
         await entitlement.refresh()
@@ -339,6 +438,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         let start = entitlement.trialStartedAt
         let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == trialProductID })
         try session.refundTransaction(identifier: transaction.identifier)
+        try await publishFixtureChanges()
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while entitlement.canUpload && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(entitlement.canUpload, "Trial refund must propagate through Transaction.updates")
@@ -362,6 +462,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertFalse(entitlement.busy)
         let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == trialProductID })
         try session.approveAskToBuyTransaction(identifier: transaction.identifier)
+        try await publishFixtureChanges()
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !entitlement.canUpload && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(entitlement.canUpload, "Approved transaction must update the trial through Transaction.updates")
@@ -382,6 +483,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertFalse(active.canUpload)
         let pending = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == trialProductID })
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
+        try await publishFixtureChanges()
         let approvalDeadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !active.canUpload && ContinuousClock.now < approvalDeadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -396,6 +498,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertTrue(fresh.canUpload, "A new subscriber obtains current ownership from Apple's verified snapshot")
 
         try session.refundTransaction(identifier: pending.identifier)
+        try await publishFixtureChanges()
         let refundDeadline = ContinuousClock.now.advanced(by: .seconds(10))
         while (active.canUpload || fresh.canUpload) && ContinuousClock.now < refundDeadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -432,12 +535,14 @@ final class EntitlementsStoreKitTests: XCTestCase {
         XCTAssertFalse(entitlement.isPro)
         let pending = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == productID })
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
+        try await publishFixtureChanges()
         let approvalDeadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !entitlement.isPro && ContinuousClock.now < approvalDeadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(entitlement.isPro)
         try await waitForVerifiedOwnership(productID)
         let permanent = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == productID })
         try session.refundTransaction(identifier: permanent.identifier)
+        try await publishFixtureChanges()
         let storeDeadline = ContinuousClock.now.advanced(by: .seconds(10))
         var storeRevoked = false
         while !storeRevoked && ContinuousClock.now < storeDeadline {
@@ -465,6 +570,7 @@ final class EntitlementsStoreKitTests: XCTestCase {
         try await waitForVerifiedOwnership(productID)
         let trial = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == trialProductID })
         try session.refundTransaction(identifier: trial.identifier)
+        try await publishFixtureChanges()
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while entitlement.remainingDays != 0 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(entitlement.remainingDays, 0)
@@ -476,12 +582,14 @@ final class EntitlementsStoreKitTests: XCTestCase {
     @MainActor func testConcurrentRefreshesReturnCommittedRefundState() async throws {
         let session = try await makeSession()
         _ = try await session.buyProduct(identifier: productID)
+        try await publishFixtureChanges()
         try await waitForVerifiedOwnership(productID)
         let entitlement = makeEntitlements()
         await entitlement.refresh()
         XCTAssertTrue(entitlement.isPro)
         let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == productID })
         try session.refundTransaction(identifier: transaction.identifier)
+        try await publishFixtureChanges()
         // StoreKitTest's control call returns before the receipt update reaches
         // StoreKit. Establish the verified revocation independently of the
         // adapter before testing concurrent adapter refresh calls.

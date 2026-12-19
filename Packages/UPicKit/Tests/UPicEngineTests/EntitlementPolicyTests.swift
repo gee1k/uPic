@@ -2,6 +2,7 @@ import Foundation
 import StoreKit
 import Testing
 import UPicData
+import UPicLocalization
 @testable import UPicEngine
 
 @Test func onlyDirectPurchasesCanBridgeMissingTransactions() throws {
@@ -11,14 +12,14 @@ import UPicData
     let old = SharedCommerceSnapshot(platform: .iOS, productID: "pro", trialProductID: "trial", isPro: true,
         trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: start, verifiedAt: start)
     let existing = try JSONDecoder().decode(SharedCommerceSnapshot.self, from: JSONEncoder().encode(old))
-    #expect(EntitlementPolicy.cachedPurchase(in: existing, environment: .production, now: start) == nil)
+    #expect(EntitlementPolicy.matchingPurchase(in: existing, environment: .production) == nil)
     let fresh = SharedCommerceSnapshot(platform: .iOS, productID: "pro", trialProductID: "trial", isPro: true,
         trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: start, verifiedAt: start, directPurchase: direct)
     #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: fresh, previous: existing))
     #expect(EntitlementPolicy.shouldPublishSharedSnapshot(candidate: existing, previous: fresh))
-    #expect(EntitlementPolicy.cachedPurchase(in: fresh, environment: .production, now: start) == direct)
-    #expect(EntitlementPolicy.cachedPurchase(in: fresh, environment: .sandbox, now: start) == nil)
-    #expect(EntitlementPolicy.cachedPurchase(in: fresh, environment: nil, now: start) == nil)
+    #expect(EntitlementPolicy.matchingPurchase(in: fresh, environment: .production) == direct)
+    #expect(EntitlementPolicy.matchingPurchase(in: fresh, environment: .sandbox) == nil)
+    #expect(EntitlementPolicy.matchingPurchase(in: fresh, environment: nil) == nil)
 }
 
 @Test func republicationAndClockChangesCannotRenewDirectPurchase() throws {
@@ -32,8 +33,9 @@ import UPicData
             latestSeen: latestSeen, verifiedAt: lastSecond, directPurchase: direct)
     }
     let snapshot = published(latestSeen: lastSecond)
-    #expect(EntitlementPolicy.cachedPurchase(in: snapshot, environment: .production, now: lastSecond) == direct)
-    #expect(EntitlementPolicy.cachedPurchase(in: snapshot, environment: .production, now: end) == nil)
+    let matched = try #require(EntitlementPolicy.matchingPurchase(in: snapshot, environment: .production))
+    #expect(matched.isFresh(at: lastSecond, latestSeen: snapshot.latestSeen))
+    #expect(!matched.isFresh(at: end, latestSeen: snapshot.latestSeen))
     #expect(snapshot.canUpload(at: lastSecond))
     #expect(!snapshot.canUpload(at: end))
     #expect(!snapshot.canUpload(at: start.addingTimeInterval(-1)))
@@ -256,4 +258,47 @@ import UPicData
     await entitlements.refresh()
     #expect(entitlements.isPro)
     #expect(entitlements.message == nil)
+}
+
+@Test @MainActor func shareAccessMessagesDistinguishPurchaseExpiryFromTrialAndFirstUse() async {
+    let now = Date.now
+    let expired = now.addingTimeInterval(-SharedCommerceSnapshot.permanentFreshness)
+    let direct = SharedCommerceSnapshot.DirectPurchase(verifiedAt: expired, environment: AppStore.Environment.production.rawValue)
+    let update = L10n.tr("请打开 uPic 更新购买状态，然后重新分享。")
+    var snapshot: SharedCommerceSnapshot?
+    var rejectedStale = false
+    let reader = Entitlements(vault: CredentialVault(service: "test.share-messages"), productID: "p",
+        trialProductID: "t", source: .sharedSnapshot, publishSnapshot: nil, loadSnapshot: { _ in
+            if rejectedStale { throw SharedCommerceError.staleSnapshot }
+            return snapshot
+        }, scanOverride: nil)
+    await reader.refresh()
+    #expect(reader.shareAccessInstruction == L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+    rejectedStale = true
+    await reader.refresh()
+    #expect(!reader.canUpload)
+    #expect(reader.message == update)
+    rejectedStale = false
+    snapshot = SharedCommerceSnapshot(platform: .iOS, productID: "p", trialProductID: "t", isPro: true,
+        trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: now, verifiedAt: expired)
+    await reader.refresh()
+    #expect(!reader.canUpload)
+    #expect(reader.message == update)
+    snapshot = SharedCommerceSnapshot(platform: .iOS, productID: "p", trialProductID: "t", isPro: true,
+        trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: now, verifiedAt: now, directPurchase: direct)
+    await reader.refresh()
+    #expect(!reader.isPro)
+    #expect(!reader.canUpload)
+    #expect(reader.shareAccessInstruction == update)
+    #expect(reader.message == update)
+    snapshot = SharedCommerceSnapshot(platform: .iOS, productID: "p", trialProductID: "t", isPro: false,
+        trialStartedAt: expired, hasActiveTrialTransaction: true, latestSeen: now, verifiedAt: now)
+    await reader.refresh()
+    #expect(!reader.canUpload)
+    #expect(reader.message == L10n.tr("免费体验已结束。请打开 uPic 购买 Pro 或恢复购买，然后重新分享。"))
+    snapshot = SharedCommerceSnapshot(platform: .iOS, productID: "p", trialProductID: "t", isPro: false,
+        trialStartedAt: now, hasActiveTrialTransaction: true, latestSeen: now, verifiedAt: now)
+    await reader.refresh()
+    #expect(reader.canUpload)
+    #expect(reader.message == nil)
 }

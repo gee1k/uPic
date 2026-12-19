@@ -266,7 +266,7 @@ struct ProView: View {
                 }
 
                 purchaseGrace
-                if let message = model.entitlements.message {
+                if let message = model.entitlements.message ?? model.entitlements.purchaseNotice {
                     Text(message)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -477,7 +477,7 @@ struct ProView: View {
                     }
                 }
                 purchaseGrace
-                if let message = model.entitlements.message {
+                if let message = model.entitlements.message ?? model.entitlements.purchaseNotice {
                     Text(message).font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

@@ -91,7 +91,7 @@ public struct ShareUploadView: View {
             VStack(spacing: 6) {
                 Text(L10n.tr("请先打开 uPic"))
                     .font(.title3.weight(.semibold))
-                Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                Text(model.entitlements.shareAccessInstruction)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -107,7 +107,7 @@ public struct ShareUploadView: View {
             VStack(spacing: 5) {
                 Text(L10n.tr("请先打开 uPic"))
                     .font(.headline)
-                Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                Text(model.entitlements.shareAccessInstruction)
                     .font(.callout).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -406,7 +406,7 @@ public struct ShareUploadView: View {
         }
     }
     private var uploadAccessNotice: String? {
-        model.entitlements.canUpload ? nil : L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。")
+        model.entitlements.canUpload ? nil : model.entitlements.shareAccessInstruction
     }
     #endif
 
@@ -586,7 +586,7 @@ public struct ShareUploadView: View {
                             .font(.caption)
                             .foregroundStyle(UPicTheme.brandAzure)
                             .padding(.top, 2)
-                        Text(L10n.tr("请先在 uPic 中开始免费体验或恢复购买，然后重新分享。"))
+                        Text(model.entitlements.shareAccessInstruction)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
