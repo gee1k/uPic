@@ -1,6 +1,6 @@
 # uPic 工程与发行状态
 
-更新日期：2026-12-18。
+更新日期：2026-12-19。
 
 ## 核心能力
 
@@ -39,3 +39,4 @@ CI（`.github/workflows/ci.yml`）与本地发布前检查：
 - [x] 2.0.0（macOS Build 133 / iOS Build 134）及四项内购商品均已通过审核并正式上架 App Store（`可分发`）。
 - [x] 完成 2.1.2（macOS Build 141 / iOS Build 141）全量验证、归档上传、商店资料更新与 App Review 过审发布（双端均为 `READY_FOR_SALE`）：在 2.1.1 全量升级（原生 MCP / `upic` CLI / `upload.steps`、`config.presets` 多变体与地域下拉、全新 iOS 表单、品牌化 iOS 灵动岛）基础上，新增 S3 兼容存储可选对象 ACL 覆盖（默认沿用存储桶权限，R2 预设默认隐藏）、放开各官方插件公开访问地址的 HTTP/HTTPS 支持、应用内插件更新提醒与一键升级/批量审核（官方内置插件常规修复自动静默更新），并优化全部 10 个官方插件文案与 iOS 预览链接自然折行（S3 `1.2.0`、OSS/COS/七牛 `1.1.1`、Imgur `1.1.2`、GitHub/兰空/S.EE/WebDAV/自定义 HTTP `1.0.3`）。
 - [x] 已通过 `plugin-artifacts.yml` 同步发布全部 10 个官方插件包、更新元数据 JSON 与 `registry.json` 至 Cloudflare R2，并同步更新 `gee1k/uPic-Plugins` 与 `gee1k/uPic-Website`。
+- [ ] 2.1.3（macOS Build 142 / iOS Build 142）待完成 TestFlight 真机验收、10 个更新后的官方插件制品同步与 App Store 提审：新增全应用 HTTP/HTTPS 自填服务地址支持（含 IPv6 与 ATS 审核说明）、历史记录批量删除、全应用 5 大模块体验排查修复及全部 10 个官方插件版本升级（S3 `1.2.1`、OSS/COS/七牛 `1.1.2`、Imgur `1.1.3`、GitHub/兰空/S.EE/WebDAV/自定义 HTTP `1.0.4`）。
