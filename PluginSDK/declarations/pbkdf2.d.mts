@@ -1,6 +1,6 @@
 /**
  * Derive a password-based key using CommonCrypto PBKDF2-HMAC-SHA256.
- * Declare protocol 2 capability `crypto.pbkdf2.sha256`. Iterations and salt are
+ * Declare capability `crypto.pbkdf2.sha256`. Iterations and salt are
  * required and never chosen, lowered or generated implicitly. Follow the target
  * protocol's exact password normalization, salt, iteration and key-length rules.
  * Low iteration counts/empty inputs exist for interoperability, not as safe defaults

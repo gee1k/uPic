@@ -66,7 +66,7 @@ Select the `uPic-macOS` or `uPic-iOS` scheme in Xcode to build and run.
 
 ## Documentation
 
-- **Guides**: [Ecosystem Integrations](docs/integrations/README.md) · [Development Guide](docs/development.md) · [macOS Finder Extension](docs/development/finder-extension.md) · [Project Status](docs/STATUS.md) · [App Store Connect](docs/release/app-store-connect.md)
+- **Guides**: [Ecosystem Integrations](docs/integrations/README.md) · [Development Guide](docs/development.md) · [macOS Finder Extension](docs/development/finder-extension.md) · [Project Status](docs/STATUS.md) · [App Store Connect](docs/release/app-store-connect.md) · [App and Plugin Releases](docs/release/app-and-plugins.md)
 - **Plugins**: [Plugin SDK](PluginSDK/README.md) · [Official Plugins](OfficialPlugins/README.md) · [Protocols](PluginSDK/docs/PROTOCOLS.md) · [File Saving](PluginSDK/docs/FILE-SAVING.md) · [Remote Delete](PluginSDK/docs/OBJECT-DELETE.md) · [Localization](PluginSDK/docs/LOCALIZATION.md)
 - **Architecture & Brand**: [Glossary](GLOSSARY.md) · [ADRs](docs/adr/) · [Brand Assets](Brand/README.md) · [Third-Party Icon Notices](Packages/UPicKit/BrandAssets/NOTICE.md)
 

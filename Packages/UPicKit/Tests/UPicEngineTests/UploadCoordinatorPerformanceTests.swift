@@ -300,7 +300,6 @@ private struct PerfFixture: Sendable {
                 id: "test.perf-coord",
                 name: "Coordinator Perf Fixture",
                 version: "1.0.0",
-                sdkVersion: 2,
                 publisher: "Tests",
                 description: "Synthetic plugin for coordinator performance tests",
                 endpointFields: ["endpoint"],

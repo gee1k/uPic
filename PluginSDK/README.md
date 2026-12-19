@@ -41,7 +41,7 @@ A plugin directory contains `manifest.json`, `plugin.mjs` (plus optional local `
   "id": "com.example.my-uploader",
   "name": "My Uploader",
   "version": "1.0.0",
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "publisher": "Your Name",
   "description": "Upload files to My Service.",
   "entry": "plugin.js",
@@ -74,7 +74,7 @@ A plugin directory contains `manifest.json`, `plugin.mjs` (plus optional local `
 
 - `fields`: `text`, `secret` (`credentialRole`: `"identifier"` or `"secret"`, optional `multiline: true`), `choice` (`options: [{ value, label }]`, max 100), `toggle` (`defaultValue`: `"true"` or `"false"` — all `defaultValue` values are strings).
 - Use `endpointFields` for user-configured HTTP or HTTPS destinations. The host checks the scheme, hostname and effective port for every request, including preparation steps and deletion. Use `allowedHosts` for fixed HTTPS APIs on port 443.
-- SDK 0.16.0 accepts HTTP and HTTPS by default in `endpoint` and `target`. Rebuild plugins that bundle older helpers to support HTTP on compatible hosts. Use `{ allowHTTP: false }` for services that require HTTPS.
+- Starting with `@upic/plugin-sdk` 0.17.0 on npm, `endpoint` and `target` accept HTTP and HTTPS by default. The previous npm release was 0.15.3. Rebuild plugins that bundle older helpers to support HTTP on compatible hosts. Use `{ allowHTTP: false }` for services that require HTTPS.
 
 ### `plugin.mjs`
 
@@ -152,6 +152,8 @@ Full helper semantics and edge cases: [docs/HELPERS.md](docs/HELPERS.md) · Type
 
 ## Runtime Capabilities
 
+Starting with SDK 0.17.0, set `minHostVersion` to the oldest uPic app version supported by each new package, for example `2.1.3`. Bump the plugin’s `version` whenever its contents or minimum requirement change. The npm dependency version belongs in `package.json`. Existing archives without a minimum remain readable.
+
 Declare any optional runtime capabilities in `manifest.json` under `requiredCapabilities`:
 
 | Capability | Purpose | Spec |
@@ -176,7 +178,7 @@ This package ships three CLI binaries:
 
 - `upic-plugin-build --plugin . [--check]` — Bundle `plugin.mjs` into `plugin.js` and validate `manifest.json` & `locales/*.json`.
 - `upic-plugin-package --plugin . --out ./dist [--overwrite]` — Build and create a `.upicplugin` archive (pass `--overwrite` during local development to replace an existing version).
-- `upic-plugin-update generate|verify` — Generate and verify HTTPS + SHA-256 update metadata (`{ id, version, packageURL, sha256 }`).
+- `upic-plugin-update generate|verify` — Generate and verify an HTTPS + SHA-256 update index.
 
 Upload `dist/<id>-<version>.upicplugin` to **GitHub Releases**, Cloudflare R2, or any HTTPS host. To enable in-app update checks, set `"updateURL"` in `manifest.json` and host the generated JSON:
 
@@ -190,6 +192,8 @@ npx --no-install upic-plugin-update verify \
   --metadata ./update.json \
   --package ./dist/com.example.my-uploader-1.0.0.upicplugin
 ```
+
+For an existing update feed, download its current JSON first and pass `--previous ./previous.json` to `generate`. This keeps the last legacy offer at the root and adds version-gated offers to `releases`. New clients choose the highest compatible release before downloading. The downloadable bytes and minimum host version must match the offer.
 
 Full release & update verification contract: [docs/UPDATES.md](docs/UPDATES.md) · Official plugin protocol notes: [docs/PROTOCOLS.md](docs/PROTOCOLS.md) · Included runnable samples: `examples/`.
 

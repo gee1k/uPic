@@ -2,7 +2,7 @@
   "id": "example.custom-upload",
   "name": "Example Upload Service",
   "version": "0.1.0",
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "publisher": "Your Name",
   "description": "Starter template for a community uPic plugin. Replace the request, authentication, and response handling with your provider's API.",
   "entry": "plugin.js",

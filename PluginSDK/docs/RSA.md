@@ -4,7 +4,7 @@
 
 ```json
 {
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["crypto.rsa.pkcs1v15.sha256", "config.multiline"]
 }
 ```

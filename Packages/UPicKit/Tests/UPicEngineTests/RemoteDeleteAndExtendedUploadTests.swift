@@ -243,7 +243,7 @@ struct RemoteDeleteAndExtendedUploadTests {
         try FileManager.default.createDirectory(at: pkgDir, withIntermediateDirectories: true)
 
         let manifest = PluginManifest(
-            id: "test.ext-delete", name: "Extended Delete Fixture", version: "1.0.0", sdkVersion: 2,
+            id: "test.ext-delete", name: "Extended Delete Fixture", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),
@@ -386,7 +386,7 @@ struct RemoteDeleteAndExtendedUploadTests {
         let pkgDir = root.appendingPathComponent("pkg-multi")
         try FileManager.default.createDirectory(at: pkgDir, withIntermediateDirectories: true)
         let manifest = PluginManifest(
-            id: "test.json-preflight", name: "JSON & Preflight Fixture", version: "1.0.0", sdkVersion: 2,
+            id: "test.json-preflight", name: "JSON & Preflight Fixture", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),

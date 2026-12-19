@@ -3,27 +3,72 @@ import { readFile, writeFile, stat, realpath } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { compareVersion } from './runtime-requirements.mjs';
 import { packageLimit, readPackage, secureURL, validateOffer } from './update-format.mjs';
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
-export function createUpdateMetadata(archive, packageURL) {
+// The root remains a safe, four-field offer for clients that ignore unknown JSON keys.
+// A new plugin without a legacy release has no root offer at all.
+export function readOffers(index) {
+  if (!index || typeof index !== 'object' || Array.isArray(index)) throw new Error('Invalid update metadata');
+  if (index.releases !== undefined && (!Array.isArray(index.releases) || index.releases.length === 0)) {
+    throw new Error('Invalid releases');
+  }
+  const offers = [];
+  if (!index.releases || ['id', 'version', 'packageURL', 'sha256', 'minHostVersion'].some(k => k in index)) {
+    const legacy = validateOffer(index);
+    if (legacy.minHostVersion) throw new Error('An offer with minHostVersion belongs in releases');
+    offers.push(legacy);
+  }
+  for (const release of index.releases ?? []) {
+    const offer = validateOffer(release);
+    if (!offer.minHostVersion) throw new Error('Missing minHostVersion in releases');
+    offers.push(offer);
+  }
+  if (!offers.length || offers.some(o => o.id !== offers[0].id)
+      || new Set(offers.map(o => o.version)).size !== offers.length) {
+    throw new Error('Empty, mixed or duplicate plugin releases');
+  }
+  return offers.sort((a, b) => compareVersion(b.version, a.version));
+}
+
+export function createUpdateMetadata(archive, packageURL, previous) {
   const { manifest, sha256 } = readPackage(archive);
   if (!manifest.updateURL) throw new Error('Package manifest must declare an HTTPS updateURL');
   secureURL(manifest.updateURL);
-  return validateOffer({
-    id: manifest.id,
-    version: manifest.version,
-    packageURL: secureURL(packageURL),
-    sha256,
+  const offer = validateOffer({
+    id: manifest.id, version: manifest.version, minHostVersion: manifest.minHostVersion,
+    packageURL: secureURL(packageURL), sha256,
   });
+  const history = previous === undefined ? [] : readOffers(previous);
+  const latest = history[0];
+  if (latest && (latest.id !== offer.id || compareVersion(latest.version, offer.version) > 0)) {
+    throw new Error('Refusing a plugin ID change or downgrade');
+  }
+  if (latest?.version === offer.version && JSON.stringify(latest) !== JSON.stringify(offer)) {
+    throw new Error('Refusing to replace an immutable plugin release');
+  }
+  if (!offer.minHostVersion) return offer;
+  // Retain only the highest release reachable for each older host range.
+  const releases = [offer];
+  for (const older of history) {
+    if (older.minHostVersion && compareVersion(older.minHostVersion, releases.at(-1).minHostVersion) < 0) {
+      releases.push(older);
+    }
+  }
+  const legacy = history.find(o => !o.minHostVersion);
+  const index = { ...legacy, releases };
+  if (Buffer.byteLength(JSON.stringify(index, null, 2) + '\n') > 64 * 1024) throw new Error('Update metadata exceeds 64 KiB');
+  return index;
 }
 
 export function verifyUpdateMetadata(metadata, archive) {
-  const offer = validateOffer(metadata);
+  const [offer] = readOffers(metadata);
   if (archive) {
     const { manifest, sha256 } = readPackage(archive);
-    if (offer.sha256 !== sha256 || offer.id !== manifest.id || offer.version !== manifest.version) {
+    if (offer.sha256 !== sha256 || offer.id !== manifest.id || offer.version !== manifest.version
+        || offer.minHostVersion !== manifest.minHostVersion) {
       throw new Error('Update metadata does not match the package');
     }
   }
@@ -54,6 +99,7 @@ export async function main(args) {
     options: {
       package: { type: 'string' },
       'package-url': { type: 'string' },
+      previous: { type: 'string' },
       out: { type: 'string' },
       metadata: { type: 'string' },
       force: { type: 'boolean' },
@@ -62,7 +108,7 @@ export async function main(args) {
   });
   if (values.help || positionals.length === 0) {
     console.log(
-      'upic-plugin-update generate --package PLUGIN.upicplugin --package-url HTTPS_URL --out UPDATE.json [--force]\n' +
+      'upic-plugin-update generate --package PLUGIN.upicplugin --package-url HTTPS_URL --out UPDATE.json [--previous OLD.json] [--force]\n' +
       'upic-plugin-update verify --metadata UPDATE.json [--package PLUGIN.upicplugin]'
     );
     return;
@@ -81,8 +127,10 @@ export async function main(args) {
     throw new Error('--package, --package-url, and --out are required');
   }
   const archive = await boundedRead(values.package, packageLimit);
-  const offer = createUpdateMetadata(archive, values['package-url']);
-  const output = JSON.stringify(offer, null, 2) + '\n';
+  const previous = values.previous ? parseMetadataJSON(await boundedRead(values.previous, 64 * 1024)) : undefined;
+  const index = createUpdateMetadata(archive, values['package-url'], previous);
+  const offer = verifyUpdateMetadata(index, archive);
+  const output = JSON.stringify(index, null, 2) + '\n';
   try {
     await writeFile(values.out, output, { flag: values.force ? 'w' : 'wx', mode: 0o644 });
   } catch (error) {

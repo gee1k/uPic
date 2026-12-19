@@ -1,6 +1,6 @@
 # App Store Connect 配置与商业化验收
 
-当前状态摘要见 [工程与发行状态](../STATUS.md)。
+当前构建与上线记录见[工程与发行状态](../STATUS.md)。内置插件、在线更新、目录和 SDK 的触发条件与验收顺序见[应用与插件发布手册](app-and-plugins.md)。
 
 本文对应 uPic 2.0 的 **7 天 Apple 免费试用 + 非消耗型永久 Pro** 商业化配置方案（不创建订阅，不自动续费）。以下商品 ID、Bundle ID、App Group 与 CloudKit 容器记录均已与 App Store Connect 实际配置核对，供正式提审前复核。
 
@@ -11,7 +11,7 @@
 | iOS `com.svend.uPic.ios.pro` | 非消耗型，美区 US$4.99／中国大陆 ¥28（国区定向定价），无家庭共享 |
 | macOS `com.svend.uPic.macos.pro` | 非消耗型，美区 US$7.99／中国大陆 ¥48（国区定向定价），无家庭共享 |
 
-四个内购商品的双语元数据、价格计划、审核备注与未裁剪购买页截图均已随 2.0.0 通过审核并正式上线（macOS / iOS 2.0.0 均已 `可分发`）。当前 2.1.2（macOS Build `140` / iOS Build `140`）已提交 App Review 审核（`WAITING_FOR_REVIEW`，手动发布 `MANUAL`，已取消/撤回未发布的 `2.1.1`）：包含原生 MCP / `upic` CLI、`config.presets` 多变体与中英文地域下拉、S3 可选对象 ACL 覆盖与 HTTP/HTTPS 公开访问地址支持、重做后的 iOS 表单与预览链接自然折行、全量 10 个官方插件升级（S3 `1.2.0`、OSS/COS/七牛 `1.1.1`、Imgur `1.1.2`、GitHub/兰空/S.EE/WebDAV/自定义 HTTP `1.0.3`）、全新品牌化 iOS 灵动岛，macOS 保留 `com.apple.security.network.server` 审核备注与 App 沙盒说明，iOS 保留 4K `标题` 与 `搜索结果` 产品页创意素材；未改变现有线上价格。
+四个内购商品的双语元数据、价格计划、审核备注与未裁剪购买页截图均已随 2.0.0 通过审核并正式上线（macOS / iOS 2.0.0 均已 `可分发`）。
 
 ## 1. 核对工程对应的 App 身份
 
@@ -22,7 +22,7 @@
 | Finder Sync 扩展 / 小组件扩展 | `com.svend.uPic.macos.FinderExtension` | `com.svend.uPic.ios.widgets` |
 | 永久 Pro 商品 ID | `com.svend.uPic.macos.pro` | `com.svend.uPic.ios.pro` |
 | 新增免费试用商品 ID | `com.svend.uPic.macos.trial7` | `com.svend.uPic.ios.trial7` |
-| 当前提交市场版本 / Build | `2.1.2` (`140`) | `2.1.2` (`140`) |
+| 市场版本 / Build | 以归档和 macOS 提交记录为准 | 以归档和 iOS 提交记录为准 |
 | 最低系统 | macOS 26 | iOS / iPadOS 26 |
 
 项目团队为 `W863J6W8DZ`，两端共享 App Group `group.svend.uPic` 和 CloudKit 容器 `iCloud.com.svend.uPic.ios`。现有 Keychain access group 使用 `$(AppIdentifierPrefix)com.svend.uPic.shared`；发行 profile 中的实际 App ID Prefix 以开发者后台为准，不能只把 Team ID 拼进去。

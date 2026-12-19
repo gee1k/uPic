@@ -17,7 +17,7 @@ final class DestinationAvailabilityTests: XCTestCase {
         let generation = try await model.store.accountGeneration()
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        let manifest = PluginManifest(id: "test.naming-admission", name: "Synthetic naming plugin", sdkVersion: 2,
+        let manifest = PluginManifest(id: "test.naming-admission", name: "Synthetic naming plugin",
             allowedHosts: ["uploads.example.invalid"], requiredCapabilities: ["upload.naming"], fileSaveCapability: .objectKey)
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("function prepareUpload() { throw new Error('Never executed'); }\nfunction finishUpload() { throw new Error('Never executed'); }".utf8)

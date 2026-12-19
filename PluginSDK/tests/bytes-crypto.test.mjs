@@ -83,10 +83,9 @@ test('invalid or oversized options are rejected before native authentication and
   assert.equal(calls, before);
 });
 
-test('crypto.bytes uses protocol2 and does not imply streaming or other algorithms', () => {
-  assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: ['crypto.bytes'] }));
-  assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: ['crypto.bytes'] }));
+test('crypto.bytes does not imply streaming or other algorithms', () => {
+  assert.doesNotThrow(() => validateRuntimeRequirements({ requiredCapabilities: ['crypto.bytes'] }));
   for (const capability of ['crypto.bytes.streaming', 'crypto.sha224', 'crypto.bytes.files']) {
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [capability] }));
+    assert.throws(() => validateRuntimeRequirements({ requiredCapabilities: [capability] }));
   }
 });

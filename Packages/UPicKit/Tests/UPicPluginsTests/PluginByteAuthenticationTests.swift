@@ -88,7 +88,7 @@ struct PluginByteAuthenticationTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.byte-authentication", name: "Synthetic byte fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.byte-authentication", name: "Synthetic byte fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.bytes", "crypto.aes.gcm"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""
@@ -128,9 +128,10 @@ struct PluginByteAuthenticationTests {
         #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.bytes"])) {
             try PluginHostCompatibility.validate(manifest, availableCapabilities: PluginHostCompatibility.supportedCapabilities.subtracting(["crypto.bytes"]))
         }
-        manifest.sdkVersion = 1
-        #expect(throws: (any Error).self) { try PluginHostCompatibility.validate(manifest) }
-        manifest.sdkVersion = 2; manifest.requiredCapabilities = ["crypto.bytes.streaming"]
+        manifest.minHostVersion = "999.0.0"
+        #expect(throws: PluginFailure.requiresHostVersion("999.0.0")) { try PluginHostCompatibility.validate(manifest) }
+        manifest.minHostVersion = nil
+        manifest.requiredCapabilities = ["crypto.bytes.streaming"]
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         await #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.bytes.streaming"])) { try await catalog.install(from: source, trust: true) }
         #expect(try await catalog.package(id: manifest.id) == package)

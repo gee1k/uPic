@@ -6,6 +6,13 @@ import UPicPlugins
 @testable import UPicUI
 
 @Suite struct PluginRepairFlowTests {
+    @Test func reinstallingTheOriginalPackageCannotResolveHostIncompatibility() {
+        #expect(!PluginRepairTarget.canReinstall(for: .requiresHostVersion("3.0.0")))
+        #expect(!PluginRepairTarget.canReinstall(for: .unsupportedCapabilities(["crypto.future"])))
+        #expect(PluginRepairTarget.canReinstall(for: .changedPackage))
+        #expect(PluginRepairTarget.canReinstall(for: .notInstalled))
+    }
+
     @Test func wrongIdentityAndVersionAreRejectedBeforeAnyInstallationMutation() async throws {
         let fixture = try RepairFlowFixture(); defer { fixture.clean() }
         let original = try fixture.source()

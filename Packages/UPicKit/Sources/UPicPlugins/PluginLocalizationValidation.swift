@@ -11,7 +11,7 @@ enum PluginLocalizationValidation {
               Set(paths.keys.map { $0.lowercased() }).count == paths.count,
               Set(paths.values.map { $0.lowercased() }).count == paths.count else { throw invalidDeclarations }
         if !paths.isEmpty {
-            guard manifest.defaultLocale != nil, manifest.sdkVersion == 2,
+            guard manifest.defaultLocale != nil,
                   manifest.requiredCapabilities?.contains("metadata.localization") == true else { throw invalidDeclarations }
         }
         for (locale, path) in paths {

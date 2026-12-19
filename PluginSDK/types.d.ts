@@ -1,6 +1,6 @@
-/** Hook ABI 1, used by manifest protocols 1 and 2. JSON values cross the native/JavaScript boundary. */
+/** Synchronous uPic plugin hooks. JSON values cross the native/JavaScript boundary. */
 
-/** Native additions explicitly enforced by manifest protocol 2; these grant no permissions. */
+/** Native additions required by a plugin; these grant no permissions. */
 export type UPicRuntimeCapability = 'crypto.sha384' | 'crypto.sha512' | 'crypto.randombytes' | 'crypto.hkdf.sha256' | 'crypto.rsa.pkcs1v15.sha256' | 'crypto.aes.gcm' | 'crypto.chacha20poly1305' | 'crypto.bytes' | 'config.multiline' | 'config.presets' | 'crypto.ecdsa.p256.sha256' | 'crypto.pbkdf2.sha256' | 'upload.naming' | 'metadata.localization' | 'object.delete' | 'upload.steps';
 
 /** Service-controlled naming, a client-chosen basename, or a complete decoded object key. */
@@ -28,7 +28,7 @@ export interface UPicCryptoInput {
   /** No inference: UTF-8 text, whole-octet hex, canonical padded Base64, or canonical padded/unpadded Base64URL. */
   encoding: 'utf8' | UPicByteEncoding;
 }
-/** Exact-byte metadata digest; requires protocol 2 capability crypto.bytes. */
+/** Exact-byte metadata digest; requires capability crypto.bytes. */
 export interface UPicDigestBytesOptions {
   /** Explicit lowercase algorithm. SHA-1/MD5 are for protocol compatibility, not new security designs. */
   algorithm: UPicDigestAlgorithm;
@@ -37,7 +37,7 @@ export interface UPicDigestBytesOptions {
   /** Default lowercase hex; Base64 is padded, Base64URL is unpadded. */
   encoding?: UPicByteEncoding;
 }
-/** HMAC over exact metadata bytes; requires protocol 2 capability crypto.bytes. */
+/** HMAC over exact metadata bytes; requires capability crypto.bytes. */
 export interface UPicHMACBytesOptions {
   /** Explicit lowercase algorithm; capability crypto.bytes includes all five algorithms. */
   algorithm: UPicDigestAlgorithm;
@@ -177,8 +177,8 @@ export interface UPicPluginField {
   /** Presentation hint for a secret field: readable access/account ID versus masked key/token. */
   credentialRole?: 'identifier' | 'secret';
   /**
-   * Use the native multiline editor for text/secret fields only. True requires
-   * sdkVersion 2 and requiredCapabilities containing config.multiline. Omitted
+   * Use the native multiline editor for text/secret fields only. Set config.multiline
+   * in requiredCapabilities to enable it. Omitted
    * or false retains single-line behavior. Both text and secret multiline values
    * preserve whitespace/line endings; this does not change secret classification.
    */
@@ -224,7 +224,7 @@ export interface UPicPluginPresetFieldOverride {
   hiddenWhenDefault?: boolean;
 }
 
-/** Declarative service variant owned by a protocol plugin (requires sdkVersion 2 and config.presets). */
+/** Declarative service variant owned by a protocol plugin (requires config.presets). */
 export interface UPicPluginPreset {
   id: string;
   name: string;
@@ -244,14 +244,14 @@ export interface UPicPluginManifest {
   name: string;
   /** Strict major.minor.patch; no prerelease or leading zeroes. Independent of App/SDK releases. */
   version: string;
-  /** Manifest protocol, not npm/App version. 2 enforces requirements and retains 1's hook/JSON interface; old hosts reject 2. */
-  sdkVersion: 1 | 2;
-  /** Optional distinct native requirements (maximum 32), requiring sdkVersion 2 when nonempty. Unknown names are rejected; each name has its documented primitive contract. */
+  /** Minimum uPic marketing version (major.minor.patch). */
+  minHostVersion: string;
+  /** Optional distinct native requirements (maximum 32). Unknown names are rejected; each name has its documented primitive contract. */
   requiredCapabilities?: UPicRuntimeCapability[];
   /**
    * Omitted/null means serverAssigned. filename honors ctx.file.name but no folder;
    * objectKey honors ctx.objectKey including its folder. Either client-controlled
-   * mode requires sdkVersion 2 and requiredCapabilities containing upload.naming.
+   * mode requires upload.naming in requiredCapabilities.
    * It does not grant file access or guarantee control of the service's public URL.
    */
   fileSaveCapability?: UPicFileSaveCapability;
@@ -263,7 +263,7 @@ export interface UPicPluginManifest {
   defaultLocale?: string;
   /**
    * Up to 16 distinct locale codes mapped to safe, distinct locales/*.json files.
-   * Nonempty declarations require sdkVersion 2 and metadata.localization. Each
+   * Nonempty declarations require metadata.localization. Each
    * flat UTF-8 JSON catalog may override plugin.name/description, field label/help/
    * placeholder and existing choice labels. Missing keys retain inline defaults.
    * Text is literal, never a format string; no identities or configuration values
@@ -278,7 +278,7 @@ export interface UPicPluginManifest {
   entry: string;
   /** Optional HTTPS project/documentation URL. */
   homepage?: string;
-  /** Optional HTTPS update metadata endpoint returning plain UPicPluginUpdateOffer JSON. */
+  /** Optional HTTPS update metadata endpoint returning UPicPluginUpdateIndex JSON. */
   updateURL?: string;
   /** Permitted HTTPS hostname patterns on port 443; wildcard suffixes exclude their root hostname. */
   allowedHosts: string[];
@@ -286,9 +286,9 @@ export interface UPicPluginManifest {
   endpointFields: string[];
   /** Declarative native configuration form. */
   fields: UPicPluginField[];
-  /** Optional plugin-declared service variants; requires sdkVersion 2 and config.presets. */
+  /** Optional plugin-declared service variants; requires config.presets. */
   presets?: UPicPluginPreset[];
-  /** Optional plugin-level endpoint composer; requires sdkVersion 2 and config.presets. */
+  /** Optional plugin-level endpoint composer; requires config.presets. */
   endpointComposer?: UPicPluginEndpointComposer;
 }
 
@@ -298,11 +298,21 @@ export interface UPicPluginUpdateOffer {
   id: string;
   /** Strict version of the offered archive. */
   version: string;
+  /** Must match the manifest exactly. Version-gated offers go in releases. */
+  minHostVersion?: string;
   /** HTTPS download URL (such as GitHub Releases or R2/CDN); downloaded bytes must match sha256. */
   packageURL: string;
   /** Lowercase SHA-256 of the exact downloadable ZIP bytes. */
   sha256: string;
 }
+
+export type UPicPluginRelease = UPicPluginUpdateOffer & { minHostVersion: string };
+
+/** An optional legacy offer at the root, plus releases for version-aware hosts. */
+export type UPicPluginUpdateIndex = { minHostVersion?: never } & (
+  | (UPicPluginUpdateOffer & { releases?: UPicPluginRelease[] })
+  | { releases: UPicPluginRelease[] }
+);
 
 /** Metadata for exact staged upload bytes; no local URL/path or byte-read capability. */
 export interface UPicFileInfo {
@@ -346,7 +356,7 @@ export interface UPicContext {
   step?: UPicStepContext;
 }
 
-/** One bounded host-mediated preparation HTTP request (requires protocol 2 capability upload.steps). */
+/** One bounded host-mediated preparation HTTP request (requires capability upload.steps). */
 export interface UPicStepRequest {
   /** Permitted preparation method. */
   method: 'GET' | 'POST' | 'PUT' | 'PATCH';
@@ -380,7 +390,7 @@ export interface UPicPreflightRequest {
 export interface UPicPreparedUpload {
   /** Absolute permitted HTTP or HTTPS destination; native host revalidates authorization. */
   url: string;
-  /** Transfer method supported by ABI 1. */
+  /** Transfer method supported by the host. */
   method: 'POST' | 'PUT' | 'PATCH';
   /** Explicit headers. The host owns multipart Content-Type/boundary and transport headers. */
   headers: Record<string, string>;
@@ -453,7 +463,7 @@ export interface UPicDeleteRecord {
   filename: string;
 }
 
-/** Immutable task input passed to prepareDelete(ctx). Requires protocol 2 capability object.delete. */
+/** Immutable task input passed to prepareDelete(ctx). Requires capability object.delete. */
 export interface UPicDeleteContext {
   /** Ordinary manifest configuration values; supplied values are strings, optional keys may be absent. */
   config: Record<string, string | undefined>;
@@ -506,7 +516,7 @@ export interface UPicDeleteResult {
 }
 
 /**
- * Prepare one synchronous remote-delete HTTP request. Requires sdkVersion 2 and object.delete.
+ * Prepare one synchronous remote-delete HTTP request. Requires object.delete.
  * @param ctx Immutable delete snapshot.
  * @returns Delete request plan validated and executed by the host.
  * @throws A fixed, safe user-facing Error when configuration or record metadata cannot produce a delete request.
@@ -514,14 +524,14 @@ export interface UPicDeleteResult {
 export type UPicPrepareDelete = (ctx: UPicDeleteContext) => UPicPreparedDelete;
 
 /**
- * Interpret a remote-delete HTTP response synchronously. Requires sdkVersion 2 and object.delete.
+ * Interpret a remote-delete HTTP response synchronously. Requires object.delete.
  * @param ctx Original delete context and completed HTTP response.
  * @returns Confirmed deletion marker `{ deleted: true }`.
  * @throws A fixed error if the service did not confirm deletion; never expose its raw body.
  */
 export type UPicFinishDelete = (ctx: UPicFinishDeleteContext) => UPicDeleteResult;
 
-/** Native synchronous crypto bridge. Primitive encoding semantics are part of ABI 1. */
+/** Native synchronous crypto bridge. The host validates primitive encodings. */
 export interface UPicHost {
   /** The host implements these primitives; JavaScript implements provider-specific signing. */
   crypto: {
@@ -546,14 +556,14 @@ export interface UPicHost {
     hmac(algorithm: UPicDigestAlgorithm, key: string, message: string,
       ...options: [] | [encoding: UPicDigestEncoding] | [encoding: UPicDigestEncoding, keyEncoding: UPicKeyEncoding]): string;
     /**
-     * Hash explicitly encoded metadata bytes. Requires crypto.bytes on protocol 2.
+     * Hash explicitly encoded metadata bytes. Requires crypto.bytes.
      * @param options Exact algorithm, bounded data and output encoding. Defaults match the SDK wrapper.
      * @returns Encoded digest of the decoded bytes, never of their textual encoding.
      * @throws Error for malformed options/encodings, unavailable algorithms or data over 32768 bytes.
      */
     digestBytes(options: UPicDigestBytesOptions): string;
     /**
-     * Authenticate explicitly encoded metadata bytes. Requires crypto.bytes on protocol 2.
+     * Authenticate explicitly encoded metadata bytes. Requires crypto.bytes.
      * @param options Exact algorithm, independently bounded key/message and output encoding.
      * @returns Encoded HMAC; no verification, file access or persistent key handles are implied.
      * @throws Error for malformed options/encodings, unavailable algorithms or key/message over 32768 bytes.
@@ -567,63 +577,63 @@ export interface UPicHost {
      */
     base64(text: string): string;
     /**
-     * Obtain OS-generated secure random bytes. Requires crypto.randombytes on protocol 2.
+     * Obtain OS-generated secure random bytes. Requires crypto.randombytes.
      * @param options Bounded byte count and output encoding; defaults match the SDK wrapper.
      * @returns Encoded random bytes, never a persistent key reference.
      * @throws Error for invalid options, length outside 1..1024 or entropy-source failure.
      */
     randomBytes(options: UPicRandomBytesOptions): string;
     /**
-     * RFC 5869 HKDF-SHA256 extract-and-expand. Requires crypto.hkdf.sha256 on protocol 2.
+     * RFC 5869 HKDF-SHA256 extract-and-expand. Requires crypto.hkdf.sha256.
      * @param options Explicit input encodings, each at most 32768 decoded bytes, and bounded output length.
      * @returns Encoded derived bytes; this does not strengthen passwords.
      * @throws Error for malformed/oversized input or output length outside 1..8160.
      */
     hkdfSHA256(options: UPicHKDFSHA256Options): string;
     /**
-     * Password derivation using fixed PBKDF2-HMAC-SHA256; requires crypto.pbkdf2.sha256 on protocol 2.
+     * Password derivation using fixed PBKDF2-HMAC-SHA256; requires crypto.pbkdf2.sha256.
      * @param options Explicit password/salt bytes (<=32768 each), required iterations and optional length/encoding.
      * @returns Derived key bytes; no persistence or implicit password normalization.
      * @throws Error for malformed inputs/options, iterations outside 1..1000000, length outside 1..64, iterations*ceil(length/32)>1000000, or native failure; no input fragments.
      */
     pbkdf2SHA256(options: UPicPBKDF2SHA256Options): string;
     /**
-     * Fixed RSASSA-PKCS1-v1_5/SHA-256 signing; requires crypto.rsa.pkcs1v15.sha256 on protocol 2.
+     * Fixed RSASSA-PKCS1-v1_5/SHA-256 signing; requires crypto.rsa.pkcs1v15.sha256.
      * @param options One bounded unencrypted PEM private key, UTF-8 metadata and output encoding.
      * @returns Encoded signature; no keychain persistence or file reads occur.
      * @throws Error for invalid PEM/DER, unsupported key/algorithm, size limits or native failure.
      */
     rsaSign(options: UPicRSASignOptions): string;
     /**
-     * Fixed P-256/SHA-256 signing; requires crypto.ecdsa.p256.sha256 on protocol 2.
+     * Fixed P-256/SHA-256 signing; requires crypto.ecdsa.p256.sha256.
      * @param options Bounded single private PEM, original message, explicit signature format and outer encoding.
      * @returns Encoded signature bytes. Signatures need not be deterministic.
      * @throws Error for malformed options/keys, unsupported curve/container, size limits or native failure; no key fragments.
      */
     ecdsaP256Sign(options: UPicECDSAP256SignOptions): string;
     /**
-     * Fixed P-256/SHA-256 verification; requires crypto.ecdsa.p256.sha256 on protocol 2.
+     * Fixed P-256/SHA-256 verification; requires crypto.ecdsa.p256.sha256.
      * @param options Bounded SPKI public PEM, original message and explicitly formatted/encoded signature.
      * @returns True for an authentic signature; false for a well-formed authentication mismatch.
      * @throws Error for malformed PEM/DER/encoding, unsupported keys, invalid scalar ranges or limits.
      */
     ecdsaP256Verify(options: UPicECDSAP256VerifyOptions): boolean;
     /**
-     * AES-GCM metadata encryption. Requires crypto.aes.gcm on protocol 2.
+     * AES-GCM metadata encryption. Requires crypto.aes.gcm.
      * @param options Bounded plaintext/AAD, AES key and optional unique 12-byte nonce.
      * @returns Encoded nonce, ciphertext and full 16-byte authentication tag.
      * @throws Error for malformed options, invalid sizes, unavailable crypto or entropy failure.
      */
     aesGCMSeal(options: UPicAEADSealOptions): UPicAEADBox;
     /**
-     * Authenticate/decrypt AES-GCM metadata. Requires crypto.aes.gcm on protocol 2.
+     * Authenticate/decrypt AES-GCM metadata. Requires crypto.aes.gcm.
      * @param options Bounded box, key, original AAD and plaintext output encoding.
      * @returns Authenticated plaintext bytes; no partial or lossy decoded text.
      * @throws Error for malformed input, invalid bounds or any authentication failure.
      */
     aesGCMOpen(options: UPicAEADOpenOptions): string;
     /**
-     * IETF ChaCha20-Poly1305 encryption. Requires crypto.chacha20poly1305 on protocol 2.
+     * IETF ChaCha20-Poly1305 encryption. Requires crypto.chacha20poly1305.
      * @param options Bounded plaintext/AAD, 32-byte key and optional unique 12-byte nonce.
      * @returns Encoded nonce, ciphertext and full 16-byte authentication tag.
      * @throws Error for malformed options, invalid sizes, unavailable crypto or entropy failure.

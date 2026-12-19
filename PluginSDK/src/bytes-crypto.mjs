@@ -3,7 +3,7 @@ import { boundedInput, outputEncoding, validateOptions } from './key-material.mj
 
 /**
  * Hash exact metadata bytes without interpreting a Base64/hex representation as text.
- * Declare protocol 2 capability `crypto.bytes`; it includes all five supported algorithms.
+ * Declare capability `crypto.bytes`; it includes all five supported algorithms.
  * SHA-1 and MD5 are provided for protocol compatibility, not new security designs.
  * Use ctx.file.sha256/md5 for upload-file bytes; this function cannot read files.
  * @param {import('../types.js').UPicDigestBytesOptions} options Explicit algorithm, encoded metadata and optional output encoding.
@@ -22,7 +22,7 @@ export function digestBytes(options) {
 
 /**
  * Authenticate exact metadata bytes with an explicitly encoded key.
- * Declare protocol 2 capability `crypto.bytes`. Input encodings are never inferred;
+ * Declare capability `crypto.bytes`. Input encodings are never inferred;
  * an encoded string is decoded before authentication, not signed as UTF-8 text.
  * Empty keys/messages are mathematically supported; selecting a strong key is the
  * plugin author's responsibility. This is not password stretching or signature verification.

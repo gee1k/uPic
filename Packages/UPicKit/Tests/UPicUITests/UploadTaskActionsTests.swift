@@ -16,10 +16,10 @@ final class UploadTaskActionsTests: XCTestCase {
         for (targets, history, english) in [
             (1, 0, "Found 1 importable destination"), (2, 0, "Found 2 importable destinations"),
             (0, 1, "Found 1 legacy history item"), (0, 3, "Found 3 legacy history items"),
-            (1, 1, "Found 1 upload destination and 1 history item"),
-            (1, 2, "Found 1 upload destination and 2 history items"),
-            (2, 1, "Found 2 upload destinations and 1 history item"),
-            (2, 3, "Found 2 upload destinations and 3 history items")
+            (1, 1, "Found 1 upload destination and 1 history record"),
+            (1, 2, "Found 1 upload destination and 2 history records"),
+            (2, 1, "Found 2 upload destinations and 1 history record"),
+            (2, 3, "Found 2 upload destinations and 3 history records")
         ] {
             let text = subtitle(targets, history)
             if L10n.language == "en" { XCTAssertEqual(text, english) }

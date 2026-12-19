@@ -9,7 +9,7 @@ public enum PluginFailure: LocalizedError, Equatable, Sendable {
     case networkDenied, invalidRequest, executionFailed, interrupted, resourceLimit, unsupportedArchive
     case automaticUpdatesDisabled, disabled
     case unexpectedPlugin, unexpectedVersion
-    case unsupportedProtocol(Int), unsupportedCapabilities([String])
+    case unsupportedCapabilities([String]), requiresHostVersion(String)
     public var errorDescription: String? {
         switch self {
         case .invalidPackage(let reason): L10n.tr("插件包无效：\(reason)")
@@ -27,7 +27,7 @@ public enum PluginFailure: LocalizedError, Equatable, Sendable {
         case .disabled: L10n.tr("此插件已停用，请先在插件设置中重新启用。")
         case .unexpectedPlugin: L10n.tr("所选安装包不是需要的插件，请重新选择。")
         case .unexpectedVersion: L10n.tr("所选安装包的版本不符合要求，请重新选择。")
-        case .unsupportedProtocol(let version): L10n.tr("此插件需要更新版本的 uPic（格式版本 \(version)），请更新后重试。")
+        case .requiresHostVersion(let version): L10n.tr("此插件需要 uPic \(version) 或更高版本，请先更新 uPic。")
         case .unsupportedCapabilities(let capabilities): L10n.tr("此插件需要当前 uPic 尚未支持的功能（\(capabilities.joined(separator: L10n.tr("、")))），请更新 uPic 后重试。")
         }
     }
@@ -85,13 +85,13 @@ enum PackageValidation {
                 throw PluginFailure.invalidPackage(L10n.tr("multiline 只能用于 text 或 secret 字段"))
             }
             if field.multiline == true {
-                guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.multiline") == true else {
+                guard manifest.requiredCapabilities?.contains("config.multiline") == true else {
                     throw PluginFailure.invalidPackage(L10n.tr("多行字段需要声明 config.multiline 能力"))
                 }
             }
             if let options = field.options {
                 if field.type == .text && !options.isEmpty {
-                    guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.presets") == true else {
+                    guard manifest.requiredCapabilities?.contains("config.presets") == true else {
                         throw PluginFailure.invalidPackage(L10n.tr("预设选项与多变体配置需要声明 config.presets 能力"))
                     }
                 }
@@ -106,14 +106,14 @@ enum PackageValidation {
             }
         }
         if let composer = manifest.endpointComposer {
-            guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.presets") == true else {
+            guard manifest.requiredCapabilities?.contains("config.presets") == true else {
                 throw PluginFailure.invalidPackage(L10n.tr("预设选项与多变体配置需要声明 config.presets 能力"))
             }
             try validateEndpointComposer(composer, manifest: manifest)
         }
         if let presets = manifest.presets {
             if !presets.isEmpty {
-                guard manifest.sdkVersion == 2, manifest.requiredCapabilities?.contains("config.presets") == true else {
+                guard manifest.requiredCapabilities?.contains("config.presets") == true else {
                     throw PluginFailure.invalidPackage(L10n.tr("预设选项与多变体配置需要声明 config.presets 能力"))
                 }
             }

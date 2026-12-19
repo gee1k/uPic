@@ -158,7 +158,6 @@ import UPicLocalization
             id: "test.cloud",
             name: "Cloud",
             version: "1.1.0",
-            sdkVersion: 2,
             publisher: "Test",
             allowedHosts: [],
             endpointFields: ["endpoint"],

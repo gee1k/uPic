@@ -48,7 +48,7 @@ struct PluginHMACKeyEncodingTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        let manifest = PluginManifest(id: "test.hmac-keys", name: "Synthetic HMAC key fixture", sdkVersion: 2,
+        let manifest = PluginManifest(id: "test.hmac-keys", name: "Synthetic HMAC key fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.sha384", "crypto.sha512"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""

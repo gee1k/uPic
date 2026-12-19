@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
-import { validateRuntimeRequirements } from './runtime-requirements.mjs';
+import { validateRuntimeRequirements, validateVersion } from './runtime-requirements.mjs';
 import { validateLocalizationManifest, parseLocalizationCatalog } from './localization.mjs';
 
 export const packageLimit = 16 * 1024 * 1024;
@@ -20,10 +20,12 @@ export function secureURL(value) {
 export function validateOffer(offer) {
   if (!offer || typeof offer !== 'object' || Array.isArray(offer)) throw new Error('Invalid update metadata');
   if (typeof offer.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,79}$/.test(offer.id) || offer.id.includes('..') || offer.id.endsWith('.')) throw new Error('Invalid plugin ID');
-  if (typeof offer.version !== 'string' || !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(offer.version)) throw new Error('Version must be major.minor.patch');
+  validateVersion(offer.version);
+  if (offer.minHostVersion !== undefined) validateVersion(offer.minHostVersion, 'minHostVersion');
   if (typeof offer.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(offer.sha256)) throw new Error('Invalid package SHA-256');
   secureURL(offer.packageURL);
-  return { id: offer.id, version: offer.version, packageURL: offer.packageURL, sha256: offer.sha256 };
+  return { id: offer.id, version: offer.version, packageURL: offer.packageURL, sha256: offer.sha256,
+    ...(offer.minHostVersion !== undefined && { minHostVersion: offer.minHostVersion }) };
 }
 export function crc32(bytes) {
   let crc = 0xffffffff;
@@ -50,7 +52,7 @@ function optionalText(value, path) {
  * Validate the common build/package manifest contract without executing plugin code.
  * @param {import('../types.js').UPicPluginManifest} manifest Parsed manifest.
  * @returns {void}
- * @throws {Error} For invalid identity, metadata, fields, permissions or protocol requirements.
+ * @throws {Error} For invalid identity, metadata, fields, permissions, minimum host version or required capabilities.
  */
 export function validateManifest(manifest) {
   validateRuntimeRequirements(manifest);
@@ -72,8 +74,8 @@ export function validateManifest(manifest) {
     if (field.multiline != null && (typeof field.multiline !== 'boolean' || !['text', 'secret'].includes(field.type))) {
       throw new Error(`fields[${index}].multiline must be a boolean on a text or secret field`);
     }
-    if (field.multiline === true && (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.multiline'))) {
-      throw new Error(`fields[${index}].multiline requires sdkVersion 2 and requiredCapabilities including config.multiline`);
+    if (field.multiline === true && !manifest.requiredCapabilities?.includes('config.multiline')) {
+      throw new Error(`fields[${index}].multiline requires config.multiline in requiredCapabilities`);
     }
     for (const name of ['placeholder', 'defaultValue', 'help']) optionalText(field[name], `fields[${index}].${name}`);
     if (field.options != null) {
@@ -84,8 +86,8 @@ export function validateManifest(manifest) {
         }
       }
       if (field.type === 'text') {
-        if (field.options.length && (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.presets'))) {
-          throw new Error(`fields[${index}].options on a text field requires sdkVersion 2 and requiredCapabilities including config.presets`);
+        if (field.options.length && !manifest.requiredCapabilities?.includes('config.presets')) {
+          throw new Error(`fields[${index}].options on a text field requires config.presets in requiredCapabilities`);
         }
         validatePresetOptions(field.options, `fields[${index}].options`);
       }
@@ -96,15 +98,15 @@ export function validateManifest(manifest) {
   if (new Set(manifest.endpointFields).size !== manifest.endpointFields.length ||
       manifest.endpointFields.some(id => !manifest.fields.some(field => field.id === id && field.type === 'text'))) throw new Error('Invalid endpointFields');
   if (manifest.endpointComposer != null) {
-    if (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.presets')) {
-      throw new Error('endpointComposer requires sdkVersion 2 and requiredCapabilities including config.presets');
+    if (!manifest.requiredCapabilities?.includes('config.presets')) {
+      throw new Error('endpointComposer requires config.presets in requiredCapabilities');
     }
     validateEndpointComposer(manifest.endpointComposer, manifest, 'endpointComposer');
   }
   if (manifest.presets != null) {
     if (!Array.isArray(manifest.presets)) throw new Error('presets must be an array');
-    if (manifest.presets.length && (manifest.sdkVersion !== 2 || !manifest.requiredCapabilities?.includes('config.presets'))) {
-      throw new Error('presets requires sdkVersion 2 and requiredCapabilities including config.presets');
+    if (manifest.presets.length && !manifest.requiredCapabilities?.includes('config.presets')) {
+      throw new Error('presets require config.presets in requiredCapabilities');
     }
     validatePresets(manifest.presets, manifest);
   }

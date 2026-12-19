@@ -40,13 +40,13 @@ npx --no-install tsc --project tsconfig.json
 
 ## Release & In-App Updates
 
-1. Bump `manifest.version` for every public release, then build and package:
+1. Set `minHostVersion` to the oldest supported uPic version, bump `version` for every package change, and set `updateURL` if you offer updates. Then build and package.
    ```sh
    npx --no-install upic-plugin-build --plugin .
    npx --no-install upic-plugin-package --plugin . --out ./dist
    ```
 2. Upload `./dist/<id>-<version>.upicplugin` to **GitHub Releases** (or Cloudflare R2 / any HTTPS host). Users can double-click `.upicplugin` or paste its HTTPS URL in uPic's Plugins view.
-3. Optional — to enable in-app updates, add `"updateURL"` in `manifest.json`, repackage, and generate the update JSON (`{ id, version, packageURL, sha256 }`):
+3. If you offer updates, generate the update index. For an existing feed, pass `--previous ./previous.json` to preserve older releases.
    ```sh
    npx --no-install upic-plugin-update generate \
      --package ./dist/<id>-<version>.upicplugin \

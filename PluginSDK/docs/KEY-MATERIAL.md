@@ -4,7 +4,7 @@
 
 ```json
 {
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["crypto.randombytes", "crypto.hkdf.sha256"]
 }
 ```

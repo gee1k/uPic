@@ -120,7 +120,7 @@ struct PluginRSASigningTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.rsa", name: "Public key fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.rsa", name: "Public key fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.rsa.pkcs1v15.sha256"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""

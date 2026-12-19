@@ -3,7 +3,7 @@ import { convertBytes } from './bytes.mjs';
 
 /**
  * Obtain cryptographically secure bytes from the operating system. No fallback PRNG is used.
- * Declare protocol 2 capability `crypto.randombytes` in the plugin manifest.
+ * Declare capability `crypto.randombytes` in the plugin manifest.
  * @param {import('../types.js').UPicRandomBytesOptions} [options={}] Length defaults to 16 bytes; output defaults to lowercase hex.
  * @returns {string} Random bytes as lowercase hex, padded Base64 or unpadded Base64URL.
  * @throws {Error} For invalid options, length outside 1..1024, unavailable capability or entropy-source failure.
@@ -35,7 +35,7 @@ export function hkdfSHA256(options) {
 
 /**
  * Sign UTF-8 metadata with RSASSA-PKCS1-v1_5 and SHA-256 using Apple Security.
- * Declare protocol 2 capability `crypto.rsa.pkcs1v15.sha256`. This does not build
+ * Declare capability `crypto.rsa.pkcs1v15.sha256`. This does not build
  * a JWT, choose claims or canonicalize an HTTP request; those belong to the plugin.
  * @param {import('../types.js').UPicRSASignOptions} options Single unencrypted PKCS#1/PKCS#8 PEM private key and UTF-8 message; output defaults to padded Base64.
  * @returns {string} RSA signature as padded Base64, unpadded Base64URL or lowercase hex.

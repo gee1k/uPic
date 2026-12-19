@@ -18,7 +18,7 @@ private struct LocalizationPackageFixture {
     }
 
     var manifest: PluginManifest {
-        PluginManifest(id: "test.plugin-localization", name: "Inline", sdkVersion: 2,
+        PluginManifest(id: "test.plugin-localization", name: "Inline",
             publisher: "Fixture", description: "Inline description", fields: [
                 PluginField(id: "mode", label: "Mode", type: .choice, defaultValue: "original", help: "Inline help",
                     options: [.init(value: "original", label: "Original")])
@@ -44,7 +44,7 @@ struct PluginCatalogLocalizationTests {
             let name = try #require(fixture["name"] as? String)
             var object: [String: Any] = ["id": "test.shared-localization", "name": "Fixture", "version": "1.0.0",
                 "publisher": "Fixture", "description": "", "entry": "plugin.js", "allowedHosts": [], "endpointFields": [], "fields": []]
-            for key in ["sdkVersion", "requiredCapabilities", "defaultLocale", "localizations"] {
+            for key in ["requiredCapabilities", "defaultLocale", "localizations"] {
                 if let value = fixture[key] { object[key] = value }
             }
             let bytes = try JSONSerialization.data(withJSONObject: object)
@@ -105,13 +105,12 @@ struct PluginCatalogLocalizationTests {
         #expect(try await fixture.catalog.inventory().issues.count == 1)
     }
 
-    @Test func catalogsRequireProtocolCapabilityAndDeclaredDefaultLanguage() async throws {
+    @Test func catalogsRequireCapabilityAndDeclaredDefaultLanguage() async throws {
         let fixture = try LocalizationPackageFixture(); defer { fixture.clean() }
         let valid = fixture.manifest
-        var legacy = valid; legacy.sdkVersion = 1; legacy.requiredCapabilities = nil
         var undeclared = valid; undeclared.requiredCapabilities = nil
         var noDefault = valid; noDefault.defaultLocale = nil
-        for manifest in [legacy, undeclared, noDefault] {
+        for manifest in [undeclared, noDefault] {
             try fixture.write(manifest)
             await #expect(throws: (any Error).self) { try await fixture.catalog.install(from: fixture.source) }
         }

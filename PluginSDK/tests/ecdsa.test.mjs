@@ -102,12 +102,11 @@ test('P256 verification requires an explicit canonical encoding and correctly si
   assert.equal(calls, before);
 });
 
-test('P256 capability only promises the implemented fixed curve/hash under protocol 2', () => {
+test('P256 capability only promises the implemented fixed curve/hash on the host', () => {
   const requiredCapabilities = ['crypto.ecdsa.p256.sha256'];
-  assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities }));
-  assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities }));
+  assert.doesNotThrow(() => validateRuntimeRequirements({ requiredCapabilities }));
   for (const name of ['crypto.ecdsa', 'crypto.ecdsa.p384.sha384', 'crypto.ecdsa.p256.sha512', 'crypto.es256']) {
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [name] }));
+    assert.throws(() => validateRuntimeRequirements({ requiredCapabilities: [name] }));
   }
 });
 

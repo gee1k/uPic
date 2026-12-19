@@ -19,7 +19,7 @@ import UPicDomain
             let name = try #require(fixture["name"] as? String)
             var object: [String: Any] = ["id": "test.naming", "name": "Fixture", "version": "1.0.0",
                 "publisher": "Fixture", "description": "", "entry": "plugin.js", "allowedHosts": [], "endpointFields": [], "fields": []]
-            for key in ["sdkVersion", "requiredCapabilities", "fileSaveCapability"] {
+            for key in ["requiredCapabilities", "fileSaveCapability"] {
                 if let value = fixture[key] { object[key] = value }
             }
             let data = try JSONSerialization.data(withJSONObject: object)
@@ -43,7 +43,7 @@ import UPicDomain
         let old = PluginManifest(id: "test.naming", name: "Fixture")
         var service = old; service.fileSaveCapability = .serverAssigned
         #expect(!PluginCatalog.requiresUpgradeApproval(from: old, to: service))
-        let filename = PluginManifest(id: "test.naming", name: "Fixture", sdkVersion: 2,
+        let filename = PluginManifest(id: "test.naming", name: "Fixture",
             requiredCapabilities: ["upload.naming"], fileSaveCapability: .filename)
         try PackageValidation.manifest(filename)
         #expect(PluginCatalog.requiresUpgradeApproval(from: old, to: filename))
@@ -64,7 +64,7 @@ import UPicDomain
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.naming", name: "Fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.naming", name: "Fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["upload.naming"], fileSaveCapability: .filename)
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""
@@ -94,14 +94,14 @@ import UPicDomain
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let oldVersion = name == "s3" ? "0.1.6" : "0.1.5"
         let source = repository.appendingPathComponent("OfficialPlugins/\(name)")
-        // Synthesize a pre-fileSaveCapability protocol-1 archive directly from tracked
+        // Synthesize a pre-fileSaveCapability archive directly from tracked
         // official sources so this regression test does not rely on gitignored dist/.
         var legacyManifest = try JSONDecoder().decode(
             PluginManifest.self,
             from: Data(contentsOf: source.appendingPathComponent("manifest.json"))
         )
         legacyManifest.version = oldVersion
-        legacyManifest.sdkVersion = 1
+        legacyManifest.minHostVersion = nil
         legacyManifest.requiredCapabilities = nil
         legacyManifest.fileSaveCapability = nil
         legacyManifest.defaultLocale = nil
@@ -127,7 +127,7 @@ import UPicDomain
         let after = try PluginCatalog(rootDirectory: catalogRoot, bundledDirectories: [source])
         let current = try await after.package(id: pinned.manifest.id)
         #expect(current.manifest.fileSaveCapability == .objectKey)
-        #expect(current.manifest.sdkVersion == 2)
+        #expect(current.manifest.minHostVersion != nil)
         let capabilities = Set(current.manifest.requiredCapabilities ?? [])
         #expect(capabilities.isSuperset(of: ["upload.naming", "metadata.localization"]))
         #expect(pinned.manifest.effectiveFileSaveCapability == .serverAssigned)

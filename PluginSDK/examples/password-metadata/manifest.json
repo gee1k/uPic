@@ -2,7 +2,7 @@
   "id": "example.password-metadata",
   "name": "密码派生元数据示例",
   "version": "0.1.0",
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["crypto.pbkdf2.sha256", "crypto.hkdf.sha256", "crypto.bytes", "crypto.aes.gcm", "config.multiline"],
   "publisher": "Your Name",
   "description": "合成示例：密码派生请求认证密钥和响应解密密钥，不对应真实服务。",

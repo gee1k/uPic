@@ -555,7 +555,6 @@ private enum PageReviewMetadata {
     static let manifest = #"""
     {
       "version": "0.1.8",
-      "sdkVersion": 2,
       "publisher": "uPic",
       "entry": "plugin.js",
       "allowedHosts": [],

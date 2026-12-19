@@ -330,6 +330,16 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     const publicTypes = ["import * as SDK from '@upic/plugin-sdk';",
       '/** @type {{ [K in keyof typeof SDK]: 0 extends (1 & typeof SDK[K]) ? never : typeof SDK[K] }} */',
       'const checked = SDK;', ...exports.map(name => `void checked.${name};`),
+      "const legacy = { id: 'example.plugin', version: '1.0.0', packageURL: 'https://example.org/file', sha256: 'a'.repeat(64) };",
+      "const release = { ...legacy, version: '1.1.0', minHostVersion: '2.1.3' };",
+      '/** @type {SDK.UPicPluginUpdateIndex[]} */',
+      'const indexes = [legacy, { ...legacy, releases: [release] }, { releases: [release] }]; void indexes;',
+      '/** @type {SDK.UPicPluginUpdateIndex} */',
+      '// @ts-expect-error A gated release cannot be the legacy root.',
+      'const badRoot = release; void badRoot;',
+      '/** @type {SDK.UPicPluginUpdateIndex} */',
+      '// @ts-expect-error An indexed release must have a minimum host.',
+      'const badRelease = { releases: [legacy] }; void badRelease;',
       'void uPic.crypto.pbkdf2SHA256;', 'void uPic.crypto.ecdsaP256Verify;',
       "uPic.crypto.digest('sha256', ''); uPic.crypto.digest('sha256', '', 'base64');",
       "uPic.crypto.hmac('sha256', '', ''); uPic.crypto.hmac('sha256', '', '', 'hex');",
@@ -370,10 +380,10 @@ test('a real npm tarball consumer typechecks every public export and runs all th
     const result = realm.finishUpload({ ...ctx, prepared,
       response: { status: 201, headers: {}, body: '{"url":"https://cdn.example.invalid/file.png"}' } });
     assert.equal(result.url, 'https://cdn.example.invalid/file.png');
-    // Verify the template's protocol-2 localization catalogs in the installed tarball consumer.
+    // Verify the template's localization catalogs in the installed tarball consumer.
     // These bins resolve their own installed scripts; no repository module link is available.
     const metadata = JSON.parse(await readFile(join(f.directory, 'manifest.json'), 'utf8'));
-    assert.equal(metadata.sdkVersion, 2);
+    assert.equal(metadata.minHostVersion, '2.1.3');
     assert.deepEqual(metadata.requiredCapabilities, ['metadata.localization']);
     assert.equal(metadata.defaultLocale, 'en');
     assert.deepEqual(readPackage(archive).manifest.localizations, metadata.localizations);
@@ -410,8 +420,9 @@ test('a real npm tarball consumer typechecks every public export and runs all th
       '--package-url', githubReleaseURL,
       '--out', updateFile]);
     assert.match(genOut, /Wrote update metadata/);
-    const parsedOffer = JSON.parse(await readFile(join(f.directory, updateFile), 'utf8'));
-    assert.deepEqual(Object.keys(parsedOffer), ['id', 'version', 'packageURL', 'sha256']);
+    const { releases: [parsedOffer] } = JSON.parse(await readFile(join(f.directory, updateFile), 'utf8'));
+    assert.deepEqual(Object.keys(parsedOffer), ['id', 'version', 'packageURL', 'sha256', 'minHostVersion']);
+    assert.equal(parsedOffer.minHostVersion, updatableMetadata.minHostVersion);
     assert.equal(parsedOffer.id, 'example.custom-upload');
     assert.equal(parsedOffer.version, '0.1.2');
     assert.equal(parsedOffer.packageURL, githubReleaseURL);

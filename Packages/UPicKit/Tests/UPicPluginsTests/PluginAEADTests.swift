@@ -164,7 +164,7 @@ struct PluginAEADTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.aead", name: "Synthetic AEAD fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.aead", name: "Synthetic AEAD fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.aes.gcm", "crypto.chacha20poly1305"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""

@@ -97,7 +97,7 @@ enum PluginKeyMaterial {
 }
 
 /// Canonical encoded bytes shared by new native primitives. Legacy positional
-/// digest/HMAC parsing remains unchanged for installed protocol 1 packages.
+/// digest/HMAC parsing remains unchanged for existing packages.
 enum CryptoByteCodec {
     enum InputEncoding: String, Decodable { case utf8, hex, base64, base64url }
     enum OutputEncoding: String, Codable { case hex, base64, base64url }

@@ -79,12 +79,11 @@ test('random byte helper supplies safe defaults, encodings, bounds and propagate
   try { assert.throws(() => sdk.randomBytes(), /Entropy unavailable/); } finally { failRandom = false; }
 });
 
-test('random and HKDF requirements need protocol 2 and reject unimplemented variants', () => {
+test('random and HKDF requirements reject unimplemented variants', () => {
   for (const capability of ['crypto.randombytes', 'crypto.hkdf.sha256']) {
-    assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [capability] }));
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: [capability] }));
+    assert.doesNotThrow(() => validateRuntimeRequirements({ requiredCapabilities: [capability] }));
   }
   for (const capability of ['crypto.hkdf.sha512', 'crypto.aes.cbc', 'crypto.random']) {
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [capability] }));
+    assert.throws(() => validateRuntimeRequirements({ requiredCapabilities: [capability] }));
   }
 });

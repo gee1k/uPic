@@ -2,7 +2,7 @@
   "id": "example.binary-metadata",
   "name": "Binary Metadata Example",
   "version": "0.1.0",
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["crypto.bytes", "crypto.aes.gcm"],
   "publisher": "uPic SDK Example",
   "description": "Synthetic file request with an HMAC over digest bytes and an encrypted binary metadata response. No real service is configured.",

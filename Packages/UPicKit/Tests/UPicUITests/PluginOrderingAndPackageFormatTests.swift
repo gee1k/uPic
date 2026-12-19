@@ -272,7 +272,6 @@ import UPicPlugins
             id: id,
             name: name,
             version: version,
-            sdkVersion: localizedNames.isEmpty ? 1 : 2,
             requiredCapabilities: localizedNames.isEmpty ? nil : ["metadata.localization"],
             defaultLocale: localizedNames.isEmpty ? nil : "en",
             localizations: localizations

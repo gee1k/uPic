@@ -1,0 +1,42 @@
+{
+  "app.upic.s3": {
+    "version": "1.0.2",
+    "sha256": "c1f500ca816babbc21f3fd31b56d61c71d04d85806db20cae3ae9366b80824a5"
+  },
+  "app.upic.oss": {
+    "version": "1.0.2",
+    "sha256": "67f268dda2077dc7085a594b811387386140c12fc3420ee3345034aa9e292b38"
+  },
+  "app.upic.cos": {
+    "version": "1.0.2",
+    "sha256": "cb3a7fc07a4ad666505ecd50096987f68b563492a8c974a74ed260a398794a0c"
+  },
+  "app.upic.qiniu": {
+    "version": "1.0.1",
+    "sha256": "6db56a3c93f545cc37f16a83cf6da6c79e506342f89a2bce120b855523a210ea"
+  },
+  "app.upic.github": {
+    "version": "1.0.3",
+    "sha256": "4858b64f060796dd7a4109bedc0d11e6a3e36ceb1e15186d856d280036ac166e"
+  },
+  "app.upic.imgur": {
+    "version": "1.0.1",
+    "sha256": "e6bc927208984c3aeb5240ba98091f9805520654d720cdb20418b74250c4c408"
+  },
+  "app.upic.lsky": {
+    "version": "1.0.3",
+    "sha256": "9cf05553be263d26016119c79e7e9da64b934e51054168cbc7dfcd2c347a0621"
+  },
+  "app.upic.see": {
+    "version": "1.0.3",
+    "sha256": "b81a5180a58781774ca1311591ded7aa608b9d252cd869b5fa798a6a717b296a"
+  },
+  "app.upic.webdav": {
+    "version": "1.0.3",
+    "sha256": "2a2bbd6e0f2c2b69923b50baea56c8f25b76be84ff68fa7f83763e80080f25bd"
+  },
+  "app.upic.custom-http": {
+    "version": "1.0.3",
+    "sha256": "12965c92e707b7609a2c4feadd187af64f69bc4ed7adbe40e28655d4d11e60fe"
+  }
+}

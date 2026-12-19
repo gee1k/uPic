@@ -2,7 +2,7 @@
   "id": "example.aead-metadata",
   "name": "AEAD Metadata Example",
   "version": "0.1.0",
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["crypto.aes.gcm"],
   "publisher": "uPic SDK Example",
   "description": "Synthetic file upload whose response contains authenticated UTF-8 JSON metadata. No real service is configured.",

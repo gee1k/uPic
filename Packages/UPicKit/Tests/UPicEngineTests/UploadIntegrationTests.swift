@@ -248,7 +248,6 @@ private final class UploadFixture: @unchecked Sendable {
             let packageDirectory = root.appendingPathComponent("test-package")
             try FileManager.default.createDirectory(at: packageDirectory, withIntermediateDirectories: true)
             let manifest = PluginManifest(id: "test.local-upload", name: "Loopback test plugin", version: "1.0.0",
-                sdkVersion: fileSaveCapability == nil || fileSaveCapability == .serverAssigned ? 1 : 2,
                 publisher: "Local tests", description: "Synthetic protocol for isolated engine integration tests",
                 endpointFields: ["endpoint"], fields: [
                     .init(id: "endpoint", label: "Loopback endpoint", required: true),

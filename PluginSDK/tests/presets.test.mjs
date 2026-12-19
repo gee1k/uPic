@@ -8,7 +8,6 @@ function baseManifest(overrides = {}) {
     id: 'example.cloud',
     name: 'Cloud',
     version: '1.1.0',
-    sdkVersion: 2,
     publisher: 'Example',
     description: 'Cloud storage',
     entry: 'plugin.js',

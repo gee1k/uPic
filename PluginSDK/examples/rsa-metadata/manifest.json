@@ -2,7 +2,7 @@
   "id": "example.rsa-metadata",
   "name": "RSA 元数据签名示例",
   "version": "0.2.0",
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["crypto.rsa.pkcs1v15.sha256", "config.multiline"],
   "publisher": "Your Name",
   "description": "合成 RSA 示例，不对应真实服务。实际请求、签名串和响应由插件作者按协议实现。",

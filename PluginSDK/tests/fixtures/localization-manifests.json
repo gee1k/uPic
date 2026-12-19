@@ -1,31 +1,26 @@
 [
   {
     "name": "legacy omission",
-    "sdkVersion": 1,
     "valid": true
   },
   {
     "name": "null remains absent",
-    "sdkVersion": 1,
     "defaultLocale": null,
     "localizations": null,
     "valid": true
   },
   {
     "name": "empty object without gate",
-    "sdkVersion": 1,
     "localizations": {},
     "valid": true
   },
   {
     "name": "inline language without catalog",
-    "sdkVersion": 1,
     "defaultLocale": "zh-Hans",
     "valid": true
   },
   {
     "name": "default language need not be declared",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -37,7 +32,6 @@
   },
   {
     "name": "mixed-case script region accepted",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -50,7 +44,6 @@
   },
   {
     "name": "maximum sixteen catalogs",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -77,7 +70,6 @@
   },
   {
     "name": "seventeen catalogs rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -104,9 +96,10 @@
     "valid": false
   },
   {
-    "name": "protocol one cannot use localization",
-    "sdkVersion": 1,
-    "requiredCapabilities": [],
+    "name": "catalog with unrelated capability",
+    "requiredCapabilities": [
+      "upload.naming"
+    ],
     "defaultLocale": "zh-Hans",
     "localizations": {
       "en": "locales/en.json"
@@ -114,9 +107,9 @@
     "valid": false
   },
   {
-    "name": "protocol one cannot carry gate",
-    "sdkVersion": 1,
+    "name": "duplicate capability",
     "requiredCapabilities": [
+      "metadata.localization",
       "metadata.localization"
     ],
     "defaultLocale": "zh-Hans",
@@ -126,8 +119,7 @@
     "valid": false
   },
   {
-    "name": "protocol two needs localization gate",
-    "sdkVersion": 2,
+    "name": "missing localization gate",
     "requiredCapabilities": [],
     "defaultLocale": "zh-Hans",
     "localizations": {
@@ -137,7 +129,6 @@
   },
   {
     "name": "another capability insufficient",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "config.multiline"
     ],
@@ -149,7 +140,6 @@
   },
   {
     "name": "missing default language rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -161,7 +151,6 @@
   },
   {
     "name": "default malformed language rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -173,7 +162,6 @@
   },
   {
     "name": "default whitespace rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -185,7 +173,6 @@
   },
   {
     "name": "default non-text rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -197,7 +184,6 @@
   },
   {
     "name": "locale whitespace rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -209,7 +195,6 @@
   },
   {
     "name": "locale underscore rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -221,7 +206,6 @@
   },
   {
     "name": "locale singleton rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -233,7 +217,6 @@
   },
   {
     "name": "case-insensitive locale duplicate rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -246,7 +229,6 @@
   },
   {
     "name": "case-insensitive path duplicate rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -259,7 +241,6 @@
   },
   {
     "name": "nested path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -271,7 +252,6 @@
   },
   {
     "name": "parent path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -283,7 +263,6 @@
   },
   {
     "name": "absolute path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -295,7 +274,6 @@
   },
   {
     "name": "dotfile rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -307,7 +285,6 @@
   },
   {
     "name": "percent path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -319,7 +296,6 @@
   },
   {
     "name": "backslash path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -331,7 +307,6 @@
   },
   {
     "name": "path whitespace rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -343,7 +318,6 @@
   },
   {
     "name": "non-JSON suffix rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -355,7 +329,6 @@
   },
   {
     "name": "non-text path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -367,7 +340,6 @@
   },
   {
     "name": "array declarations rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -377,7 +349,6 @@
   },
   {
     "name": "string declarations rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -387,7 +358,6 @@
   },
   {
     "name": "maximum locale length accepted",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -399,7 +369,6 @@
   },
   {
     "name": "overlong locale rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -411,7 +380,6 @@
   },
   {
     "name": "maximum catalog path accepted",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],
@@ -423,7 +391,6 @@
   },
   {
     "name": "overlong catalog path rejected",
-    "sdkVersion": 2,
     "requiredCapabilities": [
       "metadata.localization"
     ],

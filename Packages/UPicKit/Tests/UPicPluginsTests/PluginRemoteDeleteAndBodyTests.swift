@@ -12,13 +12,13 @@ struct PluginRemoteDeleteAndBodyTests {
         return dir
     }
 
-    @Test func objectDeleteCapabilityRequiresProtocol2AndUpgradeApprovalAndExecutesInQuickJS() async throws {
+    @Test func objectDeleteCapabilityRequiresUpgradeApprovalAndExecutesInQuickJS() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("UPicDeletePlugin-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
 
         #expect(PluginHostCompatibility.supportedCapabilities.contains("object.delete"))
 
-        let oldManifest = PluginManifest(id: "test.delete", name: "Delete Fixture", version: "1.0.0", sdkVersion: 2,
+        let oldManifest = PluginManifest(id: "test.delete", name: "Delete Fixture", version: "1.0.0",
             allowedHosts: ["api.example.invalid"], requiredCapabilities: ["upload.naming"])
         var newManifest = oldManifest
         newManifest.version = "1.1.0"
@@ -27,11 +27,9 @@ struct PluginRemoteDeleteAndBodyTests {
         #expect(newManifest.supportsRemoteDelete)
         #expect(PluginCatalog.requiresUpgradeApproval(from: oldManifest, to: newManifest))
 
-        // Protocol 1 cannot declare object.delete
-        var invalidV1 = oldManifest
-        invalidV1.sdkVersion = 1
-        invalidV1.requiredCapabilities = ["object.delete"]
-        #expect(throws: (any Error).self) { try PackageValidation.manifest(invalidV1) }
+        #expect(throws: PluginFailure.unsupportedCapabilities(["object.delete"])) {
+            try PluginHostCompatibility.validate(newManifest, availableCapabilities: ["upload.naming"])
+        }
 
         let script = """
         function prepareUpload(ctx) {
@@ -101,7 +99,7 @@ struct PluginRemoteDeleteAndBodyTests {
     }
 
     @Test func networkPolicyValidatesDeleteRequestsJsonBase64AndWebDAVPreflight() throws {
-        let manifest = PluginManifest(id: "test.policy", name: "Policy Fixture", version: "1.0.0", sdkVersion: 2,
+        let manifest = PluginManifest(id: "test.policy", name: "Policy Fixture", version: "1.0.0",
             allowedHosts: ["api.example.invalid"], endpointFields: ["endpoint"],
             fields: [.init(id: "endpoint", label: "Endpoint", type: .text)],
             requiredCapabilities: ["object.delete"])

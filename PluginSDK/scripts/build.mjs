@@ -34,7 +34,7 @@ export async function officialDirectories() {
 }
 
 /**
- * Bundle one directory's plugin.mjs and local modules to ABI 1's two synchronous globals.
+ * Bundle one directory’s plugin.mjs and local modules into synchronous plugin hooks.
  * esbuild resolves modules/tree-shakes; there is no custom text-based module transform.
  * No runtime module loading is permitted, and source dependencies cannot cross plugin boundaries.
  * @param {string} directory Directory containing manifest.json and plugin.mjs.
@@ -47,6 +47,9 @@ export async function bundlePlugin(directory) {
   const helpers = await realpath(join(sdkRoot, 'src'));
   const manifest = parseManifestJSON(await readFile(join(root, 'manifest.json'), 'utf8'));
   if (!manifest || manifest.entry !== 'plugin.js') throw new AuthoringError('Expected entry plugin.js', { file: 'manifest.json' });
+  // New sources declare their host requirement. Archive readers also accept older packages.
+  if (manifest.minHostVersion === undefined) throw new AuthoringError('Missing minHostVersion', { file: 'manifest.json' });
+  if ('sdkVersion' in manifest) throw new AuthoringError('Remove obsolete sdkVersion', { file: 'manifest.json' });
   try { validateManifest(manifest); }
   catch (error) {
     // This local validator authors fixed messages and numeric field paths. Do
@@ -69,11 +72,7 @@ export async function bundlePlugin(directory) {
     treeShaking: true, charset: 'ascii', legalComments: 'none', metafile: true, logLevel: 'silent',
     // Removing generated path comments makes equal source bytes reproducible in other directories.
     minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false,
-    // Preserve the established protocol-1 emission profile, including its banner,
-    // so a tooling-only update never changes frozen official package bytes.
-    banner: { js: manifest.sdkVersion === 1
-      ? '// Generated from plugin.mjs by @upic/plugin-sdk 0.3.0. Do not edit. Host ABI 1.'
-      : '// Generated from plugin.mjs by @upic/plugin-sdk 0.12.0. Do not edit. Host protocol 2; hooks ABI 1.' },
+    banner: { js: '// Generated from plugin.mjs by @upic/plugin-sdk. Do not edit.' },
     plugins: [{ name: 'portable-local-modules', setup(builder) {
       builder.onLoad({ filter: /\.mjs$/ }, async args => {
         const contents = await readFile(args.path, 'utf8');

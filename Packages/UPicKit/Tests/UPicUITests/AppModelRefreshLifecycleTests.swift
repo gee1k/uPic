@@ -24,7 +24,6 @@ struct AppModelRefreshLifecycleTests {
           "id": "\(id)",
           "name": "\(id.uppercased())",
           "version": "\(version)",
-          "sdkVersion": 1,
           "publisher": "uPic Test",
           "description": "Test plugin",
           "entry": "plugin.js",

@@ -178,10 +178,11 @@ const expectedCapabilities = {
 for (const name of plugins) {
   test(`${name}: manifest matches ABI, bilingual localization is complete, and standalone script runs without Node or browser globals`, async () => {
     const manifest = JSON.parse(await readFile(new URL(`${name}/manifest.json`, root), 'utf8'));
-    for (const key of ['id', 'name', 'version', 'sdkVersion', 'publisher', 'description', 'entry', 'allowedHosts', 'endpointFields', 'fields']) assert.ok(Object.hasOwn(manifest, key), key);
+    for (const key of ['id', 'name', 'version', 'minHostVersion', 'publisher', 'description', 'entry', 'allowedHosts', 'endpointFields', 'fields']) assert.ok(Object.hasOwn(manifest, key), key);
     const controlsKey = ['s3', 'oss', 'cos', 'qiniu', 'github', 'webdav'].includes(name);
-    assert.equal(manifest.sdkVersion, 2);
+    assert.ok(!Object.hasOwn(manifest, 'sdkVersion'));
     assert.equal(manifest.fileSaveCapability, controlsKey ? 'objectKey' : undefined);
+    assert.match(manifest.minHostVersion, /^\d+\.\d+\.\d+$/);
     assert.deepEqual(manifest.requiredCapabilities, expectedCapabilities[name]);
     assert.equal(manifest.entry, 'plugin.js');
     assert.match(manifest.version, /^\d+\.\d+\.\d+$/);

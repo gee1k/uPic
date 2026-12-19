@@ -1,12 +1,17 @@
 # 运行时能力与兼容性
 
-所有 uPic 插件均在 `manifest.json` 中使用 `"sdkVersion": 2`，并按需通过 `requiredCapabilities` 显式声明所需宿主能力。
+## 最低宿主版本
+
+从 SDK 0.17.0 起，每个新包需要声明插件版本 `version` 和最低 uPic 版本 `minHostVersion`。两者都使用三段数字，按数值比较。npm 开发工具的版本写在 `package.json`。
+
+宿主根据应用版本选择[兼容更新](UPDATES.md)，并在安装和执行时检查最低版本与实际能力。无法取得应用版本时不会加载有最低要求的包。历史包可省略最低版本。变更最低要求时须递增插件版本。
 
 ## 能力声明
 
 ```json
 {
-  "sdkVersion": 2,
+  "version": "1.0.0",
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["metadata.localization", "upload.naming"]
 }
 ```

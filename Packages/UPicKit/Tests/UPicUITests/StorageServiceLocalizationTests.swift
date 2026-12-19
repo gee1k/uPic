@@ -136,7 +136,7 @@ struct StorageServiceLocalizationTests {
     }
 
     private func package(id: String, name: String, displayName: String, description: String) -> PluginPackage {
-        let manifest = PluginManifest(id: id, name: name, sdkVersion: 2,
+        let manifest = PluginManifest(id: id, name: name,
             description: "Inline fallback", requiredCapabilities: ["metadata.localization"],
             defaultLocale: "zh-Hans", localizations: ["en": "locales/en.json", "zh-Hans": "locales/zh-Hans.json"])
         let copy = ["plugin.name": displayName, "plugin.description": description]

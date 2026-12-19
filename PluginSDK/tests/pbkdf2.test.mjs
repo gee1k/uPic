@@ -84,12 +84,11 @@ test('PBKDF2 rejects explicit cost overflows, malformed parameters and oversize 
   assert.equal(calls, before);
 });
 
-test('PBKDF2 requires its exact protocol2 capability and never promises SHA1, calibration or arbitrary KDFs', () => {
+test('PBKDF2 requires its exact capability and never promises SHA1, calibration or arbitrary KDFs', () => {
   const requiredCapabilities = ['crypto.pbkdf2.sha256'];
-  assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities }));
-  assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities }));
+  assert.doesNotThrow(() => validateRuntimeRequirements({ requiredCapabilities }));
   for (const name of ['crypto.pbkdf2', 'crypto.pbkdf2.sha1', 'crypto.pbkdf2.sha512', 'crypto.scrypt']) {
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [name] }));
+    assert.throws(() => validateRuntimeRequirements({ requiredCapabilities: [name] }));
   }
 });
 

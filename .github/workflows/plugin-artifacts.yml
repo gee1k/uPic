@@ -1,81 +1,26 @@
-name: Prepare and publish plugin release artifacts
+name: Publish Plugins
 
-on:
-  workflow_dispatch:
-    inputs:
-      plugin:
-        description: Plugin to package (version comes from its manifest)
-        type: choice
-        required: true
-        default: all
-        options:
-          - all
-          - s3
-          - oss
-          - cos
-          - qiniu
-          - github
-          - imgur
-          - lsky
-          - see
-          - webdav
-          - custom-http
-      package_base_url:
-        description: Base HTTPS URL for immutable .upicplugin package files
-        type: string
-        required: true
-        default: https://plugins.upic.svend.cc/updates/packages
-      publish_to_r2:
-        description: Publish packages and plain HTTPS+SHA-256 update metadata to Cloudflare R2 (requires R2 secrets)
-        type: boolean
-        required: false
-        default: false
-      sync_registry:
-        description: Also sync gee1k/uPic-Plugins registry.json to R2 root when plugin=all and publish_to_r2=true
-        type: boolean
-        required: false
-        default: true
+on: workflow_dispatch
 
-# This workflow prepares downloadable release artifacts (packages/ and plain
-# HTTPS + SHA-256 updates/) and optionally publishes them directly to Cloudflare
-# R2 when publish_to_r2 is true (default false for safe dry-runs). It has no
-# repository write permission or npm credentials.
 permissions:
   contents: read
 
+concurrency:
+  group: publish-plugins
+  cancel-in-progress: false
+
 jobs:
-  package:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    outputs:
+      registry_head: ${{ steps.snapshot.outputs.head }}
     steps:
-      - name: Validate R2 publish prerequisites
-        if: ${{ inputs.publish_to_r2 == true }}
-        shell: bash
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      - name: Require a reviewed main commit
+        if: github.ref != 'refs/heads/main'
         run: |
-          set -euo pipefail
-          missing=()
-          [ -n "${R2_ACCOUNT_ID}" ] || missing+=("R2_ACCOUNT_ID")
-          [ -n "${R2_BUCKET}" ] || missing+=("R2_BUCKET")
-          [ -n "${R2_ACCESS_KEY_ID}" ] || missing+=("R2_ACCESS_KEY_ID")
-          [ -n "${R2_SECRET_ACCESS_KEY}" ] || missing+=("R2_SECRET_ACCESS_KEY")
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Missing required secret(s) for R2 publishing: ${missing[*]}"
-            exit 1
-          fi
-          if [[ ! "${R2_ACCOUNT_ID}" =~ ^[A-Za-z0-9-]+$ ]]; then
-            echo "::error::R2_ACCOUNT_ID secret contains invalid characters."
-            exit 1
-          fi
-          if [[ ! "${R2_BUCKET}" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
-            echo "::error::R2_BUCKET secret is not a valid bucket name."
-            exit 1
-          fi
-          echo "Validated R2 publish prerequisites."
+          echo "::error::Select main to publish plugins"
+          exit 1
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -83,160 +28,79 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Verify and package
+      - name: Verify and package official plugins
         run: |
           npm --prefix PluginSDK ci
           npm --prefix PluginSDK run check
           python3 PluginSDK/tests/reference-vectors.py
           npm --prefix PluginSDK run package
-      - name: Select independently versioned artifacts
-        env:
-          PLUGIN_SELECTION: ${{ inputs.plugin }}
-          PACKAGE_BASE_URL: ${{ inputs.package_base_url }}
-        run: |
-          node --input-type=module <<'JS'
-          import { mkdir, readFile, copyFile, writeFile, rm } from 'node:fs/promises';
-          import { createHash } from 'node:crypto';
-          import { join, basename } from 'node:path';
-          import { readPackage, secureURL } from './PluginSDK/scripts/update-format.mjs';
-
-          const allowedSelections = [
-            'all', 's3', 'oss', 'cos', 'qiniu', 'github',
-            'imgur', 'lsky', 'see', 'webdav', 'custom-http',
-          ];
-          const selection = process.env.PLUGIN_SELECTION;
-          if (!allowedSelections.includes(selection)) {
-            throw new Error('Unknown plugin selection');
-          }
-
-          const rawBaseURL = (process.env.PACKAGE_BASE_URL ?? '').trim();
-          const normalizedBaseURL = rawBaseURL.replace(/\/+$/, '');
-          secureURL(normalizedBaseURL);
-          const parsedBase = new URL(normalizedBaseURL);
-          if (parsedBase.search || parsedBase.hash) {
-            throw new Error('package_base_url must not include query parameters or a fragment');
-          }
-
-          const source = 'OfficialPlugins/dist';
-          const destination = 'artifacts/plugin-release';
-          const packagesDir = join(destination, 'packages');
-          const updatesDir = join(destination, 'updates');
-
-          const distCatalog = JSON.parse(await readFile(join(source, 'catalog.json'), 'utf8'));
-          const selected = distCatalog.plugins.filter(plugin =>
-            selection === 'all' || plugin.id === `app.upic.${selection}`);
-          if (selected.length !== (selection === 'all' ? 10 : 1)) {
-            throw new Error('Missing requested package');
-          }
-
-          await rm(destination, { recursive: true, force: true });
-          await mkdir(packagesDir, { recursive: true });
-          await mkdir(updatesDir, { recursive: true });
-
-          const catalogEntries = [];
-          for (const plugin of selected) {
-            if (basename(plugin.file) !== plugin.file) throw new Error('Invalid package path');
-            const archivePath = join(source, plugin.file);
-            const archive = await readFile(archivePath);
-            const sha256 = createHash('sha256').update(archive).digest('hex');
-            if (sha256 !== plugin.sha256) {
-              throw new Error(`Package checksum mismatch for ${plugin.id}`);
-            }
-
-            const { manifest: archiveManifest } = readPackage(archive);
-            if (archiveManifest.id !== plugin.id || archiveManifest.version !== plugin.version) {
-              throw new Error(`Archive manifest mismatch for ${plugin.id}`);
-            }
-
-            const slug = plugin.id.replace(/^app\.upic\./, '');
-            const sourceManifest = JSON.parse(
-              await readFile(join('OfficialPlugins', slug, 'manifest.json'), 'utf8')
-            );
-            if (
-              sourceManifest.id !== archiveManifest.id ||
-              sourceManifest.version !== archiveManifest.version ||
-              sourceManifest.updateURL !== archiveManifest.updateURL
-            ) {
-              throw new Error(`Source manifest disagrees with packaged archive for ${plugin.id}`);
-            }
-            if (!sourceManifest.updateURL) {
-              throw new Error(`Missing updateURL in ${plugin.id} manifest`);
-            }
-            const updateURL = secureURL(sourceManifest.updateURL);
-            const packageURL = secureURL(`${normalizedBaseURL}/${plugin.file}`);
-
-            await copyFile(archivePath, join(packagesDir, plugin.file));
-            catalogEntries.push({
-              id: plugin.id,
-              version: plugin.version,
-              packageFile: plugin.file,
-              packageURL,
-              updateURL,
-              sha256,
-            });
-          }
-
-          const updateCatalog = {
-            schemaVersion: 1,
-            packageBaseURL: normalizedBaseURL,
-            plugins: catalogEntries,
-          };
-          await writeFile(
-            join(updatesDir, 'catalog.json'),
-            JSON.stringify(updateCatalog, null, 2) + '\n'
-          );
-          console.log(`Prepared ${catalogEntries.length} package(s) in ${packagesDir}; nothing was published.`);
-          JS
-      - name: Generate and verify update metadata
-        run: |
-          node --input-type=module <<'JS'
-          import { readFile } from 'node:fs/promises';
-          import { execFileSync } from 'node:child_process';
-          import { join } from 'node:path';
-
-          const updatesDir = 'artifacts/plugin-release/updates';
-          const packagesDir = 'artifacts/plugin-release/packages';
-          const catalogPath = join(updatesDir, 'catalog.json');
-          const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-
-          for (const plugin of catalog.plugins) {
-            const packagePath = join(packagesDir, plugin.packageFile);
-            const metadataPath = join(updatesDir, `${plugin.id}.json`);
-            execFileSync(
-              process.execPath,
-              [
-                'PluginSDK/scripts/update-metadata.mjs',
-                'generate',
-                '--package', packagePath,
-                '--package-url', plugin.packageURL,
-                '--out', metadataPath,
-              ],
-              { stdio: 'inherit' }
-            );
-            execFileSync(
-              process.execPath,
-              [
-                'PluginSDK/scripts/update-metadata.mjs',
-                'verify',
-                '--metadata', metadataPath,
-                '--package', packagePath,
-              ],
-              { stdio: 'inherit' }
-            );
-          }
-
-          console.log(`Generated and verified ${catalog.plugins.length} update metadata file(s).`);
-          JS
+          node --test Scripts/Validation/plugin-release.test.mjs
       - uses: actions/upload-artifact@v7
         with:
-          name: plugin-release-candidate-${{ inputs.plugin }}-${{ github.run_number }}
-          path: artifacts/plugin-release/
+          name: official-packages
+          path: OfficialPlugins/dist/
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
-      - name: Publish packages and update metadata to Cloudflare R2
-        if: ${{ success() && inputs.publish_to_r2 == true }}
-        shell: bash
+      - uses: actions/checkout@v7
+        with:
+          repository: gee1k/uPic-Plugins
+          ref: main
+          path: plugin-registry
+          persist-credentials: false
+      - name: Generate and validate the directory without publishing credentials
+        id: snapshot
+        working-directory: plugin-registry
+        run: |
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          node scripts/sync-official.mjs --official-dir ../OfficialPlugins --packages-dir ../OfficialPlugins/dist
+          npm run validate
+          node --test scripts/registry.test.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-directory
+          path: plugin-registry/registry.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require the plugin registry write token
         env:
+          UPIC_PLUGINS_TOKEN: ${{ secrets.UPIC_PLUGINS_TOKEN }}
+        run: |
+          if [ -z "$UPIC_PLUGINS_TOKEN" ]; then
+            echo "::error::Set the UPIC_PLUGINS_TOKEN secret to publish to gee1k/uPic-Plugins"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: official-packages
+          path: OfficialPlugins/dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: plugin-directory
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          repository: gee1k/uPic-Plugins
+          ref: main
+          path: plugin-registry
+          token: ${{ secrets.UPIC_PLUGINS_TOKEN }}
+      - name: Publish changed packages, update indexes and both registry copies
+        env:
+          REGISTRY_HEAD: ${{ needs.prepare.outputs.registry_head }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -245,141 +109,4 @@ jobs:
           AWS_EC2_METADATA_DISABLED: 'true'
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          PLUGIN_SELECTION: ${{ inputs.plugin }}
-          SYNC_REGISTRY: ${{ inputs.sync_registry }}
-        run: |
-          set -euo pipefail
-          for var in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-            if [ -z "${!var:-}" ]; then
-              echo "::error::Missing required R2 credential environment variable."
-              exit 1
-            fi
-          done
-          if ! command -v aws >/dev/null 2>&1; then
-            echo "::error::Preinstalled aws CLI not found on runner."
-            exit 1
-          fi
-
-          publish_list="$(node --input-type=module <<'JS'
-          import { readFile } from 'node:fs/promises';
-          import { createHash } from 'node:crypto';
-          import { join, basename } from 'node:path';
-          import { verifyUpdateMetadata } from './PluginSDK/scripts/update-metadata.mjs';
-
-          const catalogPath = 'artifacts/plugin-release/updates/catalog.json';
-          const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-          if (!Array.isArray(catalog.plugins) || catalog.plugins.length === 0) {
-            throw new Error('Refusing to publish: updates/catalog.json contains no plugins.');
-          }
-
-          for (const plugin of catalog.plugins) {
-            if (!/^app\.upic\.[a-z0-9-]+$/.test(plugin.id)) {
-              throw new Error(`Invalid plugin ID: ${plugin.id}`);
-            }
-            if (basename(plugin.packageFile) !== plugin.packageFile || !plugin.packageFile.endsWith('.upicplugin')) {
-              throw new Error(`Invalid package filename: ${plugin.packageFile}`);
-            }
-            const pkgPath = join('artifacts/plugin-release/packages', plugin.packageFile);
-            const pkgBytes = await readFile(pkgPath);
-            const digest = createHash('sha256').update(pkgBytes).digest('hex');
-            if (digest !== plugin.sha256) {
-              throw new Error(`Package SHA-256 mismatch for ${plugin.id}`);
-            }
-            const metaPath = join('artifacts/plugin-release/updates', `${plugin.id}.json`);
-            const rawOffer = JSON.parse(await readFile(metaPath, 'utf8'));
-            const offer = verifyUpdateMetadata(rawOffer, pkgBytes);
-            if (
-              offer.id !== plugin.id ||
-              offer.version !== plugin.version ||
-              offer.packageURL !== plugin.packageURL ||
-              offer.sha256 !== plugin.sha256
-            ) {
-              throw new Error(`Update metadata does not match catalog for ${plugin.id}`);
-            }
-            console.log(`${plugin.id}\t${plugin.packageFile}`);
-          }
-          JS
-          )"
-
-          if [ -z "${publish_list}" ]; then
-            echo "::error::No plugins found to publish."
-            exit 1
-          fi
-
-          endpoint_url="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          published_count=0
-
-          # Upload immutable .upicplugin packages FIRST so clients never see metadata
-          # pointing to a package URL that has not been uploaded yet.
-          while IFS=$'\t' read -r plugin_id package_file; do
-            [ -n "${plugin_id}" ] || continue
-            aws s3 cp \
-              "artifacts/plugin-release/packages/${package_file}" \
-              "s3://${R2_BUCKET}/updates/packages/${package_file}" \
-              --endpoint-url "${endpoint_url}" \
-              --content-type application/zip \
-              --cache-control "public, max-age=31536000, immutable" \
-              --only-show-errors
-            echo "Uploaded package: ${package_file}"
-          done <<< "${publish_list}"
-
-          # Upload per-plugin update metadata (excluding catalog.json) AFTER
-          # all corresponding .upicplugin packages exist in R2.
-          while IFS=$'\t' read -r plugin_id package_file; do
-            [ -n "${plugin_id}" ] || continue
-            aws s3 cp \
-              "artifacts/plugin-release/updates/${plugin_id}.json" \
-              "s3://${R2_BUCKET}/updates/${plugin_id}.json" \
-              --endpoint-url "${endpoint_url}" \
-              --content-type "application/json; charset=utf-8" \
-              --cache-control "public, max-age=300" \
-              --only-show-errors
-            echo "Uploaded update metadata: ${plugin_id}.json"
-            published_count=$((published_count + 1))
-          done <<< "${publish_list}"
-
-          echo "Published ${published_count} plugin package(s) and update metadata file(s) to Cloudflare R2."
-
-          if [ "${PLUGIN_SELECTION}" = "all" ] && [ "${SYNC_REGISTRY}" = "true" ]; then
-            node --input-type=module <<'JS'
-          import { readFile, writeFile } from 'node:fs/promises';
-
-          const catalog = JSON.parse(await readFile('artifacts/plugin-release/updates/catalog.json', 'utf8'));
-          const res = await fetch('https://raw.githubusercontent.com/gee1k/uPic-Plugins/main/registry.json');
-          if (!res.ok) {
-            throw new Error(`Failed to fetch uPic-Plugins registry.json: HTTP ${res.status}`);
-          }
-          const raw = await res.text();
-          const registry = JSON.parse(raw);
-          if (registry.schemaVersion !== 1 || !Array.isArray(registry.plugins)) {
-            throw new Error('Invalid registry.json schema from gee1k/uPic-Plugins');
-          }
-          const byId = new Map(registry.plugins.map(p => [p.id, p]));
-          for (const plugin of catalog.plugins) {
-            const entry = byId.get(plugin.id);
-            if (!entry) {
-              throw new Error(`registry.json is missing official plugin ${plugin.id}`);
-            }
-            if (
-              entry.version !== plugin.version ||
-              entry.packageURL !== plugin.packageURL ||
-              entry.updateURL !== plugin.updateURL ||
-              entry.sha256 !== plugin.sha256
-            ) {
-              throw new Error(
-                `registry.json out of sync for ${plugin.id}: registry has ${entry.version} (${entry.sha256}), expected ${plugin.version} (${plugin.sha256}). Update gee1k/uPic-Plugins/registry.json first.`
-              );
-            }
-          }
-          await writeFile('artifacts/plugin-release/registry.json', raw, 'utf8');
-          console.log(`Verified uPic-Plugins registry.json (${registry.plugins.length} plugin(s), generatedAt=${registry.generatedAt}).`);
-          JS
-            aws s3 cp \
-              "artifacts/plugin-release/registry.json" \
-              "s3://${R2_BUCKET}/registry.json" \
-              --endpoint-url "${endpoint_url}" \
-              --content-type "application/json; charset=utf-8" \
-              --cache-control "public, max-age=300" \
-              --only-show-errors
-            echo "Synced registry.json to Cloudflare R2 root."
-          fi
+        run: node Scripts/plugin-release.mjs

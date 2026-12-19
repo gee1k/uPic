@@ -8,7 +8,7 @@ import UPicDomain
 @Suite struct PluginMultilineTests {
     @Test func oldManifestDecodesWithoutMultilineAndExplicitFalseStaysCompatible() throws {
         let data = Data("""
-        {"id":"test.legacy","name":"Legacy","version":"1.0.0","sdkVersion":1,"publisher":"Fixture","description":"","entry":"plugin.js","allowedHosts":[],"endpointFields":[],"fields":[{"id":"key","label":"Key","type":"secret","required":true}]}
+        {"id":"test.legacy","name":"Legacy","version":"1.0.0","publisher":"Fixture","description":"","entry":"plugin.js","allowedHosts":[],"endpointFields":[],"fields":[{"id":"key","label":"Key","type":"secret","required":true}]}
         """.utf8)
         var manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
         #expect(manifest.fields[0].multiline == nil)
@@ -17,7 +17,7 @@ import UPicDomain
         try PackageValidation.manifest(manifest)
         let decoded = try JSONDecoder().decode(PluginManifest.self, from: JSONEncoder().encode(manifest))
         #expect(decoded.fields[0].multiline == false)
-        #expect(decoded.sdkVersion == 1 && decoded.requiredCapabilities == nil)
+        #expect(decoded.minHostVersion == nil && decoded.requiredCapabilities == nil)
     }
 
     @Test func nativeDecoderAndValidatorMatchSharedAuthoringFixtures() throws {
@@ -29,7 +29,7 @@ import UPicDomain
             let name = try #require(fixture["name"] as? String)
             var field: [String: Any] = ["id": "payload", "label": "Payload", "type": try #require(fixture["type"] as? String), "required": false]
             if let multiline = fixture["multiline"] { field["multiline"] = multiline }
-            var object: [String: Any] = ["id": "test.multiline", "name": "Fixture", "version": "1.0.0", "sdkVersion": try #require(fixture["sdkVersion"] as? Int),
+            var object: [String: Any] = ["id": "test.multiline", "name": "Fixture", "version": "1.0.0",
                 "publisher": "Fixture", "description": "", "entry": "plugin.js", "allowedHosts": [], "endpointFields": [], "fields": [field]]
             if let capabilities = fixture["requiredCapabilities"] { object["requiredCapabilities"] = capabilities }
             let data = try JSONSerialization.data(withJSONObject: object)
@@ -48,7 +48,7 @@ import UPicDomain
     @Test func olderHostRejectsMultilineAndFieldChangeRequiresUpgradeReview() throws {
         let old = PluginManifest(id: "test.multiline", name: "Fixture", fields: [PluginField(id: "key", label: "Key", type: .secret)])
         var current = old
-        current.sdkVersion = 2; current.requiredCapabilities = ["config.multiline"]
+        current.requiredCapabilities = ["config.multiline"]
         current.fields[0].multiline = true
         try PackageValidation.manifest(current)
         #expect(PluginCatalog.requiresUpgradeApproval(from: old, to: current))
@@ -60,8 +60,8 @@ import UPicDomain
         #expect(throws: PluginFailure.invalidPackage(L10n.tr("多行字段需要声明 config.multiline 能力"))) {
             try PackageValidation.manifest(undeclared)
         }
-        var sameProtocol = current; sameProtocol.fields[0].multiline = false
-        #expect(PluginCatalog.requiresUpgradeApproval(from: sameProtocol, to: current))
+        var singleLine = current; singleLine.fields[0].multiline = false
+        #expect(PluginCatalog.requiresUpgradeApproval(from: singleLine, to: current))
     }
 
     @Test func installedMultilineRequiresTrustAndRechecksDeclarationBeforeCheckpointReplay() async throws {
@@ -69,7 +69,7 @@ import UPicDomain
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.multiline", name: "Fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.multiline", name: "Fixture",
             allowedHosts: ["upload.example.invalid"],
             fields: [PluginField(id: "note", label: "Note", multiline: true),
                      PluginField(id: "key", label: "Key", type: .secret, multiline: true)],

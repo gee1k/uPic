@@ -37,6 +37,8 @@ jobs:
         run: python3 Scripts/check-localization.py
       - name: Package all ten plugins
         run: npm --prefix PluginSDK run package
+      - name: Test plugin publishing and host compatibility
+        run: node --test Scripts/Validation/plugin-release.test.mjs
       - name: Verify ZIP layout, CRC and catalog hashes
         run: |
           python3 - <<'PY'
@@ -55,7 +57,6 @@ jobs:
                   assert set(package.namelist()) == expected
                   assert package.namelist() == sorted(expected)
                   if locales:
-                      assert manifest['sdkVersion'] == 2
                       assert 'metadata.localization' in manifest['requiredCapabilities']
                       assert manifest.get('defaultLocale')
                   for path in locales.values():
@@ -64,6 +65,7 @@ jobs:
                       assert isinstance(json.loads(content), dict)
                   assert manifest['id'] == plugin['id']
                   assert manifest['version'] == plugin['version']
+                  assert manifest['minHostVersion'] == plugin['minHostVersion']
           print('Verified ten installable ZIPs and SHA-256 catalog')
           PY
       - uses: actions/upload-artifact@v7

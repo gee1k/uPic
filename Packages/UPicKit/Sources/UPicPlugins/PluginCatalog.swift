@@ -9,7 +9,9 @@ public struct PluginUpdateOffer: Codable, Equatable, Sendable {
     public var version: String
     public var packageURL: String
     public var sha256: String
-    public init(id: String, version: String, packageURL: String, sha256: String) {
+    public var minHostVersion: String?
+    public init(id: String, version: String, packageURL: String, sha256: String, minHostVersion: String? = nil) {
+        self.minHostVersion = minHostVersion
         self.id = id; self.version = version; self.packageURL = packageURL; self.sha256 = sha256
     }
 }
@@ -327,22 +329,12 @@ public actor PluginCatalog {
                     continue
                 }
                 do {
-                    let candidates = state.packages
-                        .filter { $0.id == id && (selectedVersion == nil || $0.version == selectedVersion) }
-                        .sorted {
-                            if selectedVersion == nil && $0.trusted != $1.trusted { return $0.trusted }
-                            return (try! PluginVersion($0.version)) > (try! PluginVersion($1.version))
-                        }
-                    guard let chosen = candidates.first else { throw PluginFailure.notInstalled }
-                    let selected: PluginPackage
-                    if let cached = packagesByKey["\(chosen.id)@\(chosen.version)"] {
-                        selected = cached
-                    } else {
-                        selected = try Self.package(chosen, root: root, cache: &cache)
-                    }
+                    let selected = try Self.resolve(id: id, version: selectedVersion, root: root, state: state,
+                                                    cache: &cache, inventory: packagesByKey)
                     current.append(selected)
-                    if !chosen.trusted { untrusted.insert(id) }
-                    else { trustedVersionKeys.insert("\(selected.manifest.id)@\(selected.manifest.version)") }
+                    let key = "\(selected.manifest.id)@\(selected.manifest.version)"
+                    if recordsByKey[key]?.trusted == true { trustedVersionKeys.insert(key) }
+                    else { untrusted.insert(id) }
                     selectedVersion = selected.manifest.version
                 } catch is CancellationError {
                     throw CancellationError()
@@ -399,14 +391,11 @@ public actor PluginCatalog {
         try withStore { state, cache in
             if version == nil, state.disabledPlugins?.contains(id) == true { throw PluginFailure.disabled }
             let targetVersion = version ?? state.selectedVersions?[id]
-            let candidates = state.packages.filter { $0.id == id && (targetVersion == nil || $0.version == targetVersion) }.sorted {
-                if targetVersion == nil && $0.trusted != $1.trusted { return $0.trusted }
-                return (try! PluginVersion($0.version)) > (try! PluginVersion($1.version))
+            return try Self.withCompatibleRecord(id: id, version: targetVersion, state: state) { installed in
+                let resolved = try Self.loadInstalled(installed, root: root, cache: &cache)
+                guard installed.trusted else { throw PluginFailure.untrusted }
+                return resolved
             }
-            guard let installed = candidates.first else { throw PluginFailure.notInstalled }
-            let resolved = try Self.loadInstalled(installed, root: root, cache: &cache)
-            guard installed.trusted else { throw PluginFailure.untrusted }
-            return (package: resolved.package, source: resolved.source)
         }
     }
 
@@ -530,7 +519,6 @@ public actor PluginCatalog {
     /// requires explicit user approval.
     public static func requiresUpgradeApproval(from old: PluginManifest, to new: PluginManifest) -> Bool {
         old.id != new.id || old.publisher != new.publisher || old.updateURL != new.updateURL ||
-        old.sdkVersion != new.sdkVersion ||
         !fieldsAreUpgradeCompatible(from: old.fields, to: new.fields, endpointFields: Set(old.endpointFields).union(new.endpointFields)) ||
         !composerIsUpgradeCompatible(from: old.endpointComposer, to: new.endpointComposer) ||
         !presetsAreUpgradeCompatible(from: old.presets, to: new.presets, fields: new.fields, endpointFields: Set(old.endpointFields).union(new.endpointFields)) ||
@@ -719,11 +707,50 @@ public actor PluginCatalog {
         }
     }
 
-    public static func decodeUpdateOffer(_ data: Data, expectedPluginID: String) throws -> PluginUpdateOffer {
+    /// The root offer remains readable by legacy clients. Newer releases can require a newer host.
+    private struct UpdateIndex: Decodable {
+        let id: String?
+        let version: String?
+        let packageURL: String?
+        let sha256: String?
+        let minHostVersion: String?
+        let releases: [PluginUpdateOffer]?
+
+        var hasRootOffer: Bool {
+            releases == nil || id != nil || version != nil || packageURL != nil || sha256 != nil || minHostVersion != nil
+        }
+    }
+
+    static func compatibleOffer(_ data: Data, expectedPluginID: String,
+                                hostVersion: String? = PluginHostCompatibility.currentVersion) throws -> PluginUpdateOffer? {
         guard data.count <= 64 * 1024 else { throw PluginFailure.resourceLimit }
-        let offer = try JSONDecoder().decode(PluginUpdateOffer.self, from: data)
-        try validate(offer)
-        guard offer.id == expectedPluginID else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
+        let index = try JSONDecoder().decode(UpdateIndex.self, from: data)
+        if let releases = index.releases, releases.isEmpty { throw PluginFailure.changedPackage }
+        var offers = index.releases ?? []
+        guard offers.allSatisfy({ $0.minHostVersion != nil }) else { throw PluginFailure.changedPackage }
+        if index.hasRootOffer {
+            guard let id = index.id, let version = index.version, let packageURL = index.packageURL,
+                  let sha256 = index.sha256, index.minHostVersion == nil else { throw PluginFailure.changedPackage }
+            offers.append(PluginUpdateOffer(id: id, version: version, packageURL: packageURL, sha256: sha256))
+        }
+        var versions = Set<String>()
+        var best: (version: PluginVersion, offer: PluginUpdateOffer)?
+        for offer in offers {
+            try validate(offer)
+            guard offer.id == expectedPluginID, versions.insert(offer.version).inserted else {
+                throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配"))
+            }
+            guard try PluginHostCompatibility.supports(offer.minHostVersion, on: hostVersion) else { continue }
+            let version = try PluginVersion(offer.version)
+            if best.map({ version > $0.version }) ?? true { best = (version, offer) }
+        }
+        return best?.offer
+    }
+
+    public static func decodeUpdateOffer(_ data: Data, expectedPluginID: String) throws -> PluginUpdateOffer {
+        guard let offer = try compatibleOffer(data, expectedPluginID: expectedPluginID) else {
+            throw PluginFailure.invalidPackage(L10n.tr("插件清单无效或版本不受支持"))
+        }
         return offer
     }
 
@@ -788,7 +815,9 @@ public actor PluginCatalog {
                   state.discardedDigests?["\(id)@\(offer.version)"] == nil else { return .upToDate }
             if let existing = state.packages.first(where: { $0.id == id && $0.version == offer.version }),
                !existing.trusted {
-                return .approvalRequired(try Self.package(existing, root: root, cache: &cache))
+                let pkg = try Self.package(existing, root: root, cache: &cache)
+                guard pkg.manifest.minHostVersion == offer.minHostVersion else { throw PluginFailure.changedPackage }
+                return .approvalRequired(pkg)
             }
             let autoEnabled = state.automaticUpdates[id] ?? state.packages.contains { $0.id == id && $0.bundled == true }
             return autoEnabled ? nil : .available(offer)
@@ -826,6 +855,7 @@ public actor PluginCatalog {
             guard let existing = state.packages.first(where: { $0.id == id && $0.version == offer.version }),
                   !existing.trusted else { return nil }
             let pkg = try Self.package(existing, root: root, cache: &cache)
+            guard pkg.manifest.minHostVersion == offer.minHostVersion else { throw PluginFailure.changedPackage }
             let old = try Self.resolve(id: id, version: nil, root: root, state: state, cache: &cache)
             let needsApproval = Self.updateRequiresApproval(
                 from: old.manifest,
@@ -862,12 +892,9 @@ public actor PluginCatalog {
         requireAutomaticUpdates: Bool
     ) throws -> PluginAutomaticUpdateOutcome {
         try Self.validate(offer)
+        try PluginHostCompatibility.require(offer.minHostVersion)
         guard offer.id == source.pluginID else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
-        guard PackageValidation.digest(packageArchive) == offer.sha256 else { throw PluginFailure.changedPackage }
-        let snapshot = try Self.snapshot(files: PluginArchive.decode(packageArchive))
-        guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else {
-            throw PluginFailure.changedPackage
-        }
+        let snapshot = try Self.verifiedSnapshot(packageArchive, matching: offer)
         return try withStore { state, cache in
             guard state.disabledPlugins?.contains(source.pluginID) != true else { return .upToDate }
             guard try Self.isNewOffer(offer, source: source, root: root, state: state, cache: &cache) else {
@@ -943,7 +970,7 @@ public actor PluginCatalog {
             maximumBytes: 64 * 1024,
             protocolClasses: protocolClasses
         )
-        let offer = try Self.decodeUpdateOffer(offerData, expectedPluginID: source.pluginID)
+        guard let offer = try Self.compatibleOffer(offerData, expectedPluginID: source.pluginID) else { return nil }
         let newer = try withStore { state, cache in
             try Self.isNewOffer(offer, source: source, root: root, state: state, cache: &cache)
         }
@@ -967,10 +994,9 @@ public actor PluginCatalog {
     private func applyVerifiedUpdate(offer: PluginUpdateOffer, packageArchive: Data, source: PluginUpdateSource,
                                      activate: Bool, allowPermissionChanges: Bool, requiresAutomaticUpdates: Bool = false) throws -> PluginPackage? {
         try Self.validate(offer)
+        try PluginHostCompatibility.require(offer.minHostVersion)
         guard offer.id == source.pluginID else { throw PluginFailure.invalidPackage(L10n.tr("升级描述身份不匹配")) }
-        guard PackageValidation.digest(packageArchive) == offer.sha256 else { throw PluginFailure.changedPackage }
-        let snapshot = try Self.snapshot(files: PluginArchive.decode(packageArchive))
-        guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else { throw PluginFailure.changedPackage }
+        let snapshot = try Self.verifiedSnapshot(packageArchive, matching: offer)
         return try withStore { state, cache in
             // Re-read authorization after both awaits; revocation or source
             // changes in the app or share process must take effect immediately.
@@ -1018,7 +1044,7 @@ public actor PluginCatalog {
             maximumBytes: 64 * 1024,
             protocolClasses: protocolClasses
         )
-        let offer = try Self.decodeUpdateOffer(data, expectedPluginID: plugin.manifest.id)
+        guard let offer = try Self.compatibleOffer(data, expectedPluginID: plugin.manifest.id) else { return nil }
         guard try PluginVersion(offer.version) > PluginVersion(plugin.manifest.version) else { return nil }
         return offer
     }
@@ -1030,14 +1056,13 @@ public actor PluginCatalog {
 
     func install(update offer: PluginUpdateOffer, trust: Bool = false, protocolClasses: [AnyClass]?) async throws -> PluginPackage {
         try Self.validate(offer)
+        try PluginHostCompatibility.require(offer.minHostVersion)
         let data = try await PackageDownload.fetch(
             PluginNetworkPolicy.securePackageURL(offer.packageURL),
             maximumBytes: PackageValidation.maximumPackageBytes,
             protocolClasses: protocolClasses
         )
-        guard PackageValidation.digest(data) == offer.sha256 else { throw PluginFailure.changedPackage }
-        let snapshot = try Self.snapshot(files: PluginArchive.decode(data))
-        guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version else { throw PluginFailure.changedPackage }
+        let snapshot = try Self.verifiedSnapshot(data, matching: offer)
         return try withStore { state, cache in
             try Self.install(snapshot, trust: trust, bundled: false, sourceURL: offer.packageURL, root: root, state: &state, cache: &cache)
         }
@@ -1078,13 +1103,30 @@ public actor PluginCatalog {
     private static func record(_ plugin: PluginPackage, state: State) -> Installed? {
         state.packages.first { $0.id == plugin.manifest.id && $0.version == plugin.manifest.version }
     }
-    private static func resolve(id: String, version: String?, root: URL, state: State, cache: inout VerifiedCache) throws -> PluginPackage {
+    private static func resolve(id: String, version: String?, root: URL, state: State, cache: inout VerifiedCache,
+                                inventory: [String: PluginPackage] = [:]) throws -> PluginPackage {
+        try withCompatibleRecord(id: id, version: version, state: state) { candidate in
+            if let cached = inventory["\(id)@\(candidate.version)"] { return cached }
+            return try package(candidate, root: root, cache: &cache)
+        }
+    }
+
+    private static func withCompatibleRecord<Result>(id: String, version: String?, state: State,
+                                                      load: (Installed) throws -> Result) throws -> Result {
         let candidates = state.packages.filter { $0.id == id && (version == nil || $0.version == version) }.sorted {
             if version == nil && $0.trusted != $1.trusted { return $0.trusted }
             return (try! PluginVersion($0.version)) > (try! PluginVersion($1.version))
         }
-        guard let installed = candidates.first else { throw PluginFailure.notInstalled }
-        return try package(installed, root: root, cache: &cache)
+        // After a host downgrade an unpinned destination can still use its older trusted version.
+        for (index, candidate) in candidates.enumerated() {
+            do { return try load(candidate) }
+            catch PluginFailure.requiresHostVersion(let minimum) {
+                guard version == nil, index + 1 < candidates.count, candidates[index + 1].trusted else {
+                    throw PluginFailure.requiresHostVersion(minimum)
+                }
+            }
+        }
+        throw PluginFailure.notInstalled
     }
     private static func inventory(root: URL, records: [Installed], cache: inout VerifiedCache) throws -> PluginCatalogInventory {
         var packages: [PluginPackage] = [], issues: [PluginCatalogIssue] = []
@@ -1410,6 +1452,14 @@ public actor PluginCatalog {
     private static func directory(id: String, version: String, root: URL) -> URL {
         root.appendingPathComponent("packages", isDirectory: true).appendingPathComponent(id, isDirectory: true).appendingPathComponent(version, isDirectory: true)
     }
+    private static func verifiedSnapshot(_ archive: Data, matching offer: PluginUpdateOffer) throws -> Snapshot {
+        guard PackageValidation.digest(archive) == offer.sha256 else { throw PluginFailure.changedPackage }
+        let snapshot = try snapshot(files: PluginArchive.decode(archive))
+        guard snapshot.manifest.id == offer.id, snapshot.manifest.version == offer.version,
+              snapshot.manifest.minHostVersion == offer.minHostVersion else { throw PluginFailure.changedPackage }
+        return snapshot
+    }
+
     private static func validate(_ offer: PluginUpdateOffer) throws {
         try PackageValidation.manifest(PluginManifest(id: offer.id, name: "Update", version: offer.version))
         guard offer.sha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else { throw PluginFailure.invalidPackage(L10n.tr("更新摘要无效")) }

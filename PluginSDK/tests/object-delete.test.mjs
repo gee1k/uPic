@@ -8,14 +8,12 @@ import vm from 'node:vm';
 import { bundlePlugin, buildPlugin } from '../scripts/build.mjs';
 import { packagePlugin } from '../scripts/package.mjs';
 import { readPackage, validateManifest } from '../scripts/update-format.mjs';
-import { validateRuntimeRequirements } from '../scripts/runtime-requirements.mjs';
 import { manifest, packageBytes } from './fixtures/package.mjs';
 
 const template = fileURLToPath(new URL('../template/', import.meta.url));
 
-test('object.delete capability requires protocol 2 and passes manifest/archive validation', () => {
-  assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: ['object.delete'] }), /protocol sdkVersion 2/);
-  const valid = manifest({ sdkVersion: 2, requiredCapabilities: ['object.delete'] });
+test('object.delete capability passes manifest/archive validation', () => {
+  const valid = manifest({ requiredCapabilities: ['object.delete'] });
   assert.doesNotThrow(() => validateManifest(valid));
   assert.deepEqual(readPackage(packageBytes(valid)).manifest.requiredCapabilities, ['object.delete']);
 });
@@ -52,8 +50,8 @@ test('object.delete plugins bundle and validate synchronous prepareDelete and fi
     // Exporting delete hooks without declaring object.delete must fail closed.
     await assert.rejects(bundlePlugin(root), /object\.delete/);
 
-    // Enabling object.delete on protocol 2 succeeds and binds all four globals.
-    const deleteManifest = { ...baseManifest, sdkVersion: 2, requiredCapabilities: ['object.delete'] };
+    // Enabling object.delete succeeds and binds all four globals.
+    const deleteManifest = { ...baseManifest, requiredCapabilities: ['object.delete'] };
     await writeFile(join(root, 'manifest.json'), JSON.stringify(deleteManifest));
     const { code } = await bundlePlugin(root);
     const realm = vm.createContext({});
@@ -93,7 +91,7 @@ test('object.delete rejects missing, async, generator, or reassigned delete hook
   try {
     await cp(template, root, { recursive: true });
     const { defaultLocale: _d2, localizations: _l2, ...baseManifest } = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
-    await writeFile(join(root, 'manifest.json'), JSON.stringify({ ...baseManifest, sdkVersion: 2, requiredCapabilities: ['object.delete'] }));
+    await writeFile(join(root, 'manifest.json'), JSON.stringify({ ...baseManifest, requiredCapabilities: ['object.delete'] }));
     const uploadHooks = 'export function prepareUpload() { return {}; }\nexport function finishUpload() { return {}; }\n';
     const invalidVariants = [
       uploadHooks,

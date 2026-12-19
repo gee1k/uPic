@@ -231,7 +231,6 @@ private final class RetryFixture: @unchecked Sendable {
             id: id,
             name: "Retry Current Plugin",
             version: version,
-            sdkVersion: 2,
             publisher: "Local tests",
             description: "Synthetic plugin for retry-with-current-destination tests",
             endpointFields: ["endpoint"],

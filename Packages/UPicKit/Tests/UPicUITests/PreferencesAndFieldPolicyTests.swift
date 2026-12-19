@@ -124,7 +124,6 @@ import UPicLocalization
             id: "community.s3lite",
             name: "S3 Lite",
             version: "1.1.0",
-            sdkVersion: 2,
             publisher: "Community",
             description: "Generic S3",
             endpointFields: ["endpoint"],

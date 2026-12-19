@@ -86,8 +86,9 @@ npm --prefix PluginSDK run package
 ```
 
 - 打包产物位于被 Git 忽略的 `OfficialPlugins/dist/`，每个 `.upicplugin` 包含根目录 `manifest.json`、`plugin.js` 与声明的 `locales/*.json`。
-- 在线更新采用明文 **HTTPS + SHA-256**（`{ id, version, packageURL, sha256 }`），十个官方插件托管于 `https://plugins.upic.svend.cc/updates/<id>.json`（由 [plugin-artifacts.yml](../.github/workflows/plugin-artifacts.yml) 按需打包并发布到 R2）。
-- `@upic/plugin-sdk` 通过 GitHub OIDC Trusted Publishing 自动发布至 npm，无需长期 npm Token。完整规范见 [PluginSDK/README.md](../PluginSDK/README.md) 与 [UPDATES.md](../PluginSDK/docs/UPDATES.md)。
+- 每个新包用 `version` 标识插件版本，用 `minHostVersion` 指定最低 uPic 版本。`requiredCapabilities` 列出实际用到的原生功能。
+- 打包后运行 `node --test Scripts/Validation/plugin-release.test.mjs` 验证发布逻辑。获准后从 main 手动运行一次 [Publish Plugins](../.github/workflows/plugin-artifacts.yml)，自动同步包、[更新索引](../PluginSDK/docs/UPDATES.md) 和两份目录。插件可以早于新版应用上架。详见[发布手册](release/app-and-plugins.md)。
+- `@upic/plugin-sdk` 通过 [publish-sdk.yml](../.github/workflows/publish-sdk.yml) 独立发布。推送匹配版本的 `sdk-v*` 标签或手动关闭 `dry_run` 会发布至 npm。
 
 ## 签名、CI 与真实 iCloud 验证
 

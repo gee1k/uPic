@@ -56,10 +56,9 @@ test('RSA wrapper validates metadata sizes, UTF8, fixed algorithm and unknown op
 
 test('RSA capability is precise and cannot accidentally promise PSS, ECDSA or token protocols', () => {
   const requiredCapabilities = ['crypto.rsa.pkcs1v15.sha256'];
-  assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities }));
-  assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities }));
+  assert.doesNotThrow(() => validateRuntimeRequirements({ requiredCapabilities }));
   for (const name of ['crypto.rsa', 'crypto.rsa.pss.sha256', 'crypto.ecdsa', 'crypto.jwt']) {
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [name] }));
+    assert.throws(() => validateRuntimeRequirements({ requiredCapabilities: [name] }));
   }
 });
 

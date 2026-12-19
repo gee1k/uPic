@@ -1,8 +1,8 @@
 {
   "id": "app.upic.webdav",
   "name": "WebDAV",
-  "version": "1.0.4",
-  "sdkVersion": 2,
+  "version": "1.0.5",
+  "minHostVersion": "2.1.3",
   "publisher": "uPic",
   "description": "连接 WebDAV 服务器",
   "homepage": "https://datatracker.ietf.org/doc/html/rfc4918",

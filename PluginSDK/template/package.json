@@ -14,6 +14,6 @@
     "package": "upic-plugin-package --plugin . --out ./dist"
   },
   "devDependencies": {
-    "@upic/plugin-sdk": "^0.16.0"
+    "@upic/plugin-sdk": "^0.17.0"
   }
 }

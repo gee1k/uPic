@@ -133,7 +133,7 @@ struct PluginPBKDF2Tests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.pbkdf2", name: "Password fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.pbkdf2", name: "Password fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.pbkdf2.sha256"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""
@@ -156,9 +156,10 @@ struct PluginPBKDF2Tests {
         #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.pbkdf2.sha256"])) {
             try PluginHostCompatibility.validate(manifest, availableCapabilities: ["crypto.hkdf.sha256"])
         }
-        manifest.sdkVersion = 1
-        #expect(throws: (any Error).self) { try PluginHostCompatibility.validate(manifest) }
-        manifest.sdkVersion = 2; manifest.version = "2.0.0"; manifest.requiredCapabilities = ["crypto.pbkdf2.sha1"]
+        manifest.minHostVersion = "999.0.0"
+        #expect(throws: PluginFailure.requiresHostVersion("999.0.0")) { try PluginHostCompatibility.validate(manifest) }
+        manifest.minHostVersion = nil
+        manifest.version = "2.0.0"; manifest.requiredCapabilities = ["crypto.pbkdf2.sha1"]
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         await #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.pbkdf2.sha1"])) {
             try await catalog.install(from: source, trust: true)

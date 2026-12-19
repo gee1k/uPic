@@ -352,9 +352,9 @@ final class MultilineConfigurationUITests: XCTestCase {
         let source = directory.appendingPathComponent("synthetic.upicplugin")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         // JSON is the external authoring contract under test, including the
-        // explicit protocol-2 feature declaration required for multiline input.
+        // explicit capability declaration required for multiline input.
         let manifest = #"""
-        {"id":"test.upic.multiline-ui","name":"多行文本测试","version":"1.0.0","sdkVersion":2,
+        {"id":"test.upic.multiline-ui","name":"多行文本测试","version":"1.0.0",
          "publisher":"Local UI tests","description":"Synthetic text only; no network",
          "entry":"plugin.js","allowedHosts":[],"endpointFields":[],"requiredCapabilities":["config.multiline"],
          "fields":[{"id":"privateKey","label":"签名凭据","type":"secret","required":true,"multiline":true,"help":"保留全部换行和 BEGIN/END 行。"}]}

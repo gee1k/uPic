@@ -31,7 +31,7 @@
 | `filename` | 只显示命名规则 | `ctx.file.name` 是生成的上传文件名，不含目录 |
 | `objectKey` | 目录与命名规则 | `ctx.objectKey` 是完整原始对象键，`ctx.file.name` 是最后一个路径段 |
 
-客户端命名能力要求协议 2 及 `requiredCapabilities: ["upload.naming"]`，让不支持此功能的宿主明确拒绝安装。S3、OSS、COS、七牛官方插件声明 `objectKey`；S.EE、Imgur 保持服务端分配。服务协议、签名及地址解析继续属于插件。
+客户端命名能力要求 `requiredCapabilities: ["upload.naming"]`，让不支持此功能的宿主明确拒绝安装。S3、OSS、COS、七牛官方插件声明 `objectKey`；S.EE、Imgur 保持服务端分配。服务协议、签名及地址解析继续属于插件。
 
 ## 任务与存储
 

@@ -42,7 +42,7 @@ import UPicDomain
         #expect(try await bundledCatalog.package(id: id).isBundled)
     }
 
-    @Test(arguments: ["manifest", "script", "digest", "directory", "capability", "protocol"])
+    @Test(arguments: ["manifest", "script", "digest", "directory", "capability", "host"])
     func damagedPackageDoesNotHideHealthyInventoryOrRelaxExecution(damage: String) async throws {
         let fixture = try IsolationFixture(); defer { fixture.clean() }
         let healthy = try await fixture.install("test.healthy")
@@ -54,7 +54,7 @@ import UPicDomain
         case "directory": try FileManager.default.removeItem(at: broken.directory)
         default:
             var future = broken.manifest
-            future.sdkVersion = damage == "protocol" ? 99 : 2
+            future.minHostVersion = damage == "host" ? "999.0.0" : nil
             future.requiredCapabilities = damage == "capability" ? ["crypto.future"] : nil
             // A valid catalog produced by a future host, then opened by this host.
             try fixture.replaceInstalledManifest(future, package: broken)
@@ -67,7 +67,7 @@ import UPicDomain
         #expect(issue.origin == .installed)
         #expect(!issue.message.contains(fixture.root.path))
         if damage == "capability" { #expect(issue.reason == .unsupportedCapabilities(["crypto.future"])) }
-        if damage == "protocol" { #expect(issue.reason == .unsupportedProtocol(99)) }
+        if damage == "host" { #expect(issue.reason == .requiresHostVersion("999.0.0")) }
         #expect(try await fixture.catalog.listInstalledVersions(for: healthy.manifest.id) == [healthy])
         #expect(try await fixture.catalog.listInstalledVersions(for: broken.manifest.id).isEmpty)
         #expect(try await fixture.catalog.package(id: healthy.manifest.id) == healthy)
@@ -76,6 +76,29 @@ import UPicDomain
         await #expect(throws: (any Error).self) { try await fixture.catalog.requireExecutionAuthorization(for: broken) }
         await #expect(throws: (any Error).self) {
             try await QuickJSPluginRuntime(catalog: fixture.catalog).prepare(plugin: broken, context: fixture.context)
+        }
+    }
+
+    @Test func hostDowngradeKeepsUnpinnedLookupsAndExecutionOnTheSameTrustedRelease() async throws {
+        let fixture = try IsolationFixture()
+        defer { fixture.clean() }
+        let id = "test.future"
+        let old = try await fixture.install(id)
+        let newer = try await fixture.install(id, version: "1.1.0")
+        var future = newer.manifest
+        future.minHostVersion = "999.0.0"
+        try fixture.replaceInstalledManifest(future, package: newer)
+
+        let catalog = try PluginCatalog(rootDirectory: fixture.installed)
+        #expect(try await catalog.overview().current == [old])
+        #expect(try await catalog.package(id: id) == old)
+        #expect(try await catalog.authorizedPackage(id: id).package == old)
+        await #expect(throws: PluginFailure.requiresHostVersion("999.0.0")) {
+            try await catalog.authorizedPackage(id: id, version: newer.manifest.version)
+        }
+        try await catalog.setTrusted(old, trusted: false)
+        await #expect(throws: PluginFailure.requiresHostVersion("999.0.0")) {
+            try await catalog.authorizedPackage(id: id)
         }
     }
 
@@ -146,11 +169,11 @@ import UPicDomain
         let fixture = try IsolationFixture(); defer { fixture.clean() }
         let old = try await fixture.install("test.future")
         let compatibleBytes = try Data(contentsOf: old.directory.appendingPathComponent("manifest.json"))
-        var future = old.manifest; future.sdkVersion = 99
+        var future = old.manifest; future.minHostVersion = "999.0.0"
         try fixture.replaceInstalledManifest(future, package: old)
         let downgraded = try PluginCatalog(rootDirectory: fixture.installed)
         #expect(try await downgraded.list().isEmpty)
-        #expect(try await downgraded.inventory().issues.first?.reason == .unsupportedProtocol(99))
+        #expect(try await downgraded.inventory().issues.first?.reason == .requiresHostVersion("999.0.0"))
         #expect(FileManager.default.fileExists(atPath: old.directory.appendingPathComponent("plugin.js").path))
         // Restore the original supported manifest/index as a host-upgrade fixture;
         // the catalog itself has not deleted, rewritten or revoked this package.
@@ -165,7 +188,7 @@ import UPicDomain
         let source = try #require(await fixture.catalog.updateSource(for: original.manifest.id))
         let state = try Data(contentsOf: fixture.stateURL)
         let candidate = try fixture.source("test.reject", version: "2.0.0", hasUpdateSource: true)
-        var manifest = original.manifest; manifest.version = "2.0.0"; manifest.sdkVersion = 2; manifest.requiredCapabilities = ["crypto.future"]
+        var manifest = original.manifest; manifest.version = "2.0.0"; manifest.requiredCapabilities = ["crypto.future"]
         try JSONEncoder().encode(manifest).write(to: candidate.appendingPathComponent("manifest.json"))
         await #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.future"])) {
             try await fixture.catalog.install(from: candidate, trust: true)

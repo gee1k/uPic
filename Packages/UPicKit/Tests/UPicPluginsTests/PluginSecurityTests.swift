@@ -219,14 +219,14 @@ func httpRequestsStayOnTheConfiguredOrigin(pluginID: String) throws {
     try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: ["endpoint": "https://[2001:db8::1]:8443/bucket"])
 }
 
-@Test func unknownSDKAndMalformedVersionsAreRejected() async throws {
+@Test func malformedHostAndPluginVersionsAreRejected() async throws {
     for version in ["../1.0", "1.0", "1.0.0/../../escape", "01.0.0"] {
         let fixture = try Fixture(version: version); defer { fixture.clean() }
         await #expect(throws: (any Error).self) { try await fixture.catalog.install(from: fixture.source) }
     }
     let fixture = try Fixture(); defer { fixture.clean() }
     var manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf: fixture.source.appendingPathComponent("manifest.json")))
-    manifest.sdkVersion = 99
+    manifest.minHostVersion = "2.1"
     try JSONEncoder().encode(manifest).write(to: fixture.source.appendingPathComponent("manifest.json"))
     await #expect(throws: (any Error).self) { try await fixture.catalog.install(from: fixture.source) }
 }

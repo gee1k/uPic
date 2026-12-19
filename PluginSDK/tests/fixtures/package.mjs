@@ -1,7 +1,7 @@
 // Test-only deterministic STORE ZIP fixture.
 import { crc32 } from '../../scripts/update-format.mjs';
 export function manifest(overrides = {}) {
-  return { id: 'test.plugin', name: 'Test', version: '1.2.3', sdkVersion: 1,
+  return { id: 'test.plugin', name: 'Test', version: '1.2.3', minHostVersion: '2.1.3',
     publisher: 'Test fixture', description: '', entry: 'plugin.js',
     updateURL: 'https://example.invalid/update.json',
     allowedHosts: ['example.invalid'], endpointFields: [], fields: [], ...overrides };

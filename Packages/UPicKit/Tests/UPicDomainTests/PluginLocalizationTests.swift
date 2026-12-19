@@ -4,7 +4,7 @@ import UPicDomain
 
 struct DomainPluginLocalizationTests {
     @Test func legacyManifestDecodesAndRemainsUnchangedWithoutCatalogs() throws {
-        let bytes = Data(#"{"id":"test.legacy-locale","name":"Legacy inline name","version":"1.0.0","sdkVersion":1,"publisher":"Fixture","description":"Inline description","entry":"plugin.js","allowedHosts":[],"endpointFields":[],"fields":[]}"#.utf8)
+        let bytes = Data(#"{"id":"test.legacy-locale","name":"Legacy inline name","version":"1.0.0","publisher":"Fixture","description":"Inline description","entry":"plugin.js","allowedHosts":[],"endpointFields":[],"fields":[]}"#.utf8)
         let manifest = try JSONDecoder().decode(PluginManifest.self, from: bytes)
         #expect(manifest.defaultLocale == nil)
         #expect(manifest.localizations == nil)
@@ -90,7 +90,7 @@ struct DomainPluginLocalizationTests {
     }
 
     private func fixture(catalogs: [String: [String: String]]) -> PluginPackage {
-        let manifest = PluginManifest(id: "test.plugin-locale", name: "Inline name", sdkVersion: 2,
+        let manifest = PluginManifest(id: "test.plugin-locale", name: "Inline name",
             publisher: "Fixture Publisher", description: "Inline description", updateURL: "https://updates.example.invalid/index.json",
             allowedHosts: ["upload.example.invalid"], endpointFields: ["endpoint"], fields: [
                 PluginField(id: "mode", label: "Inline label", type: .choice, required: true,

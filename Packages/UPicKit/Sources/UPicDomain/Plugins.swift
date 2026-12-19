@@ -20,8 +20,8 @@ public struct PluginField: Codable, Identifiable, Equatable, Sendable {
     public var help: String?
     public var options: [Option]?
     public var credentialRole: CredentialRole?
-    /// Native multiline editing for text/secret fields. True requires protocol 2
-    /// and config.multiline; nil/false preserves the existing single-line editor.
+    /// Native multiline editing requires config.multiline on text or secret fields.
+    /// Omitted or false keeps the single-line editor.
     /// Values retain their original whitespace and line endings when saved.
     public var multiline: Bool?
     public init(id: String, label: String, type: Kind = .text, required: Bool = false,
@@ -132,14 +132,12 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var version: String
-    /// Manifest protocol version. Version 2 adds enforced runtime requirements;
-    /// its hooks and JSON payloads retain version 1's invocation contract.
-    public var sdkVersion: Int
-    /// Required native features, not permissions. Nonempty declarations require
-    /// protocol 2 so older hosts reject the package rather than ignore this key.
+    /// Minimum uPic marketing version, independent of the plugin ABI and build number.
+    public var minHostVersion: String?
+    /// Required native features. Declaring them grants no permissions.
     public var requiredCapabilities: [String]?
     /// Omitted declarations preserve server-assigned naming. Client-controlled
-    /// names/keys require protocol 2 and the upload.naming host capability.
+    /// names/keys require the upload.naming host capability.
     public var fileSaveCapability: FileSaveCapability?
     public var effectiveFileSaveCapability: FileSaveCapability { fileSaveCapability ?? .serverAssigned }
     public var supportsRemoteDelete: Bool { requiredCapabilities?.contains("object.delete") == true }
@@ -158,18 +156,20 @@ public struct PluginManifest: Codable, Identifiable, Equatable, Sendable {
     public var allowedHosts: [String]
     public var endpointFields: [String]
     public var fields: [PluginField]
-    /// Optional plugin-declared service variants; requires protocol 2 and `config.presets`.
+    /// Optional plugin-declared service variants; requires `config.presets`.
     public var presets: [PluginPreset]?
-    /// Optional plugin-level endpoint composer; requires protocol 2 and `config.presets`.
+    /// Optional plugin-level endpoint composer; requires `config.presets`.
     public var endpointComposer: PluginEndpointComposer?
-    public init(id: String, name: String, version: String = "1.0.0", sdkVersion: Int = 1,
+    public init(id: String, name: String, version: String = "1.0.0",
                 publisher: String = "uPic", description: String = "", entry: String = "plugin.js",
                 homepage: String? = nil, updateURL: String? = nil, allowedHosts: [String] = [],
                 endpointFields: [String] = [], fields: [PluginField] = [], requiredCapabilities: [String]? = nil,
                 fileSaveCapability: FileSaveCapability? = nil,
                 defaultLocale: String? = nil, localizations: [String: String]? = nil,
-                presets: [PluginPreset]? = nil, endpointComposer: PluginEndpointComposer? = nil) {
-        self.id = id; self.name = name; self.version = version; self.sdkVersion = sdkVersion
+                presets: [PluginPreset]? = nil, endpointComposer: PluginEndpointComposer? = nil,
+                minHostVersion: String? = nil) {
+        self.id = id; self.name = name; self.version = version
+        self.minHostVersion = minHostVersion
         self.publisher = publisher; self.description = description; self.entry = entry
         self.homepage = homepage; self.updateURL = updateURL; self.allowedHosts = allowedHosts
         self.endpointFields = endpointFields; self.fields = fields

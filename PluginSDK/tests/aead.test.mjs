@@ -129,13 +129,12 @@ test('AEAD defaults request native random nonces and preserve binary/Unicode/NUL
   }
 });
 
-test('AEAD capabilities require protocol 2 without promising unsupported ciphers or file transformation', () => {
+test('AEAD capabilities work without promising unsupported ciphers or file transformation', () => {
   for (const capability of ['crypto.aes.gcm', 'crypto.chacha20poly1305']) {
-    assert.doesNotThrow(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [capability] }));
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 1, requiredCapabilities: [capability] }));
+    assert.doesNotThrow(() => validateRuntimeRequirements({ requiredCapabilities: [capability] }));
   }
   for (const capability of ['crypto.aes.cbc', 'crypto.aes.gcm.truncatedtag', 'crypto.xchacha20poly1305', 'files.encrypt']) {
-    assert.throws(() => validateRuntimeRequirements({ sdkVersion: 2, requiredCapabilities: [capability] }));
+    assert.throws(() => validateRuntimeRequirements({ requiredCapabilities: [capability] }));
   }
 });
 

@@ -444,7 +444,6 @@
 "当前填写的内容会被清空，文件保存和图片处理设置也会重置。" = "Your current entries, file naming settings, and image settings will be cleared.";
 "当前填写的内容还未保存。" = "Your changes have not been saved.";
 "当前已是最新版本" = "You’re Up to Date";
-"当前插件格式不支持声明扩展能力" = "This plugin format does not support capability declarations";
 "当前无法启用后台续传，请保持 uPic 在前台继续上传。" = "Background upload is unavailable right now. Keep uPic open to continue uploading.";
 "当前模板为空，复制时使用原始链接。" = "The template is empty. Copying uses the original link.";
 "当前版本" = "Current Version";
@@ -775,7 +774,6 @@
 "此插件的自动更新已关闭。" = "Automatic updates are off for this plugin.";
 "此插件需要当前 uPic 尚未支持的功能（%@），请更新 uPic 后重试。" = "This plugin requires features not supported by this version of uPic (%@). Update uPic and try again.";
 "此插件需要更新版本的 uPic。请更新 uPic 后，再恢复版本 %@。" = "This plugin requires a newer version of uPic. Update uPic, then restore version %@.";
-"此插件需要更新版本的 uPic（格式版本 %@），请更新后重试。" = "This plugin requires a newer version of uPic (format %@). Update uPic and try again.";
 "此文件不是版本 %@ 的原始安装包，无法用于修复。请重新下载原包，或联系发布者获取新版。" = "This is not the original package for version %@ and cannot repair it. Download the original package again or contact the publisher for a newer version.";
 "此更新来源尚未授权。确认后在本机授权，新增权限仍需再次确认。" = "This update source is not yet approved. Confirm to approve it on this device. New permissions still require review.";
 "此版本已在本机授权。确认后将信任下方更新来源；新增权限仍需再次审核。" = "Approved on this device. Confirm to trust the update source below; new permissions still require review.";
@@ -1393,3 +1391,4 @@
 "请求体不完整。" = "Incomplete request body.";
 "端口 %@ 不可用，本地服务已改用端口 %@。" = "Port %@ is unavailable. The local service is now using port %@.";
 "删除模板预设？" = "Delete Template Preset?";
+"此插件需要 uPic %@ 或更高版本，请先更新 uPic。" = "This plugin requires uPic %@ or later. Update uPic to continue.";

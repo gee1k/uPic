@@ -74,7 +74,7 @@ async function writeArchive(destination, bytes, overwrite) {
  * @param {string} directory Directory containing manifest.json and plugin.mjs.
  * @param {string} destination Output directory, created if necessary.
  * @param {{overwrite?: boolean}} [options] Explicit development-only overwrite; false by default.
- * @returns {Promise<{id: string, name: string, version: string, sdkVersion: number, requiredCapabilities?: string[], file: string, sha256: string}>} Local catalog entry, not a published update metadata file.
+ * @returns {Promise<{id: string, name: string, version: string, minHostVersion: string, requiredCapabilities?: string[], file: string, sha256: string}>} Local catalog entry, not a published update metadata file.
  */
 export async function packagePlugin(directory, destination, { overwrite = false } = {}) {
   await buildPlugin(directory);
@@ -100,7 +100,7 @@ export async function packagePlugin(directory, destination, { overwrite = false 
     id: manifest.id,
     name: manifest.name,
     version: manifest.version,
-    sdkVersion: manifest.sdkVersion,
+    minHostVersion: manifest.minHostVersion,
     ...(manifest.requiredCapabilities?.length ? { requiredCapabilities: manifest.requiredCapabilities } : {}),
     file: filename,
     sha256: createHash('sha256').update(archive).digest('hex'),

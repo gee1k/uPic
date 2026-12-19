@@ -47,7 +47,7 @@ test('standard GitHub Releases and raw GitHub HTTPS URLs are accepted for update
     'https://plugins.upic.svend.cc/updates/packages/test.plugin-1.2.3.upicplugin',
   ]) {
     const offer = createUpdateMetadata(archive, packageURL);
-    assert.equal(offer.packageURL, packageURL);
+    assert.equal(offer.releases[0].packageURL, packageURL);
     assert.equal(verifyUpdateMetadata(offer, archive).packageURL, packageURL);
   }
 });

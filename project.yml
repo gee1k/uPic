@@ -146,6 +146,8 @@ targets:
       properties:
         CFBundleDisplayName: uPic
         CFBundleName: uPic
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, zh-Hans]
   uPic-iOS-ComponentReview:
     type: application
@@ -168,6 +170,8 @@ targets:
       properties:
         CFBundleDisplayName: uPic
         CFBundleName: uPic
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, zh-Hans]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

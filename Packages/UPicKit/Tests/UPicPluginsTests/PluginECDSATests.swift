@@ -218,7 +218,7 @@ struct PluginECDSATests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.ecdsa", name: "P256 public fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.ecdsa", name: "P256 public fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.ecdsa.p256.sha256"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""
@@ -251,9 +251,10 @@ struct PluginECDSATests {
         #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.ecdsa.p256.sha256"])) {
             try PluginHostCompatibility.validate(manifest, availableCapabilities: ["crypto.bytes"])
         }
-        manifest.sdkVersion = 1
-        #expect(throws: (any Error).self) { try PluginHostCompatibility.validate(manifest) }
-        manifest.sdkVersion = 2; manifest.version = "2.0.0"; manifest.requiredCapabilities = ["crypto.ecdsa.p384.sha384"]
+        manifest.minHostVersion = "999.0.0"
+        #expect(throws: PluginFailure.requiresHostVersion("999.0.0")) { try PluginHostCompatibility.validate(manifest) }
+        manifest.minHostVersion = nil
+        manifest.version = "2.0.0"; manifest.requiredCapabilities = ["crypto.ecdsa.p384.sha384"]
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         await #expect(throws: PluginFailure.unsupportedCapabilities(["crypto.ecdsa.p384.sha384"])) {
             try await catalog.install(from: source, trust: true)

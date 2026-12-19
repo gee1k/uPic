@@ -442,9 +442,11 @@ struct PluginsView: View {
                         }
                         .accessibilityIdentifier("plugin.issue.\(issue.id)")
                     }
-                    Divider()
-                    Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
-                        .font(.caption).foregroundStyle(.secondary)
+                    if hasRepairTarget {
+                        Divider()
+                        Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -697,8 +699,10 @@ struct PluginsView: View {
                     .padding(.vertical, 4)
                     .accessibilityIdentifier("plugin.issue.\(issue.id)")
                 }
-                Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                if hasRepairTarget {
+                    Text(L10n.tr("请从原发布者重新下载所列版本的原始 .upicplugin 插件包。切换版本只影响新上传，已有任务仍需恢复各自使用的版本。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 installMenu
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -1251,8 +1255,13 @@ struct PluginsView: View {
 
     func dismissReview() { pending = nil; pendingSelection = nil }
 
+    private var hasRepairTarget: Bool {
+        model.pluginIssues.contains { repairTarget(for: $0) != nil }
+    }
+
     private func repairTarget(for issue: PluginCatalogIssue) -> PluginRepairTarget? {
-        guard let id = issue.pluginID, let version = issue.version else { return nil }
+        guard PluginRepairTarget.canReinstall(for: issue.reason),
+              let id = issue.pluginID, let version = issue.version else { return nil }
         let name = model.installedPluginVersions[id]?.first?.localizedManifest().name ?? issue.bundleName ?? id
         return PluginRepairTarget(id: id, version: version, name: name)
     }

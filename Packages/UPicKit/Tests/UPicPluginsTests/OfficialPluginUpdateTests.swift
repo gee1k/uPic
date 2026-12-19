@@ -8,16 +8,16 @@ import UPicDomain
     private static let githubReleaseBaseURL = "https://github.com/gee1k/uPic/releases/download/plugins-v1.0.1/"
     private static let githubAssetBaseURL = "https://objects.githubusercontent.com/github-production-release-asset/"
     private static let expectedSlugs: [(slug: String, id: String, version: String)] = [
-        ("cos", "app.upic.cos", "1.1.2"),
-        ("custom-http", "app.upic.custom-http", "1.0.4"),
-        ("github", "app.upic.github", "1.0.4"),
-        ("imgur", "app.upic.imgur", "1.1.3"),
-        ("lsky", "app.upic.lsky", "1.0.4"),
-        ("oss", "app.upic.oss", "1.1.2"),
-        ("qiniu", "app.upic.qiniu", "1.1.2"),
-        ("s3", "app.upic.s3", "1.2.1"),
-        ("see", "app.upic.see", "1.0.4"),
-        ("webdav", "app.upic.webdav", "1.0.4"),
+        ("cos", "app.upic.cos", "1.1.3"),
+        ("custom-http", "app.upic.custom-http", "1.0.5"),
+        ("github", "app.upic.github", "1.0.5"),
+        ("imgur", "app.upic.imgur", "1.1.4"),
+        ("lsky", "app.upic.lsky", "1.0.5"),
+        ("oss", "app.upic.oss", "1.1.3"),
+        ("qiniu", "app.upic.qiniu", "1.1.3"),
+        ("s3", "app.upic.s3", "1.2.2"),
+        ("see", "app.upic.see", "1.0.5"),
+        ("webdav", "app.upic.webdav", "1.0.5"),
     ]
 
     private var repository: URL {
@@ -56,6 +56,8 @@ import UPicDomain
 
             #expect(manifest.id == entry.id)
             #expect(manifest.version == entry.version)
+            let minimum = try #require(manifest.minHostVersion)
+            #expect(try PluginHostCompatibility.supports(minimum))
             #expect(try PluginVersion(manifest.version) > PluginVersion("0.1.4"))
             #expect(try PluginVersion(manifest.version) > PluginVersion("0.1.5"))
             #expect(try PluginVersion(manifest.version) > PluginVersion("0.1.6"))
@@ -129,7 +131,8 @@ import UPicDomain
                 id: offerID ?? manifest.id,
                 version: manifest.version,
                 packageURL: packageURL ?? "\(Self.githubReleaseBaseURL)\(manifest.id)-\(manifest.version).upicplugin",
-                sha256: sha256 ?? PackageValidation.digest(archive)
+                sha256: sha256 ?? PackageValidation.digest(archive),
+                minHostVersion: manifest.minHostVersion
             )
         }
 
@@ -139,22 +142,25 @@ import UPicDomain
         upgradedManifest.version = nextVersion
         let upgradedArchive = try buildPackage(manifest: upgradedManifest)
         let validOffer = makeOffer(manifest: upgradedManifest, archive: upgradedArchive)
-        let validOfferData = try JSONEncoder().encode(validOffer)
+        func indexData(_ offer: PluginUpdateOffer) throws -> Data {
+            try JSONEncoder().encode(["releases": [offer]])
+        }
+        let validOfferData = try indexData(validOffer)
 
-        // 1. Plain PluginUpdateOffer JSON decodes and validates cleanly.
+        // 1. Versioned update index decodes and validates cleanly.
         let decodedOffer = try PluginCatalog.decodeUpdateOffer(validOfferData, expectedPluginID: source.pluginID)
         #expect(decodedOffer == validOffer)
 
         // 2. Wrong plugin ID, malformed SHA-256, and insecure http:// packageURL fail validation.
-        let wrongIDData = try JSONEncoder().encode(makeOffer(manifest: upgradedManifest, archive: upgradedArchive, offerID: "app.upic.oss"))
+        let wrongIDData = try indexData(makeOffer(manifest: upgradedManifest, archive: upgradedArchive, offerID: "app.upic.oss"))
         #expect(throws: (any Error).self) {
             try PluginCatalog.decodeUpdateOffer(wrongIDData, expectedPluginID: source.pluginID)
         }
-        let badDigestData = try JSONEncoder().encode(makeOffer(manifest: upgradedManifest, archive: upgradedArchive, sha256: "not-a-sha256"))
+        let badDigestData = try indexData(makeOffer(manifest: upgradedManifest, archive: upgradedArchive, sha256: "not-a-sha256"))
         #expect(throws: (any Error).self) {
             try PluginCatalog.decodeUpdateOffer(badDigestData, expectedPluginID: source.pluginID)
         }
-        let insecureURLData = try JSONEncoder().encode(makeOffer(
+        let insecureURLData = try indexData(makeOffer(
             manifest: upgradedManifest,
             archive: upgradedArchive,
             packageURL: "http://plugins.upic.svend.cc/updates/packages/\(upgradedManifest.id)-\(nextVersion).upicplugin"
@@ -326,7 +332,8 @@ import UPicDomain
                 id: manifest.id,
                 version: manifest.version,
                 packageURL: "\(Self.githubReleaseBaseURL)\(manifest.id)-\(manifest.version).upicplugin",
-                sha256: PackageValidation.digest(archive)
+                sha256: PackageValidation.digest(archive),
+                minHostVersion: manifest.minHostVersion
             )
             return (offer, archive)
         }
@@ -373,7 +380,11 @@ import UPicDomain
         )
         #expect(offOutcome == .available(manualOffer))
 
-        let offerData = try JSONEncoder().encode(manualOffer)
+        var futureOffer = manualOffer
+        futureOffer.version = patch(10)
+        futureOffer.packageURL = "https://plugins.upic.svend.cc/updates/packages/future.upicplugin"
+        futureOffer.minHostVersion = "999.0.0"
+        let offerData = try JSONEncoder().encode(["releases": [futureOffer, manualOffer]])
         let indexURL = try #require(URL(string: source.indexURL))
         let packageURL = try #require(URL(string: manualOffer.packageURL))
         OfficialUpdateStubProtocol.install { request in

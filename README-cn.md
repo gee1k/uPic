@@ -66,7 +66,7 @@ open uPic.xcodeproj
 
 ## 文档索引
 
-- **指南与发行**：[生态集成指南](docs/integrations/README-cn.md) · [开发指南](docs/development.md) · [macOS 访达扩展](docs/development/finder-extension.md) · [工程与发行状态](docs/STATUS.md) · [App Store Connect 配置](docs/release/app-store-connect.md)
+- **指南与发行**：[生态集成指南](docs/integrations/README-cn.md) · [开发指南](docs/development.md) · [macOS 访达扩展](docs/development/finder-extension.md) · [工程与发行状态](docs/STATUS.md) · [App Store Connect 配置](docs/release/app-store-connect.md) · [应用与插件发布手册](docs/release/app-and-plugins.md)
 - **插件开发**：[Plugin SDK](PluginSDK/README.md) · [官方插件](OfficialPlugins/README.md) · [协议参考](PluginSDK/docs/PROTOCOLS.md) · [文件保存能力](PluginSDK/docs/FILE-SAVING.md) · [远端删除能力](PluginSDK/docs/OBJECT-DELETE.md) · [多语言文案](PluginSDK/docs/LOCALIZATION.md)
 - **架构与品牌**：[领域词汇表](GLOSSARY.md) · [架构决策 ADR](docs/adr/) · [品牌视觉](Brand/README.md) · [第三方服务图标声明](Packages/UPicKit/BrandAssets/NOTICE.md)
 

@@ -15,7 +15,7 @@ import { manifest, packageBytes } from './fixtures/package.mjs';
 const template = fileURLToPath(new URL('../template/', import.meta.url));
 const authorScript = fileURLToPath(new URL('../scripts/build.mjs', import.meta.url));
 const sharedCases = JSON.parse(await readFile(new URL('./fixtures/localization-manifests.json', import.meta.url), 'utf8'));
-const localized = overrides => manifest({ sdkVersion: 2, requiredCapabilities: ['metadata.localization'],
+const localized = overrides => manifest({ requiredCapabilities: ['metadata.localization'],
   defaultLocale: 'zh-Hans', localizations: { en: 'locales/en.json' },
   fields: [{ id: 'region', label: '区域', type: 'choice', required: true,
     options: [{ value: 'auto', label: '自动' }, { value: 'us-east-1', label: '美国东部' }] }], ...overrides });
@@ -98,7 +98,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'upic-localization-'));
   await cp(template, root, { recursive: true });
   const original = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
-  const metadata = { ...original, sdkVersion: 2, requiredCapabilities: ['metadata.localization'],
+  const metadata = { ...original, requiredCapabilities: ['metadata.localization'],
     defaultLocale: 'zh-Hans', localizations: { 'zh-Hans': 'locales/zh-Hans.json', en: 'locales/en.json' } };
   await writeFile(join(root, 'manifest.json'), JSON.stringify(metadata));
   return { root, metadata };

@@ -57,7 +57,7 @@ export function validateSource(source, { path, entry = false, requireDeleteHooks
   for (const reference of scopes.globalScope.through) {
     const name = reference.identifier.name;
     if (name === 'require') fail(reference.identifier, 'Runtime module loading is not supported; use static ESM imports.');
-    if (!allowedGlobals.has(name)) fail(reference.identifier, 'Unsupported global; ABI 1 exposes ECMAScript intrinsics and uPic only.');
+    if (!allowedGlobals.has(name)) fail(reference.identifier, 'Unsupported global. Plugins can use ECMAScript intrinsics and uPic.');
   }
   if (!entry) return;
 
@@ -86,7 +86,7 @@ export function validateSource(source, { path, entry = false, requireDeleteHooks
     ? ['prepareUpload', 'finishUpload', 'prepareDelete', 'finishDelete']
     : ['prepareUpload', 'finishUpload'];
   if (!requireDeleteHooks && (exports.has('prepareDelete') || exports.has('finishDelete'))) {
-    fail(program, 'prepareDelete and finishDelete require sdkVersion 2 and requiredCapabilities including object.delete.');
+    fail(program, 'prepareDelete and finishDelete require object.delete in requiredCapabilities.');
   }
   for (const hook of requiredHooks) {
     const local = exports.get(hook);

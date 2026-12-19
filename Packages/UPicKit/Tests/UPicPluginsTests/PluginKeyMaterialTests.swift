@@ -114,7 +114,7 @@ struct PluginKeyMaterialTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        var manifest = PluginManifest(id: "test.key-material", name: "Fixture", sdkVersion: 2,
+        var manifest = PluginManifest(id: "test.key-material", name: "Fixture",
             allowedHosts: ["upload.example.invalid"], requiredCapabilities: ["crypto.randombytes", "crypto.hkdf.sha256"])
         try JSONEncoder().encode(manifest).write(to: source.appendingPathComponent("manifest.json"))
         try Data("""

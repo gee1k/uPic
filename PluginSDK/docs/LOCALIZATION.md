@@ -6,7 +6,7 @@
 
 ```json
 {
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["metadata.localization"],
   "defaultLocale": "en",
   "localizations": {

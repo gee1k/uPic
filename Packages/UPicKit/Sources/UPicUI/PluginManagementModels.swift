@@ -46,6 +46,13 @@ struct PluginRepairTarget: Equatable, Sendable {
     let version: String
     let name: String
 
+    static func canReinstall(for reason: PluginFailure) -> Bool {
+        switch reason {
+        case .requiresHostVersion, .unsupportedCapabilities: false
+        default: true
+        }
+    }
+
     var instruction: String { L10n.tr("请选择“\(name)”版本 \(version) 的原始 .upicplugin 插件包。其他版本不能恢复已有任务使用的文件。") }
 
     func install(from url: URL, catalog: PluginCatalog) async throws -> PluginPackage {
@@ -75,7 +82,9 @@ struct PluginRepairTarget: Equatable, Sendable {
             return L10n.tr("此文件不是版本 \(version) 的原始安装包，无法用于修复。请重新下载原包，或联系发布者获取新版。")
         case .unsupportedArchive, .invalidPackage, .changedPackage:
             return L10n.tr("未能读取完整的插件包。请从原发布者重新下载“\(name)”版本 \(version) 的原始 .upicplugin 插件包。")
-        case .unsupportedProtocol, .unsupportedCapabilities:
+        case .requiresHostVersion:
+            return error.localizedDescription
+        case .unsupportedCapabilities:
             return L10n.tr("此插件需要更新版本的 uPic。请更新 uPic 后，再恢复版本 \(version)。")
         case .networkDenied:
             return L10n.tr("无法从此地址下载插件。请使用发布者提供的 HTTPS 直达下载地址，或从文件选择原包。")

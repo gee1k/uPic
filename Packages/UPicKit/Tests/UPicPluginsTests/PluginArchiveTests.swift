@@ -317,7 +317,7 @@ private struct ExactRepairFixture {
     let fixture = try VerifiedUpdateFixture(); defer { fixture.clean() }
     let initial = try await fixture.initialInstall()
     var next = fixture.manifest("1.1.0")
-    next.sdkVersion = 2; next.requiredCapabilities = ["crypto.sha512"]
+    next.requiredCapabilities = ["crypto.sha512"]
     let (offer, archive) = try fixture.offer(next)
     await #expect(throws: (any Error).self) {
         try await fixture.catalog.installVerifiedUpdate(offer: offer, packageArchive: archive, source: fixture.source)

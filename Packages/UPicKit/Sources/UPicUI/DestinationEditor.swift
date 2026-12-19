@@ -2303,7 +2303,7 @@ struct DestinationEditor: View {
 
     private func isCredentialIdentifier(_ field: PluginField) -> Bool {
         if let role = field.credentialRole { return role == .identifier }
-        // ABI 1 packages predating credentialRole keep their existing behavior.
+        // Packages predating credentialRole keep their existing behavior.
         return field.id == "accessKey" || field.id == "clientID"
     }
 
@@ -2589,7 +2589,8 @@ struct DestinationEditor: View {
             error = issue.localizedDescription
         } catch let issue as PluginFailure {
             switch issue {
-            case .disabled, .notInstalled, .untrusted, .changedPackage: error = issue.localizedDescription
+            case .disabled, .notInstalled, .untrusted, .changedPackage, .requiresHostVersion, .unsupportedCapabilities:
+                error = issue.localizedDescription
             default: error = L10n.tr("无法读取此存储服务的插件，请在插件设置中检查安装状态后重试。")
             }
         } catch {

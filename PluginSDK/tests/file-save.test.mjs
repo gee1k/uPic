@@ -20,8 +20,8 @@ test('file save declarations agree with the native decoder and compatibility gat
       assert.doesNotThrow(() => validateManifest(value), name);
       assert.deepEqual(readPackage(packageBytes(value)).manifest, JSON.parse(JSON.stringify(value)));
     } else {
-      assert.throws(() => validateManifest(value), /fileSaveCapability|protocol/, name);
-      assert.throws(() => readPackage(packageBytes(value)), /fileSaveCapability|protocol/, name);
+      assert.throws(() => validateManifest(value), /fileSaveCapability|requiredCapabilities/, name);
+      assert.throws(() => readPackage(packageBytes(value)), /fileSaveCapability|requiredCapabilities/, name);
     }
   }
 });
@@ -31,11 +31,11 @@ test('actual build and package CLIs require naming support before accepting eith
   try {
     await cp(join(sdkRoot, 'template'), directory, { recursive: true });
     for (const fileSaveCapability of ['filename', 'objectKey']) {
-      const value = manifest({ sdkVersion: 2, fileSaveCapability });
+      const value = manifest({ fileSaveCapability });
       await writeFile(join(directory, 'manifest.json'), JSON.stringify(value));
       const rejected = spawnSync(process.execPath, [join(sdkRoot, 'scripts/build.mjs'), '--plugin', directory], { encoding: 'utf8' });
       assert.notEqual(rejected.status, 0);
-      assert.match(rejected.stderr, /fileSaveCapability requires sdkVersion 2.*upload.naming/);
+      assert.match(rejected.stderr, /fileSaveCapability requires .*upload.naming/);
       value.requiredCapabilities = ['upload.naming'];
       await writeFile(join(directory, 'manifest.json'), JSON.stringify(value));
       const output = join(directory, `dist-${fileSaveCapability}`);

@@ -121,7 +121,7 @@ public struct QuickJSPluginRuntime: PluginExecuting {
 
     public func finish(plugin: PluginPackage, context: PluginContext, prepared: PreparedUpload,
                        response: PluginResponse) async throws -> UploadResult {
-        // Preserve SDK v1's flat context in a single JSONEncoder pass.
+        // Encode the flat plugin context in a single JSONEncoder pass.
         let input = try JSONEncoder().encode(FinishUploadPayload(context: context, prepared: prepared, response: response))
         let data = try await invoke(plugin: plugin, hook: "finishUpload", input: input)
         let result: UploadResult

@@ -322,7 +322,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-delete", name: "Delete Capable", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-delete", name: "Delete Capable", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),
@@ -397,7 +397,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-nodelete", name: "Upload Only", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-nodelete", name: "Upload Only", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),
@@ -451,7 +451,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-json-dav", name: "JSON & Preflight", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-json-dav", name: "JSON & Preflight", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),
@@ -503,7 +503,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-cleanup-fail", name: "Cleanup Fail", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-cleanup-fail", name: "Cleanup Fail", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),
@@ -563,7 +563,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-http", name: "HTTP Errors", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-http", name: "HTTP Errors", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [
                 .init(id: "endpoint", label: "Endpoint", required: true),
@@ -610,7 +610,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-auth", name: "Untrusted Plugin", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-auth", name: "Untrusted Plugin", version: "1.0.0",
             publisher: "Third Party", description: "Test", endpointFields: ["endpoint"],
             fields: [.init(id: "endpoint", label: "Endpoint", required: true)]
         )
@@ -661,7 +661,7 @@ struct DestinationTestUploaderTests {
 
         let catalog = try PluginCatalog(rootDirectory: root.appendingPathComponent("plugins"))
         let manifest = PluginManifest(
-            id: "test.dest-cancel", name: "Slow Plugin", version: "1.0.0", sdkVersion: 2,
+            id: "test.dest-cancel", name: "Slow Plugin", version: "1.0.0",
             publisher: "Tests", description: "Test", endpointFields: ["endpoint"],
             fields: [.init(id: "endpoint", label: "Endpoint", required: true)]
         )

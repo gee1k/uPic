@@ -6,7 +6,7 @@
 
 ```json
 {
-  "sdkVersion": 2,
+  "minHostVersion": "2.1.3",
   "requiredCapabilities": ["config.multiline"],
   "fields": [
     { "id": "headersJSON", "label": "Custom Headers (JSON)", "type": "text", "required": false, "multiline": true },
