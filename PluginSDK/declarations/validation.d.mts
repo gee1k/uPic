@@ -33,6 +33,20 @@ export declare function secret(ctx: Pick<import('../types.js').UPicContext, 'sec
  */
 export declare function optionalSecret(ctx: Pick<import('../types.js').UPicContext, 'secrets'>, name: string): string;
 /**
+ * Read a single-line API credential, ignoring whitespace around pasted values.
+ * @param {Pick<import('../types.js').UPicContext, 'secrets'>} ctx Current task snapshot.
+ * @param {string} name Secret field ID.
+ * @param {boolean} [optional] Allow absent or blank credentials.
+ * @returns {string} Trimmed text without internal control characters.
+ */
+export declare function trimmedSecret(ctx: Pick<import('../types.js').UPicContext, 'secrets'>, name: string, optional?: boolean): string;
+/**
+ * Validate an ASCII hostname or bracketed IPv6 literal without browser URL APIs.
+ * @param {string} host Host without a port.
+ * @returns {boolean} Whether the host is supported.
+ */
+export declare function validHost(host: string): boolean;
+/**
  * Preserve an object path exactly while rejecting segments HTTP clients may normalize.
  * @param {string} value Decoded object key or path.
  * @returns {string} Unchanged path, including repeated slashes.

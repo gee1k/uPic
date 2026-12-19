@@ -74,6 +74,62 @@ struct MacIntegrationToolsTests {
         #expect(generatorText.contains("is.workflow.actions.output"))
     }
 
+    @Test func bundledScriptForwardsFormatsAndNeverDropsTargetOverrides() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("uPic-shell-\(UUID())")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        func stub(_ name: String, _ body: String) throws {
+            try MacIntegrationTools.writeExecutableScript("#!/bin/bash\nset -eu\n" + body, to: temp.appendingPathComponent(name))
+        }
+        try stub("curl", #"""
+            [[ "$*" == *"/v1/health"* ]] && exit "$HEALTH"
+            [[ "$*" == *"X-UPic-Format: $EXPECTED"* ]] || exit 2
+            [[ "$*" == *"X-UPic-Destination: Blog%20R2"* ]] || exit 3
+            [[ "$*" == *'X-UPic-Filename: shot%20%221%22.png'* ]] || exit 4
+            while [[ "$1" != "-o" ]]; do shift; done
+            printf '%s' '{"result":{"items":[{"formattedLink":"<img src=\"https:\/\/cdn.example.com\/a.png\" alt=\"shot \\\"1\\\"\"\/>\n\u96ea","url":"https:\/\/cdn.example.com\/a.png"}]}}' > "$2"
+            printf 200
+            """#)
+        try stub("upic", #"""
+            [[ "$*" == "upload --format $EXPECTED --target Blog R2 -- "* ]]
+            [[ -z "$(find "$TMPDIR" -name 'upic-upload.*' -type d)" ]]
+            printf 'CLI'
+            """#)
+        try stub("shortcuts", #"""
+            touch "$TMPDIR/shortcut-called"
+            [[ "$*" == *"--output-type public.plain-text"* ]]
+            printf '%s\n' '![shot](<https://cdn.example.com/Screen Shot.png>)' '<https://cdn.example.com/Another Shot.png>'
+            """#)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.currentDirectoryURL = temp
+        process.environment = ["HOME": temp.path, "TMPDIR": temp.path, "PATH": temp.path + ":/usr/bin:/bin",
+                               "UPIC_MCP_TOKEN": "test", "UPIC_NO_AUTO_LAUNCH": "1"]
+        process.arguments = ["-ec", #"""
+            file='shot "1".png'
+            touch "$file"
+            for format in markdown html custom keep; do
+                export EXPECTED="$format"
+                if [[ "$format" == keep ]]; then export EXPECTED=app_default; fi
+                result="$(HEALTH=0 /bin/bash "$1" --format "$format" -t 'Blog R2' "$file")"
+                [[ "$result" == '<img src="https://cdn.example.com/a.png" alt="shot \"1\""/>'$'\n雪' ]]
+                result="$(HEALTH=1 /bin/bash "$1" --format "$format" -t 'Blog R2' "$file")"
+                [[ "$result" == CLI ]]
+            done
+            export UPIC_NO_LOCAL_SERVICE=1
+            if /bin/bash "$1" --target Blog "$file" 2>error; then exit 1; fi
+            grep -q -- '-t/--target requires.*Local Service.*upic CLI' error
+            [[ ! -e shortcut-called ]]
+            result="$(/bin/bash "$1" -s Test "$file")"
+            [[ "$result" == 'https://cdn.example.com/Screen Shot.png'$'\n''https://cdn.example.com/Another Shot.png' ]]
+            """#, "verify-upic", root.appendingPathComponent("Scripts/upic-upload.sh").path]
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+
     @Test func resolveInstalledShortcutNameMatchesSupportedOrder() {
         #expect(
             MacIntegrationTools.resolveInstalledShortcutName(from: "Other\n通过 uPic 上传\n")

@@ -1,5 +1,5 @@
 /** @module qiniu Qiniu Kodo form upload restricted to one bucket and object key. */
-import { deleteJSONResponse, endpoint, expectStatus, field, jsonResponse, responseBody, resultURL, safePath, secret, target, validateFile } from '@upic/plugin-sdk';
+import { deleteJSONResponse, endpoint, expectStatus, field, jsonResponse, responseBody, resultURL, safePath, trimmedSecret, target, validateFile } from '@upic/plugin-sdk';
 import { encodedEntryURI, manageToken, uploadToken } from './signing.mjs';
 
 /**
@@ -15,7 +15,7 @@ export function prepareUpload(ctx) {
   const bucket = field(ctx, 'bucket').trim();
   if (bucket.includes(':')) throw new Error('Invalid Qiniu bucket name');
   const expiry = ctx.nowSeconds + 3600;
-  const token = uploadToken(secret(ctx, 'accessKey'), secret(ctx, 'secretKey'), { scope: `${bucket}:${ctx.objectKey}`, deadline: expiry });
+  const token = uploadToken(trimmedSecret(ctx, 'accessKey'), trimmedSecret(ctx, 'secretKey'), { scope: `${bucket}:${ctx.objectKey}`, deadline: expiry });
   return { url: `${destination.origin}/`, method: 'POST', headers: {},
     body: { kind: 'multipart', fileField: 'file', fields: { key: ctx.objectKey, token } },
     idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
@@ -33,7 +33,12 @@ export function finishUpload(ctx) {
   return { url: resultURL(ctx.prepared.resultURL), remoteID: data.key };
 }
 
-const QINIU_RS_HOST = 'rs.qiniuapi.com';
+/** @param {string} uploadURL Configured Qiniu upload endpoint. */
+function managementHost(uploadURL) {
+  const { host } = endpoint(uploadURL.trim());
+  const region = /^upload-([a-z0-9-]+)\.qiniup\.com$/.exec(host)?.[1];
+  return region && region !== 'z0' ? 'rs-' + region + '.qiniuapi.com' : 'rs.qiniuapi.com';
+}
 
 /**
  * Prepare a Qiniu RS Delete request using a Qiniu V2 management access token.
@@ -46,12 +51,13 @@ export function prepareDelete(ctx) {
   const bucket = field(ctx, 'bucket').trim();
   if (bucket.includes(':')) throw new Error('Invalid Qiniu bucket name');
   const path = `/delete/${encodedEntryURI(bucket, key)}`;
-  const authorization = manageToken(secret(ctx, 'accessKey'), secret(ctx, 'secretKey'),
-    { method: 'POST', path, host: QINIU_RS_HOST });
+  const host = managementHost(field(ctx, 'endpoint'));
+  const authorization = manageToken(trimmedSecret(ctx, 'accessKey'), trimmedSecret(ctx, 'secretKey'),
+    { method: 'POST', path, host });
   return {
     method: 'POST',
-    url: `https://${QINIU_RS_HOST}${path}`,
-    headers: { Host: QINIU_RS_HOST, Authorization: authorization },
+    url: `https://${host}${path}`,
+    headers: { Host: host, Authorization: authorization },
   };
 }
 

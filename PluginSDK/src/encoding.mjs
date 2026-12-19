@@ -1,5 +1,5 @@
 /** @module encoding Portable text/URL/byte encoding; no browser URL or file APIs. */
-import { safePath, text } from './validation.mjs';
+import { safePath, text, validHost } from './validation.mjs';
 
 /**
  * Percent-encode one URI component using RFC 3986 unreserved characters.
@@ -21,7 +21,7 @@ export function encodePath(value) { return value.split('/').map(encode).join('/'
 
 /**
  * Parse a restricted HTTP or HTTPS base URL without browser globals.
- * No credentials, query, fragment, IPv6 literals, dot segments or encoded path separators are accepted.
+ * No credentials, query, fragment, dot segments or encoded path separators are accepted.
  * Use literal / separators; encoded spaces, Unicode and literal percent bytes remain supported.
  * @param {string} value Absolute base URL; an encoded path is allowed.
  * @param {{allowHTTP?: boolean}} [options] Accepts both schemes by default. Set `allowHTTP: false` to require HTTPS.
@@ -31,9 +31,9 @@ export function encodePath(value) { return value.split('/').map(encode).join('/'
 export function endpoint(value, options = {}) {
   const allowHTTP = options?.allowHTTP !== false;
   text(value, allowHTTP ? 'HTTP(S) URL' : 'HTTPS URL');
-  const match = /^(https?):\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?$/i.exec(value);
+  const match = /^(https?):\/\/(\[[^\]]+\]|[a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?$/i.exec(value);
   const scheme = match?.[1]?.toLowerCase();
-  if (!match || !match[2] || match[2].includes('..') || (scheme !== 'https' && !(allowHTTP && scheme === 'http'))) {
+  if (!match || !validHost(match[2]) || (scheme !== 'https' && !(allowHTTP && scheme === 'http'))) {
     throw new Error(allowHTTP
       ? 'Expected an HTTP or HTTPS base URL without credentials, query or fragment'
       : 'Expected an HTTPS base URL without credentials, query or fragment');

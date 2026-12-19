@@ -172,3 +172,42 @@ func officialUpgradeRetainsPinned014WhileSelectingCurrent(name: String) async th
     let defaultPrepared = try await runtime.prepare(plugin: plugin, context: defaultContext)
     #expect(defaultPrepared.headers["x-amz-acl"] == nil)
 }
+
+@Test func regionalDeleteAndIPv6RequestsPassNativeNetworkChecks() async throws {
+    var repository = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+    for _ in 0..<5 { repository.deleteLastPathComponent() }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upic-addresses-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let catalog = try PluginCatalog(rootDirectory: root, bundledDirectories: ["s3", "qiniu", "custom-http"].map {
+        repository.appendingPathComponent("OfficialPlugins/\($0)")
+    })
+    let runtime = QuickJSPluginRuntime(catalog: catalog)
+    let credentials = ["accessKey": " access ", "secretKey": " secret "]
+    let file = UploadFileInfo(name: "image.png", size: 1, mimeType: "image/png",
+                              sha256: String(repeating: "a", count: 64), md5: String(repeating: "b", count: 32))
+    let s3 = try await catalog.package(id: "app.upic.s3")
+    let storage = ["endpoint": "http://[::1]:9000/bucket", "publicBaseURL": "http://[::1]:9001/photos"]
+    let upload = PluginContext(config: storage, secrets: credentials, file: file, objectKey: file.name)
+    let signed = try await runtime.prepare(plugin: s3, context: upload)
+    #expect(signed.url == "http://[::1]:9000/bucket/image.png")
+    #expect(signed.resultURL == "http://[::1]:9001/photos/image.png")
+    try PluginNetworkPolicy.validate(signed, plugin: s3, configuration: storage)
+
+    let custom = try await catalog.package(id: "app.upic.custom-http")
+    let config = ["endpoint": "http://[::1]:9000/upload?type=file", "responseURLTemplate": "$[0].src"]
+    let context = PluginContext(config: config, secrets: [:], file: file, objectKey: file.name)
+    let request = try await runtime.prepare(plugin: custom, context: context)
+    try PluginNetworkPolicy.validate(request, plugin: custom, configuration: config)
+    let response = PluginResponse(status: 200, body: #"[{"src":"http://[::1]:9000/image.png"}]"#)
+    let result = try await runtime.finish(plugin: custom, context: context, prepared: request, response: response)
+    #expect(result.url == "http://[::1]:9000/image.png")
+
+    let qiniu = try await catalog.package(id: "app.upic.qiniu")
+    let regional = ["endpoint": "https://upload-z2.qiniup.com", "bucket": "photos"]
+    let record = DeleteRecordInfo(remoteKey: file.name, remoteID: file.name, url: result.url, filename: file.name)
+    let deletion = DeleteContext(config: regional, secrets: credentials, record: record, now: .now)
+    let plan = try await runtime.prepareDelete(plugin: qiniu, context: deletion)
+    #expect(plan.url.hasPrefix("https://rs-z2.qiniuapi.com/delete/"))
+    #expect(plan.headers["Host"] == "rs-z2.qiniuapi.com")
+    try PluginNetworkPolicy.validate(plan, plugin: qiniu, configuration: regional)
+}

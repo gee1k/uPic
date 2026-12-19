@@ -85,6 +85,10 @@ public enum MacScreenshotTool: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    public func usesSuccessCallback(customTemplate: String) -> Bool {
+        self == .longshot || (self == .customURL && customTemplate.contains("{success}"))
+    }
+
     /// Builds the launch URL for an external screenshot tool. Returns `nil` for built-in modes
     /// or when a custom template is empty, malformed, or uses a disallowed scheme.
     public func launchURL(customTemplate: String = "") -> URL? {
@@ -318,6 +322,7 @@ struct MacScreenshotSettingsControl: View {
             HStack(spacing: 12) {
                 Text(L10n.tr("截图方式"))
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 16)
                 Picker(L10n.tr("截图方式"), selection: Binding(
                     get: { preferences.tool },
@@ -369,11 +374,14 @@ struct MacScreenshotSettingsControl: View {
                 HStack(spacing: 10) {
                     Text(L10n.tr("应用状态"))
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 12)
                     if preferences.isInstalled(preferences.tool) {
                         MacMetadataPill(text: L10n.tr("已安装"), tint: .green, prominent: true)
+                            .fixedSize()
                     } else {
                         MacMetadataPill(text: L10n.tr("未检测到此应用"), tint: .orange, prominent: true)
+                            .fixedSize()
                     }
                 }
                 .padding(.horizontal, 16)
@@ -393,22 +401,38 @@ struct MacScreenshotSettingsControl: View {
                     .accessibilityIdentifier("settings.screenshot.customURL")
 
                     let callbackURL = MacScreenshotCallback.successURLString(source: "custom")
-                    HStack(spacing: 8) {
-                        Text(L10n.tr("回调地址："))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(callbackURL)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                        Spacer(minLength: 8)
-                        Button(copiedCallback ? L10n.tr("已复制") : L10n.tr("复制")) {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(callbackURL, forType: .string)
-                            copiedCallbackRevision = UUID()
-                            copiedCallback = true
+                    let title = Text(L10n.tr("回调地址："))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let address = Text(callbackURL)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let copy = Button(copiedCallback ? L10n.tr("已复制") : L10n.tr("复制")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(callbackURL, forType: .string)
+                        copiedCallbackRevision = UUID()
+                        copiedCallback = true
+                    }
+                    .controlSize(.mini)
+                    .fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            title
+                            address
+                            Spacer(minLength: 8)
+                            copy
                         }
-                        .controlSize(.mini)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                title
+                                Spacer(minLength: 8)
+                                copy
+                            }
+                            address
+                        }
                     }
                     .task(id: copiedCallbackRevision) {
                         guard copiedCallback else { return }

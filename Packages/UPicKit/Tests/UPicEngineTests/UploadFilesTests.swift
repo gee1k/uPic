@@ -200,6 +200,45 @@ struct UploadFilesTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.path).count == 2)
     }
 
+    @Test func activeImageOptionsPreserveSVGAndRejectBrokenRasterFiles() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let staging = root.appendingPathComponent("staging")
+        let source = root.appendingPathComponent("vector.SVG")
+        let svg = Data(#"<svg xmlns="http://www.w3.org/2000/svg"><circle r="3"/></svg>"#.utf8)
+        try svg.write(to: source)
+        let options = ImageOptions(maximumDimension: 1, jpegQuality: 0.5, removeLocation: true)
+        let staged = try UploadFiles.stage(source, directory: staging, id: UUID(), options: options)
+        #expect(!UploadFiles.isProcessableImage(source))
+        #expect(staged.pathExtension.lowercased() == "svg")
+        #expect(try Data(contentsOf: staged) == svg)
+        for suffix in ["png", "jpg", "webp", "heic", "gif"] {
+            let broken = root.appendingPathComponent("broken.\(suffix)")
+            try Data("broken".utf8).write(to: broken)
+            #expect(throws: UPicError.self) {
+                try UploadFiles.stage(broken, directory: staging, id: UUID(), options: options)
+            }
+        }
+    }
+
+    @Test func multipartReplacesQuotesOnlyInTheWireFilename() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("27\" Studio Display.png")
+        let output = root.appendingPathComponent("request.multipart")
+        try Data("payload".utf8).write(to: file)
+        let info = try UploadFiles.describe(file, name: file.lastPathComponent)
+        for field in ["bad\"field", "bad\\field", "bad\0field"] {
+            #expect(throws: UPicError.self) {
+                try UploadFiles.multipart(file: file, info: info, body: .init(kind: .multipart, fileField: field),
+                                          to: output, boundary: "fixture")
+            }
+        }
+        try UploadFiles.multipart(file: file, info: info, body: .init(kind: .multipart, fileField: "file"),
+                                  to: output, boundary: "fixture")
+        let body = try String(contentsOf: output, encoding: .utf8)
+        #expect(body.contains("filename=\"27_ Studio Display.png\"\r\n"))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "payload")
+    }
+
     @Test func multipartPreservesBinaryPayloadAndUsesCRLFWithDeterministicFieldOrder() throws {
         let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("bytes.bin"), output = root.appendingPathComponent("request.multipart")

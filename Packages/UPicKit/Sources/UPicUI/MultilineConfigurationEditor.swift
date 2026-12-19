@@ -49,6 +49,8 @@ enum MultilineConfigurationText {
 /// An explicit editor keeps a masked multiline value out of single-line native
 /// controls. Its draft is published only when the user chooses Apply.
 struct MultilineConfigurationEditor: View {
+    let model: AppModel
+    @State private var registeredErrorPresenter = false
     let title: String
     let help: String?
     let isSecret: Bool
@@ -60,9 +62,10 @@ struct MultilineConfigurationEditor: View {
     @State private var importTask: Task<Void, Never>?
     @State private var error: String?
 
-    init(title: String, help: String? = nil, isSecret: Bool, value: String, onApply: @escaping (String) -> Void) {
+    init(model: AppModel, title: String, help: String? = nil, isSecret: Bool, value: String, onApply: @escaping (String) -> Void) {
         // Plugin field labels and help are already resolved through PluginPackage.localizedManifest().
         // Never re-translate plugin-owned display copy through host Localizable.strings.
+        self.model = model
         self.title = title; self.help = help; self.isSecret = isSecret; initialValue = value; self.onApply = onApply
         _draft = State(initialValue: value)
     }
@@ -70,6 +73,19 @@ struct MultilineConfigurationEditor: View {
     private var hasChanges: Bool { !draft.utf8.elementsEqual(initialValue.utf8) }
 
     var body: some View {
+        editor.onAppear {
+            guard !registeredErrorPresenter else { return }
+            registeredErrorPresenter = true
+            model.modalErrorPresenterCount += 1
+        }
+        .onDisappear {
+            guard registeredErrorPresenter else { return }
+            registeredErrorPresenter = false
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+        }
+    }
+
+    private var editor: some View {
         #if os(macOS)
         VStack(spacing: 0) {
             DesktopPanelHeader(title: title, symbol: isSecret ? "key.fill" : "text.alignleft", tint: isSecret ? .orange : UPicTheme.brandAzure)

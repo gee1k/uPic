@@ -11,8 +11,8 @@ import UPicUI
     private var localKeyMonitor: Any?
     private var globalKeyMonitor: Any?
     private var completion: ((CGRect?) -> Void)?
-    private var activeDragStart: CGPoint?
-    private var activeDragCurrent: CGPoint?
+    private var resignObserver: NSObjectProtocol?
+    private var isDragging = false
     private var finished = false
 
     func begin(completion: @escaping @MainActor (CGRect?) -> Void) {
@@ -34,6 +34,12 @@ import UPicUI
         NSApp.activate(ignoringOtherApps: true)
         (keyPanel ?? panels.first)?.makeKeyAndOrderFront(nil)
         NSCursor.crosshair.push()
+        mouseMoved(to: mouseLocation)
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: NSApp, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancel() }
+        }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Escape
@@ -53,12 +59,21 @@ import UPicUI
         finish(with: nil)
     }
 
-    fileprivate func updateDrag(start: CGPoint, current: CGPoint) {
-        activeDragStart = start
-        activeDragCurrent = current
-        let rect = MacScreenshotGeometry.normalizedRect(from: start, to: current)
+    fileprivate func mouseMoved(to location: CGPoint) {
+        guard !isDragging else { return }
+        let active = panels.first { $0.frame.contains(location) }
         for panel in panels {
-            panel.overlayView.updateSelection(globalRect: rect)
+            panel.overlayView.showInstruction(panel === active)
+        }
+    }
+
+    fileprivate func updateDrag(start: CGPoint, current: CGPoint) {
+        isDragging = true
+        let rect = MacScreenshotGeometry.normalizedRect(from: start, to: current)
+        let active = panels.first { $0.frame.contains(current) }
+        for panel in panels {
+            panel.overlayView.showInstruction(false)
+            panel.overlayView.updateSelection(globalRect: rect, showDimensions: panel === active)
         }
     }
 
@@ -77,6 +92,7 @@ import UPicUI
         finished = true
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor); self.localKeyMonitor = nil }
         if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor); self.globalKeyMonitor = nil }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver); self.resignObserver = nil }
         NSCursor.pop()
         for panel in panels {
             panel.orderOut(nil)
@@ -126,6 +142,7 @@ private final class AreaSelectionOverlayView: NSView {
     private weak var session: MacAreaSelectionSession?
     private var dragStartGlobal: CGPoint?
     private var selectionLocalRect: CGRect?
+    private var badgeRect: CGRect?
     private var isShowingInstructionPill = false
     private var trackingAreaRef: NSTrackingArea?
 
@@ -167,7 +184,17 @@ private final class AreaSelectionOverlayView: NSView {
         session?.cancel()
     }
 
-    func updateSelection(globalRect: CGRect) {
+    override func mouseMoved(with event: NSEvent) {
+        session?.mouseMoved(to: NSEvent.mouseLocation)
+    }
+
+    func showInstruction(_ visible: Bool) {
+        guard isShowingInstructionPill != visible else { return }
+        isShowingInstructionPill = visible
+        needsDisplay = true
+    }
+
+    func updateSelection(globalRect: CGRect, showDimensions: Bool) {
         let local = CGRect(
             x: globalRect.origin.x - screenFrame.origin.x,
             y: globalRect.origin.y - screenFrame.origin.y,
@@ -176,10 +203,11 @@ private final class AreaSelectionOverlayView: NSView {
         )
         let clipped = local.intersection(bounds)
         let nextSelection: CGRect? = clipped.isNull || clipped.isEmpty ? nil : clipped
-        if nextSelection == selectionLocalRect {
-            guard isShowingInstructionPill && !screenFrame.contains(NSEvent.mouseLocation) else { return }
-        }
+        // Only the cutout is clipped. The cursor's display measures the entire drag.
+        let nextBadge = showDimensions && !local.isEmpty ? local : nil
+        guard nextSelection != selectionLocalRect || nextBadge != badgeRect else { return }
         selectionLocalRect = nextSelection
+        badgeRect = nextBadge
         needsDisplay = true
     }
 
@@ -230,7 +258,6 @@ private final class AreaSelectionOverlayView: NSView {
         context.restoreGState()
 
         if let rect = selectionLocalRect {
-            isShowingInstructionPill = false
             // Crisp dark outer hairline + bright white inner hairline for contrast on any wallpaper.
             context.saveGState()
             context.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
@@ -240,13 +267,12 @@ private final class AreaSelectionOverlayView: NSView {
             context.setLineWidth(1.0)
             context.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
             context.restoreGState()
+        }
 
-            drawDimensionsBadge(for: rect)
-        } else if screenFrame.contains(NSEvent.mouseLocation) {
-            isShowingInstructionPill = true
+        if let badgeRect {
+            drawDimensionsBadge(for: badgeRect)
+        } else if isShowingInstructionPill {
             drawInstructionPill()
-        } else {
-            isShowingInstructionPill = false
         }
     }
 

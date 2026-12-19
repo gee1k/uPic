@@ -1,5 +1,5 @@
 /** @module oss Alibaba Cloud OSS V4 PutObject, with host-computed Content-MD5. */
-import { endpoint, expectStatus, field, hexBase64, optionalSecret, resultURL, safePath, secret, target, utcTimestamp, validateFile } from '@upic/plugin-sdk';
+import { endpoint, expectStatus, field, hexBase64, resultURL, safePath, trimmedSecret, target, utcTimestamp, validateFile } from '@upic/plugin-sdk';
 import { signRequest } from './signing.mjs';
 
 /**
@@ -28,11 +28,11 @@ export function prepareUpload(ctx) {
   /** @type {Record<string, string>} */
   const headers = { 'content-type': ctx.file.mimeType, 'content-md5': hexBase64(ctx.file.md5),
     'x-oss-date': utcTimestamp(ctx.nowSeconds), 'x-oss-content-sha256': 'UNSIGNED-PAYLOAD' };
-  const token = optionalSecret(ctx, 'sessionToken');
+  const token = trimmedSecret(ctx, 'sessionToken', true);
   if (token) headers['x-oss-security-token'] = token;
   headers.authorization = signRequest({ method: 'PUT', path: `/${bucket}${destination.path}`,
     headers, timestamp: headers['x-oss-date'], region,
-    accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
+    accessKey: trimmedSecret(ctx, 'accessKey'), secretKey: trimmedSecret(ctx, 'secretKey') }).authorization;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
     idempotent: true, expiresAt: ctx.nowSeconds + 900, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
@@ -65,11 +65,11 @@ export function prepareDelete(ctx) {
   const destination = target(base, key);
   /** @type {Record<string, string>} */
   const headers = { 'x-oss-date': utcTimestamp(nowSeconds), 'x-oss-content-sha256': 'UNSIGNED-PAYLOAD' };
-  const token = optionalSecret(ctx, 'sessionToken');
+  const token = trimmedSecret(ctx, 'sessionToken', true);
   if (token) headers['x-oss-security-token'] = token;
   headers.authorization = signRequest({ method: 'DELETE', path: `/${bucket}${destination.path}`,
     headers, timestamp: headers['x-oss-date'], region,
-    accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
+    accessKey: trimmedSecret(ctx, 'accessKey'), secretKey: trimmedSecret(ctx, 'secretKey') }).authorization;
   return { method: 'DELETE', url: destination.url, headers };
 }
 

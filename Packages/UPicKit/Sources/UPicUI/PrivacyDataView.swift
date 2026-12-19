@@ -49,11 +49,27 @@ enum UPicWebsite {
 /// An in-app explanation of the current data flow, paired with a link to the
 /// full published privacy policy at https://upic.svend.cc.
 struct PrivacyDataView: View {
+    let model: AppModel
+    @State private var registeredErrorPresenter = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        content
+            .onAppear {
+                guard !registeredErrorPresenter else { return }
+                registeredErrorPresenter = true
+                model.modalErrorPresenterCount += 1
+            }
+            .onDisappear {
+                guard registeredErrorPresenter else { return }
+                registeredErrorPresenter = false
+                model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         #if os(macOS)
         VStack(spacing: 0) {
             DesktopPanelHeader(title: L10n.tr("隐私与数据"), symbol: "hand.raised.fill", tint: .green)

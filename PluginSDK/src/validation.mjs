@@ -48,6 +48,39 @@ export function optionalSecret(ctx, name) {
 }
 
 /**
+ * Read a single-line API credential, ignoring whitespace around pasted values.
+ * @param {Pick<import('../types.js').UPicContext, 'secrets'>} ctx Current task snapshot.
+ * @param {string} name Secret field ID.
+ * @param {boolean} [optional] Allow absent or blank credentials.
+ * @returns {string} Trimmed text without internal control characters.
+ */
+export function trimmedSecret(ctx, name, optional = false) {
+  const value = ctx.secrets[name]?.trim();
+  return optional && !value ? '' : text(value, name);
+}
+
+/**
+ * Validate an ASCII hostname or bracketed IPv6 literal without browser URL APIs.
+ * @param {string} host Host without a port.
+ * @returns {boolean} Whether the host is supported.
+ */
+export function validHost(host) {
+  if (!host.startsWith('[')) return /^[a-z0-9.-]+$/i.test(host) && !host.includes('..');
+  if (!host.endsWith(']')) return false;
+  let address = host.slice(1, -1);
+  if (address.includes('.')) {
+    const tail = address.slice(address.lastIndexOf(':') + 1).split('.');
+    if (tail.length !== 4 || tail.some(n => !/^(0|[1-9]\d{0,2})$/.test(n) || Number(n) > 255)) return false;
+    address = address.slice(0, address.lastIndexOf(':') + 1) + '0:0';
+  }
+  const halves = address.split('::');
+  if (halves.length > 2) return false;
+  const groups = halves.flatMap(half => half ? half.split(':') : []);
+  return (halves.length === 2 ? groups.length < 8 : groups.length === 8)
+    && groups.every(group => /^[a-f0-9]{1,4}$/i.test(group));
+}
+
+/**
  * Preserve an object path exactly while rejecting segments HTTP clients may normalize.
  * @param {string} value Decoded object key or path.
  * @returns {string} Unchanged path, including repeated slashes.
@@ -87,10 +120,10 @@ export function validateFile(ctx) {
  */
 export function resultURL(value) {
   const url = text(value, 'result URL');
-  const match = /^(https?):\/\/[a-zA-Z0-9.-]+(?::([0-9]+))?(?:[/?#]|$)/i.exec(url);
+  const match = /^(https?):\/\/(\[[^\]]+\]|[a-zA-Z0-9.-]+)(?::([0-9]+))?(?:[/?#]|$)/i.exec(url);
   const scheme = match?.[1]?.toLowerCase();
-  const port = match?.[2] === undefined ? (scheme === 'https' ? 443 : 80) : Number(match[2]);
-  if (!match || /[\s\\]/.test(url) || port < 1 || port > 65535 || url.length > 8192) {
+  const port = match?.[3] === undefined ? (scheme === 'https' ? 443 : 80) : Number(match[3]);
+  if (!match || !validHost(match[2]) || /[\s\\]/.test(url) || port < 1 || port > 65535 || url.length > 8192) {
     throw new Error('Provider returned an invalid HTTP(S) URL');
   }
   let encoded;

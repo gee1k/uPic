@@ -12,6 +12,54 @@ import AppKit
 
 @Suite(.serialized)
 struct HistoryPreviewTests {
+    @Test func previewClampsZoomAndBoundsPanToAspectFitAcrossZoomChanges() {
+        let canvas = CGSize(width: 400, height: 300)
+        let landscape = CGSize(width: 1200, height: 300)
+        let portrait = CGSize(width: 100, height: 300)
+        let far = CGSize(width: 1_000, height: -1_000)
+        #expect(HistoryPreviewGeometry.clampedZoom(0.2) == 1)
+        #expect(HistoryPreviewGeometry.clampedZoom(1.75) == 1.75)
+        #expect(HistoryPreviewGeometry.clampedZoom(7) == 4)
+        #expect(HistoryPreviewGeometry.boundedOffset(far, scale: 1, image: landscape, in: canvas) == .zero)
+        #expect(HistoryPreviewGeometry.boundedOffset(far, scale: 4, image: landscape, in: canvas)
+                == CGSize(width: 600, height: -50))
+        #expect(HistoryPreviewGeometry.boundedOffset(far, scale: 2, image: portrait, in: canvas)
+                == CGSize(width: 0, height: -150))
+        let reduced = HistoryPreviewGeometry.boundedOffset(far, scale: 1.5, image: landscape, in: canvas)
+        #expect(reduced == CGSize(width: 100, height: 0))
+        let inward = CGSize(width: reduced.width - 1, height: reduced.height)
+        #expect(HistoryPreviewGeometry.boundedOffset(inward, scale: 1.5, image: landscape, in: canvas) == inward)
+        #expect(HistoryPreviewGeometry.boundedOffset(far, scale: 4, image: .zero, in: canvas) == .zero)
+        #expect(HistoryPreviewGeometry.boundedOffset(far, scale: 4, image: landscape, in: .zero) == .zero)
+    }
+
+    @Test func zoomStepsPreserveTheViewportCenterUntilItHitsTheImageEdge() {
+        let size = CGSize(width: 400, height: 300)
+        let start = CGSize(width: 80, height: -60)
+        let zoomed = HistoryPreviewGeometry.scaledOffset(start, from: 2, to: 2.5, image: size, in: size)
+        #expect(zoomed == CGSize(width: 100, height: -75))
+        #expect(HistoryPreviewGeometry.scaledOffset(zoomed, from: 2.5, to: 2, image: size, in: size) == start)
+        #expect(HistoryPreviewGeometry.scaledOffset(start, from: 2, to: 1, image: size, in: size) == .zero)
+        #expect(HistoryPreviewGeometry.scaledOffset(CGSize(width: 600, height: 450), from: 4, to: 1.5,
+                                                    image: size, in: size) == CGSize(width: 100, height: 75))
+    }
+
+    @Test func navigationSkipsUnsupportedFilesAndStopsAtVisibleEdges() {
+        let url = URL(string: "https://preview.test/photo")!
+        let first = record(url: url)
+        let other = record(url: url, filename: "notes.txt", mime: "text/plain")
+        let middle = record(url: url, filename: "second.HEIC", mime: "")
+        let last = record(url: url, filename: "last.JPG", mime: "IMAGE/JPEG")
+        let ordered = [first, other, middle, last]
+        let neighbors = HistoryPreviewRequest.neighbors(of: middle.id, in: ordered)
+        #expect(neighbors.previous == first)
+        #expect(neighbors.next == last)
+        #expect(HistoryPreviewRequest.neighbors(of: first.id, in: ordered).next == middle)
+        #expect(HistoryPreviewRequest.neighbors(of: first.id, in: ordered).previous == nil)
+        #expect(HistoryPreviewRequest.neighbors(of: last.id, in: ordered).next == nil)
+        #expect(HistoryPreviewRequest.neighbors(of: middle.id, in: [first, last]).previous == nil)
+    }
+
     @Test func creatingRequestAndLoaderDoesNotFetchAndPlainFilesAreRejected() async throws {
         let fixture = PreviewHTTPProtocol.register(data: try encoded(.png))
         defer { fixture.remove() }
@@ -86,12 +134,17 @@ struct HistoryPreviewTests {
     }
 
     @Test func decodedImageUsesRealFormatRatherThanFilenameOrResponseMIME() async throws {
-        let fixture = PreviewHTTPProtocol.register(data: try encoded(.gif, frames: 3), mime: "application/octet-stream")
+        let bytes = try encoded(.gif, frames: 3)
+        let fixture = PreviewHTTPProtocol.register(data: bytes, mime: "application/octet-stream")
         defer { fixture.remove() }
         let preview = try await makeLoader().load(HistoryPreviewRequest(record: record(url: fixture.url)))
         #expect(preview.isAnimation)
         #expect(preview.image.width == 80 && preview.image.height == 40)
-        // Only one immutable CGImage is decoded; no animation frames or original bytes are retained.
+        // Export keeps the validated animation, even when the URL suggests a different format.
+        #expect(preview.source.type == .gif)
+        #expect(preview.source.data == bytes)
+        #expect(preview.source.filename(for: "../test.png") == "test.gif")
+        #expect(preview.cost == preview.image.bytesPerRow * preview.image.height + bytes.count)
         #expect(preview.cost < 80 * 40 * 8)
     }
 
@@ -118,6 +171,8 @@ struct HistoryPreviewTests {
         let bytes = try encoded(.jpeg, width: 3000, height: 1800)
         let image = try await HistoryPreviewLoader.decode(bytes, limits: .init())
         #expect(max(image.image.width, image.image.height) == 2048)
+        #expect(image.source.data == bytes)
+        #expect(image.source.type == .jpeg)
         #expect(image.cost <= 2048 * 2048 * 4)
         await #expect(throws: HistoryPreviewError.tooLarge) {
             try await HistoryPreviewLoader.decode(bytes, limits: .init(maximumSourcePixels: 1_000_000))

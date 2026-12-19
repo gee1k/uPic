@@ -81,22 +81,51 @@ final class OutputTemplateTests: XCTestCase {
         #endif
     }
 
-    func testOutputTemplatePresetAddUpdateAndRemove() {
+    func testOutputTemplatePresetAddUpdateAndRemove() throws {
         XCTAssertNil(OutputTemplateDraft.addingPreset(named: "  ", template: "[img]{url}[/img]", to: []))
         XCTAssertNil(OutputTemplateDraft.addingPreset(named: "BBCode", template: " \n ", to: []))
 
-        let added = OutputTemplateDraft.addingPreset(named: " BBCode ", template: "[img]{url}[/img]", to: []) ?? []
+        let added = try XCTUnwrap(OutputTemplateDraft.addingPreset(named: " BBCode ", template: "[img]{url}[/img]", to: [])).presets
         XCTAssertEqual(added.count, 1)
         XCTAssertEqual(added[0].name, "BBCode")
         XCTAssertEqual(added[0].template, "[img]{url}[/img]")
 
-        let updated = OutputTemplateDraft.addingPreset(named: "bbcode", template: "[url]{url}[/url]", to: added) ?? []
+        let updated = try XCTUnwrap(OutputTemplateDraft.addingPreset(named: "bbcode", template: "[url]{url}[/url]", to: added)).presets
         XCTAssertEqual(updated.count, 1)
         XCTAssertEqual(updated[0].id, added[0].id)
         XCTAssertEqual(updated[0].template, "[url]{url}[/url]")
 
         let removed = OutputTemplateDraft.removingPreset(id: added[0].id, from: updated)
         XCTAssertTrue(removed.isEmpty)
+    }
+
+    @MainActor func testPresetSaveRequiresExactPersistedPresetAndActiveTemplate() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("UPicPreset-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try AppModel(directory: directory, checkpoints: MemoryUploadCheckpointStore())
+        await model.refresh()
+        let generation = try XCTUnwrap(model.snapshotGeneration)
+        let change = try XCTUnwrap(OutputTemplateDraft.addingPreset(named: "Site", template: "é {url}", to: []))
+        let changes: [PreferenceChange] = [.outputTemplate(change.preset.template), .customOutputTemplates(change.presets)]
+        await model.updatePreferences(changes: changes, expectedGeneration: UUID())
+        XCTAssertNotNil(model.error)
+        XCTAssertFalse(change.isPersisted(in: model.preferences))
+
+        var incomplete = AppPreferences(outputTemplate: change.preset.template)
+        XCTAssertFalse(change.isPersisted(in: incomplete))
+        incomplete.customOutputTemplates = [OutputTemplatePreset(name: "Site", template: change.preset.template)]
+        XCTAssertFalse(change.isPersisted(in: incomplete), "A different preset ID must not acknowledge a save.")
+        incomplete.customOutputTemplates = change.presets
+        incomplete.outputTemplate = "e\u{301} {url}"
+        XCTAssertFalse(change.isPersisted(in: incomplete), "Template bytes must match exactly.")
+
+        await model.updatePreferences(changes: changes, expectedGeneration: generation)
+        XCTAssertTrue(change.isPersisted(in: model.preferences))
+        let reopened = try AppModel(directory: directory, checkpoints: MemoryUploadCheckpointStore())
+        await reopened.refresh()
+        XCTAssertTrue(change.isPersisted(in: reopened.preferences))
+        let overwrite = try XCTUnwrap(OutputTemplateDraft.addingPreset(named: "site", template: "{url}", to: change.presets))
+        XCTAssertFalse(overwrite.isPersisted(in: reopened.preferences))
     }
 
     @MainActor func testModelOutputAppliesEncodeURLPathURLSuffixAndFormatOverride() async throws {

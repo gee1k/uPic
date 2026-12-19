@@ -66,6 +66,15 @@ import Testing
         #expect(HistoryKeyboardNavigation.nextSelection(in: ids, current: ids[1], action: .right, columns: 4, isRightToLeft: true) == ids[0])
     }
 
+    @Test func removalSelectsNextSurvivingRecordOrFallsBackToThePreviousOne() {
+        let ids = (0..<5).map { _ in UUID() }
+        let remaining: Set<UUID> = [ids[0], ids[3], UUID()]
+        #expect(HistoryKeyboardNavigation.selectionAfterRemoval(of: ids[1], from: ids, remaining: remaining) == ids[3])
+        #expect(HistoryKeyboardNavigation.selectionAfterRemoval(of: ids[4], from: ids, remaining: remaining) == ids[3])
+        #expect(HistoryKeyboardNavigation.selectionAfterRemoval(of: ids[0], from: ids, remaining: []) == nil)
+        #expect(HistoryKeyboardNavigation.selectionAfterRemoval(of: UUID(), from: ids, remaining: remaining) == nil)
+    }
+
     @Test func gridColumnCountMatchesAdaptiveWidths() {
         #expect(HistoryKeyboardNavigation.gridColumnCount(availableWidth: 0) == 1)
         #expect(HistoryKeyboardNavigation.gridColumnCount(availableWidth: 184) == 1)

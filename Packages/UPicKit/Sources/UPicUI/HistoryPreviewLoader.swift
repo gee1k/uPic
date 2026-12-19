@@ -34,6 +34,14 @@ struct HistoryPreviewRequest: Equatable, Sendable {
         return Self.supportedImageTypeIdentifiers.contains(type.identifier)
     }
 
+    /// Respect filtering and sort order, stopping at the first previewable record on each side.
+    static func neighbors(of id: UUID, in records: [UploadRecord]) -> (previous: UploadRecord?, next: UploadRecord?) {
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return (nil, nil) }
+        let previous = records[..<index].last(where: supports)
+        let next = records[(index + 1)...].first(where: supports)
+        return (previous, next)
+    }
+
     static func isPublicLink(_ url: URL) -> Bool {
         ["https", "http"].contains(url.scheme?.lowercased() ?? "")
             && url.host?.isEmpty == false && url.user == nil && url.password == nil
@@ -45,12 +53,26 @@ enum HistoryPreviewError: Error, Equatable, Sendable {
     case httpStatus(Int)
 }
 
-/// A single decoded frame. ImageIO downsamples before decoding; animations are never expanded.
-/// CGImage is immutable and the wrapper shares only that immutable image between actors.
+/// Keep the validated source for explicit Save/Copy actions. The decoded frame can be
+/// downsampled or the first frame of an animation, so it cannot replace the source.
+struct HistoryPreviewSource: Sendable {
+    let data: Data
+    let type: UTType
+
+    func filename(for name: String) -> String {
+        let leaf = (name as NSString).lastPathComponent as NSString
+        let stem = leaf.deletingPathExtension
+        let safeStem = stem.isEmpty || stem == "." || stem == ".." ? "image" : stem
+        return safeStem + "." + (type.preferredFilenameExtension ?? "img")
+    }
+}
+
+/// Only one immutable CGImage is decoded. Both buffers count towards the cache limit.
 struct HistoryPreviewImage: @unchecked Sendable {
     let image: CGImage
     let isAnimation: Bool
-    var cost: Int { image.bytesPerRow * image.height }
+    let source: HistoryPreviewSource
+    var cost: Int { image.bytesPerRow * image.height + source.data.count }
 }
 
 struct HistoryPreviewLimits: Sendable {
@@ -126,7 +148,7 @@ actor HistoryPreviewLoader {
             guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
                   CGImageSourceGetStatus(source) == .statusComplete,
                   let identifier = CGImageSourceGetType(source) as String?,
-                  UTType(identifier)?.conforms(to: .image) == true,
+                  let type = UTType(identifier), type.conforms(to: .image),
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.int64Value,
                   let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.int64Value,
@@ -141,7 +163,8 @@ actor HistoryPreviewLoader {
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) else { throw HistoryPreviewError.invalidImage }
             try Task.checkCancellation()
-            return HistoryPreviewImage(image: image, isAnimation: CGImageSourceGetCount(source) > 1)
+            return HistoryPreviewImage(image: image, isAnimation: CGImageSourceGetCount(source) > 1,
+                                       source: HistoryPreviewSource(data: data, type: type))
         }
         return try await withTaskCancellationHandler { try await decoding.value } onCancel: { decoding.cancel() }
     }

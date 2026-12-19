@@ -36,11 +36,11 @@ public struct DestinationTestOutcome: Equatable, Sendable {
     public var statusMessage: String {
         switch cleanup {
         case .cleanedUp:
-            L10n.tr("测试上传成功，已自动清理测试文件。")
+            L10n.tr("测试上传成功，已自动清理测试文件。") + "\n" + displayURL
         case .notSupported:
             L10n.tr("测试上传成功：\(displayURL)")
-        case .failed:
-            L10n.tr("测试上传成功，但未能自动清理测试文件：\(displayURL)")
+        case .failed(let reason):
+            L10n.tr("测试上传成功，但未能自动清理测试文件：\(displayURL)") + "\n" + reason
         }
     }
 }

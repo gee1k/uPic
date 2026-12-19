@@ -167,7 +167,7 @@ struct FileSaveOptionsEditor: View {
                     HStack(spacing: 6) {
                         ForEach(quickTokens(for: kind), id: \.0) { token, label in
                             Button {
-                                text.wrappedValue += "{\(token)}"
+                                text.wrappedValue = Self.appendingToken(token, to: text.wrappedValue, kind: kind)
                             } label: {
                                 Text("{\(token)}")
                                     .font(.caption.monospaced().weight(.medium))
@@ -185,7 +185,7 @@ struct FileSaveOptionsEditor: View {
                 }
                 Menu {
                     ForEach(tokens(for: kind), id: \.0) { token, label in
-                        Button("\(label)  {\(token)}") { text.wrappedValue += "{\(token)}" }
+                        Button("\(label)  {\(token)}") { text.wrappedValue = Self.appendingToken(token, to: text.wrappedValue, kind: kind) }
                     }
                 } label: {
                     Label(L10n.tr("添加变量"), systemImage: "plus")
@@ -265,7 +265,12 @@ struct FileSaveOptionsEditor: View {
         }.accessibilityIdentifier("destination.fileSave.nameMode")
     }
 
-    private enum TemplateKind: String { case directory, name }
+    enum TemplateKind: String { case directory, name }
+
+    static func appendingToken(_ token: String, to template: String, kind: TemplateKind) -> String {
+        let separator = kind == .directory && !template.isEmpty && !template.hasSuffix("/") ? "/" : ""
+        return template + separator + "{\(token)}"
+    }
     private func templateField(_ title: String, text: Binding<String>, placeholder: String,
                                kind: TemplateKind) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -295,7 +300,7 @@ struct FileSaveOptionsEditor: View {
                     HStack(spacing: 6) {
                         ForEach(quickTokens(for: kind), id: \.0) { token, label in
                             Button {
-                                text.wrappedValue += "{\(token)}"
+                                text.wrappedValue = Self.appendingToken(token, to: text.wrappedValue, kind: kind)
                             } label: {
                                 Text("{\(token)}")
                                     .font(.caption.monospaced().weight(.medium))
@@ -317,7 +322,7 @@ struct FileSaveOptionsEditor: View {
                 }
                 Menu {
                     ForEach(tokens(for: kind), id: \.0) { token, label in
-                        Button("\(label)  {\(token)}") { text.wrappedValue += "{\(token)}" }
+                        Button("\(label)  {\(token)}") { text.wrappedValue = Self.appendingToken(token, to: text.wrappedValue, kind: kind) }
                     }
                 } label: {
                     Label(L10n.tr("添加变量"), systemImage: "plus")

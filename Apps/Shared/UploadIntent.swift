@@ -334,6 +334,9 @@ struct SetDefaultDestinationIntent: AppIntent {
         }
         try await model.store.updatePreferences(changes: [.defaultDestinationID(target.id)], expectedGeneration: generation)
         await model.refresh()
+        #if os(iOS)
+        await UPicWidgetSnapshotPublisher.shared.publishAndWait(from: model, force: true)
+        #endif
         return .result(value: target)
     }
 }
@@ -434,11 +437,18 @@ struct UPicShortcuts: AppShortcutsProvider {
             catalog: context.model.catalog,
             checkpoints: UploadCheckpointStore(privateVault: context.model.vault)
         )
-        let rawLinks = try await invocation.upload(
-            files: files,
-            destination: context.destination,
-            expectedGeneration: context.generation
-        )
+        let rawLinks: [String]
+        do {
+            rawLinks = try await invocation.upload(
+                files: files,
+                destination: context.destination,
+                expectedGeneration: context.generation
+            )
+        } catch {
+            // A partial batch can already have committed records to history.
+            await refreshAfterUpload(context)
+            throw error
+        }
         let formatted = zip(files, rawLinks).map { file, rawURL in
             UPicIntentLinkFormatter.format(
                 url: rawURL,
@@ -454,11 +464,15 @@ struct UPicShortcuts: AppShortcutsProvider {
                 _ = context.model.copy(combined)
             }
         }
+        await refreshAfterUpload(context)
+        return formatted
+    }
+
+    private static func refreshAfterUpload(_ context: Context) async {
         await context.model.refresh()
         #if os(iOS)
-        UPicWidgetSnapshotPublisher.shared.publish(from: context.model, force: true)
+        await UPicWidgetSnapshotPublisher.shared.publishAndWait(from: context.model, force: true)
         #endif
-        return formatted
     }
 }
 
@@ -518,15 +532,15 @@ enum UPicIntentContentLoader {
             return [file]
         }
 
-        if let file = try await readIOSFileFromPasteboard(pasteboard, shortID: shortID) {
-            return [file]
-        }
-
         if let directURL = pasteboard.url, isPublicHTTPURL(directURL) {
             return [try await loadRemoteURLFile(from: directURL)]
         }
         if let remoteURL = extractHTTPURL(from: pasteboard.string) {
             return [try await loadRemoteURLFile(from: remoteURL)]
+        }
+
+        if let file = try await readIOSFileFromPasteboard(pasteboard, shortID: shortID) {
+            return [file]
         }
 
         if let text = pasteboard.string,
@@ -622,18 +636,18 @@ enum UPicIntentContentLoader {
     }
 
     private static func resolvedScreenshotFilename(for asset: PHAsset, dataUTI: String?) -> String {
-        let inferredExt = dataUTI.flatMap { UTType($0)?.preferredFilenameExtension } ?? "png"
-        if let original = PHAssetResource.assetResources(for: asset).first?.originalFilename {
-            let trimmed = original.trimmingCharacters(in: .whitespacesAndNewlines)
-            if isSafeFilename(trimmed) {
-                let currentExt = (trimmed as NSString).pathExtension
-                if currentExt.isEmpty {
-                    let candidate = "\(trimmed).\(inferredExt)"
-                    if isSafeFilename(candidate) { return candidate }
-                } else {
-                    return trimmed
-                }
+        let renderedType = dataUTI.flatMap { UTType($0) }
+        let inferredExt = renderedType == .jpeg ? "jpg" : renderedType?.preferredFilenameExtension ?? "png"
+        let resources = PHAssetResource.assetResources(for: asset)
+        let photo = resources.first { $0.type == .fullSizePhoto } ?? resources.first { $0.type == .photo }
+        if let name = photo?.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines),
+           isSafeFilename(name) {
+            let currentExt = (name as NSString).pathExtension
+            if !currentExt.isEmpty, renderedType == nil || UTType(filenameExtension: currentExt) == renderedType {
+                return name
             }
+            let candidate = "\((name as NSString).deletingPathExtension).\(inferredExt)"
+            if isSafeFilename(candidate) { return candidate }
         }
         let timestamp = Int((asset.creationDate ?? .now).timeIntervalSince1970)
         return "screenshot-\(timestamp).\(inferredExt)"
@@ -655,7 +669,8 @@ enum UPicIntentContentLoader {
 
         let excluded: [UTType] = [.image, .text, .url, .propertyList, .utf8PlainText, .utf16PlainText, .rtf, .html]
         for identifier in types {
-            guard let type = UTType(identifier),
+            guard identifier != "com.apple.webarchive",
+                  let type = UTType(identifier),
                   type != .data,
                   type.conforms(to: .data),
                   !excluded.contains(where: { type.conforms(to: $0) }),

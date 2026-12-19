@@ -77,6 +77,7 @@ struct LegacyImportView: View {
     @State private var probeTask: Task<Void, Never>?
     @State private var readRevision = UUID()
     @State private var previewRevision = UUID()
+    @State private var countTask: Task<Void, Never>?
     @State private var existingItemCountInPreview = 0
     @State private var didAutoLoad = false
     @State private var registeredErrorPresenter = false
@@ -104,17 +105,29 @@ struct LegacyImportView: View {
         recomputeExistingItemCount(for: newPreview)
     }
 
+    private var canImport: Bool {
+        guard let preview, !preview.destinations.isEmpty || !preview.records.isEmpty else { return false }
+        return !isLoadingOrImporting && completed == nil && generation != nil
+    }
+
     private func recomputeExistingItemCount(for targetPreview: LegacyImportPreview? = nil) {
-        let activePreview = targetPreview ?? preview
-        guard let activePreview else {
-            existingItemCountInPreview = 0
-            return
+        countTask?.cancel()
+        existingItemCountInPreview = 0
+        guard let activePreview = targetPreview ?? preview, let generation else { return }
+        countTask = Task {
+            do {
+                let count = try await model.store.existingLegacyItemCount(in: activePreview, expectedGeneration: generation)
+                guard !Task.isCancelled else { return }
+                existingItemCountInPreview = count
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
         }
-        let existingDestinations = Set(model.destinations.map(\.id))
-        let existingRecords = Set(model.records.map(\.id))
-        let matchedDestinations = activePreview.destinations.reduce(0) { $0 + (existingDestinations.contains($1.id) ? 1 : 0) }
-        let matchedRecords = activePreview.records.reduce(0) { $0 + (existingRecords.contains($1.id) ? 1 : 0) }
-        existingItemCountInPreview = matchedDestinations + matchedRecords
+    }
+
+    private func skippedMessage(_ count: Int) -> String {
+        count == 1 ? L10n.tr("导入时会跳过 1 个已有或已删除的项目。")
+            : L10n.tr("导入时会跳过 \(count) 个已有或已删除的项目。")
     }
 
     var body: some View {
@@ -129,7 +142,7 @@ struct LegacyImportView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(UPicTheme.brandAzure)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(preview == nil || isLoadingOrImporting || completed != nil || generation == nil)
+                    .disabled(!canImport)
             }
         }
         .background(MacCanvasBackground())
@@ -144,7 +157,7 @@ struct LegacyImportView: View {
                     ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("完成")) { dismiss() }.disabled(isLoadingOrImporting) }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L10n.tr("导入")) { Task { await performImport() } }
-                            .disabled(preview == nil || isLoadingOrImporting || completed != nil || generation == nil)
+                            .disabled(!canImport)
                     }
                 }
         }
@@ -305,7 +318,8 @@ struct LegacyImportView: View {
                                 MacServiceIconTile(service: service, tileSize: 32, iconSize: 19)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(destination.name).font(.callout.weight(.medium))
-                                    if let subtitle = previewSubtitle(for: destination, service: service) {
+                                    let subtitle = service.destinationSubtitle(for: destination, state: model.configurationState(for: destination))
+                                    if !subtitle.isEmpty {
                                         Text(subtitle).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -316,7 +330,7 @@ struct LegacyImportView: View {
                 let existing = existingItemCountInPreview
                 if existing > 0 {
                     Divider()
-                    Text(L10n.tr("其中 \(existing) 项已存在于当前资料库，导入时会自动跳过。"))
+                    Text(skippedMessage(existing))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -609,7 +623,8 @@ struct LegacyImportView: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(destination.name).font(.body.weight(.medium))
-                            if let subtitle = previewSubtitle(for: destination, service: service) {
+                            let subtitle = service.destinationSubtitle(for: destination, state: model.configurationState(for: destination))
+                            if !subtitle.isEmpty {
                                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -621,7 +636,7 @@ struct LegacyImportView: View {
             }
         } footer: {
             if existing > 0 {
-                Text(L10n.tr("其中 \(existing) 项已存在于当前资料库，导入时会自动跳过。"))
+                Text(skippedMessage(existing))
             }
         }
         if !preview.warnings.isEmpty {
@@ -651,16 +666,22 @@ struct LegacyImportView: View {
     }
 
     private func onDeviceDescription(for summary: LegacyOnDeviceSummary) -> String {
-        if summary.importableDestinationCount > 0 && summary.historyCount > 0 {
-            return L10n.tr("检测到 \(summary.importableDestinationCount) 个可导入目标与 \(summary.historyCount) 条历史记录。只读预览，不会修改原数据。")
+        let destinations = summary.importableDestinationCount
+        let records = summary.historyCount
+        var counts: [String] = []
+        if destinations > 0 {
+            counts.append(destinations == 1 ? L10n.tr("1 个可导入目标") : L10n.tr("\(destinations) 个可导入目标"))
         }
-        if summary.importableDestinationCount > 0 {
-            return L10n.tr("检测到 \(summary.importableDestinationCount) 个可导入目标。只读预览，不会修改原数据。")
+        if records > 0 {
+            counts.append(records == 1 ? L10n.tr("1 条历史记录") : L10n.tr("\(records) 条历史记录"))
         }
-        if summary.historyCount > 0 {
-            return L10n.tr("检测到 \(summary.historyCount) 条历史记录。只读预览，不会修改原数据。")
+        if !counts.isEmpty {
+            let items = counts.joined(separator: " · ")
+            return L10n.tr("检测到 \(items)。预览不会修改原数据。")
         }
-        return L10n.tr("检测到 \(summary.unsupportedHostCount) 个旧版存储服务，但暂不支持自动转换。")
+        return summary.unsupportedHostCount == 1
+            ? L10n.tr("检测到 1 个暂不支持自动转换的旧版存储服务。")
+            : L10n.tr("检测到 \(summary.unsupportedHostCount) 个暂不支持自动转换的旧版存储服务。")
     }
 
     private func cleanupButtonTitle(for summary: LegacyOnDeviceSummary) -> String {
@@ -672,28 +693,13 @@ struct LegacyImportView: View {
     }
 
     private func cleanupConfirmationMessage(for summary: LegacyOnDeviceSummary) -> String {
+        if summary.unsupportedHostCount == 1 {
+            return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。1 个未转换的存储服务将无法恢复。")
+        }
         if summary.unsupportedHostCount > 0 {
-            return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。旧版中还有 \(summary.unsupportedHostCount) 个未转换的存储服务，清理后将无法恢复。")
+            return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。\(summary.unsupportedHostCount) 个未转换的存储服务将无法恢复。")
         }
         return L10n.tr("将永久删除本机旧版数据，不影响当前 uPic 中已导入的数据和远端文件。此操作无法撤销。")
-    }
-
-    private func previewSubtitle(for destination: Destination, service: StorageService) -> String? {
-        let matchesServiceName = destination.name
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .localizedCaseInsensitiveCompare(service.name) == .orderedSame
-        if !matchesServiceName {
-            return service.name
-        }
-        if let address = destination.configuration["publicBaseURL"],
-           let host = URL(string: address)?.host, !host.isEmpty {
-            return host
-        }
-        if let endpoint = destination.configuration["endpoint"],
-           let host = URL(string: endpoint)?.host, !host.isEmpty {
-            return host
-        }
-        return nil
     }
 
     private var importLifecycle: ImportLifecycle {
@@ -803,6 +809,7 @@ struct LegacyImportView: View {
     }
 
     private func cancelPendingWork() {
+        countTask?.cancel(); countTask = nil
         readRevision = UUID()
         previewRevision = UUID()
         readTask?.cancel(); readTask = nil
@@ -847,6 +854,7 @@ struct LegacyImportView: View {
     }
 
     private func performImport() async {
+        guard canImport else { return }
         guard let preview, let generation, generation == model.snapshotGeneration else {
             error = LibraryError.accountChanged.localizedDescription
             return

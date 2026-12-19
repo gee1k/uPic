@@ -88,6 +88,21 @@ struct MacDestinationsView: View {
                             .buttonStyle(MacRowButtonStyle(cornerRadius: 10, isSelected: isSelected))
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .contextMenu {
+                                Button(L10n.tr("复制上传目标"), systemImage: "plus.square.on.square") {
+                                    guard !saving, let generation = model.snapshotGeneration else { return }
+                                    saving = true
+                                    Task {
+                                        defer { saving = false }
+                                        do {
+                                            if let duplicatedID = try await DestinationsView.duplicate(destination, model: model, expectedGeneration: generation),
+                                               model.snapshotGeneration == generation, !dirty, !adding {
+                                                selectedID = duplicatedID
+                                            }
+                                        } catch {
+                                            model.error = error.localizedDescription
+                                        }
+                                    }
+                                }
                                 Button(L10n.tr("设为默认"), systemImage: "star.fill") {
                                     guard !saving, let generation = model.snapshotGeneration else { return }
                                     Task { await model.updatePreferences(changes: [.defaultDestinationID(destination.id)], expectedGeneration: generation) }
@@ -221,14 +236,18 @@ struct MacDestinationsView: View {
                         await model.deleteDestination(deleting.id, expectedGeneration: generation)
                         guard revision == editorRevision, generation == model.snapshotGeneration else { return }
                         saving = false
-                        if !model.destinations.contains(where: { $0.id == deleting.id }) {
+                        if selectedID == deleting.id, !model.destinations.contains(where: { $0.id == deleting.id }) {
                             showAvailableTarget(preferred: filteredDestinations.first?.id)
                         }
                     }
                 }
             }
         } message: {
-            Text(dirty ? L10n.tr("未保存的修改会被放弃。删除会同步到其他设备，已有历史和已上传的文件会保留。") : L10n.tr("删除会同步到其他设备，已有历史和已上传的文件会保留。"))
+            if let deleting, deleting.id == selectedID, dirty {
+                Text(L10n.tr("未保存的修改会被放弃。删除会同步到其他设备，已有历史和已上传的文件会保留。"))
+            } else {
+                Text(L10n.tr("删除会同步到其他设备，已有历史和已上传的文件会保留。"))
+            }
         }
     }
 
@@ -334,16 +353,13 @@ struct MacPreferencesView: View {
                             }
                         }
                     }
-                    Group {
-                        switch pane {
-                        case .general: general
-                        case .integrations: MacIntegrationsView(model: model)
-                        case .sync: synchronization
-                        case .data: dataManagement
-                        case .about: about
-                        }
+                    switch pane {
+                    case .general: general
+                    case .integrations: MacIntegrationsView(model: model)
+                    case .sync: synchronization
+                    case .data: dataManagement
+                    case .about: about
                     }
-                    .disabled(needsPreferences && !preferencesReady)
                 }.frame(maxWidth: 580, alignment: .leading)
                     .padding(.horizontal, 24).padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .top)
@@ -371,7 +387,7 @@ struct MacPreferencesView: View {
             state.saveChanges(from: oldValue, to: value, model: model)
         }
         .sheet(isPresented: $importingLegacy) { LegacyImportView(model: model) }
-        .sheet(isPresented: $showingPrivacy) { PrivacyDataView() }
+        .sheet(isPresented: $showingPrivacy) { PrivacyDataView(model: model) }
         .confirmationDialog(L10n.tr("恢复默认快捷键？"), isPresented: $restoringShortcuts) {
             Button(L10n.tr("恢复默认")) { MacKeyboardShortcuts.shared.restoreDefaults() }
             Button(L10n.tr("取消"), role: .cancel) {}
@@ -379,6 +395,22 @@ struct MacPreferencesView: View {
             Text(L10n.tr("两项快捷键将恢复为 \(MacKeyboardShortcuts.shared.defaultDescription)。"))
         }
     }
+    private var loginApprovalMessage: some View {
+        Text(L10n.tr("需要在系统设置中允许登录启动。"))
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var loginApprovalActions: some View {
+        Button(L10n.tr("取消登录启动")) {
+            Task { await loginItem.setEnabled(false) }
+        }
+        .fixedSize()
+        .disabled(!loginItem.canChange)
+        .accessibilityIdentifier("settings.cancelPendingLogin")
+        Button(L10n.tr("打开系统设置"), action: loginItem.openSystemSettings).fixedSize()
+    }
+
     private var general: some View {
         Group {
             settingsGroup {
@@ -392,17 +424,19 @@ struct MacPreferencesView: View {
                         .accessibilityIdentifier("settings.launchAtLogin")
                 }
                 if loginItem.requiresApproval {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(L10n.tr("需要在系统设置中允许登录启动。"))
-                            .font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Button(L10n.tr("取消登录启动")) {
-                            Task { await loginItem.setEnabled(false) }
-                        }.controlSize(.small).disabled(!loginItem.canChange)
-                            .accessibilityIdentifier("settings.cancelPendingLogin")
-                        Button(L10n.tr("打开系统设置"), action: loginItem.openSystemSettings).controlSize(.small)
-                    }.padding(.horizontal, 16).padding(.bottom, 12)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            loginApprovalMessage
+                            Spacer(minLength: 0)
+                            loginApprovalActions
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            loginApprovalMessage
+                            HStack(spacing: 12) { loginApprovalActions }
+                        }
+                    }
+                    .controlSize(.small)
+                    .padding(.horizontal, 16).padding(.bottom, 12)
                 }
                 if let message = loginItem.errorMessage {
                     Text(message).font(.caption).foregroundStyle(.red)
@@ -419,6 +453,7 @@ struct MacPreferencesView: View {
                     Picker(L10n.tr("链接格式"), selection: $state.preferences.outputFormat) {
                         ForEach(OutputFormat.allCases, id: \.self) { Text($0.label).tag($0) }
                     }.labelsHidden().frame(minWidth: 180, maxWidth: 230, alignment: .trailing)
+                        .disabled(!preferencesReady)
                 }
                 if state.preferences.outputFormat == .custom {
                     rowDivider
@@ -430,6 +465,7 @@ struct MacPreferencesView: View {
                         generation: state.accountGeneration
                     )
                         .id(state.accountGeneration)
+                        .disabled(!preferencesReady)
                         .padding(16)
                 }
                 rowDivider
@@ -440,12 +476,14 @@ struct MacPreferencesView: View {
                     )
                     Toggle(L10n.tr("URL 路径编码"), isOn: $state.preferences.encodeURLPath)
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        .disabled(!preferencesReady)
                         .accessibilityIdentifier("settings.encodeURLPath")
                 }
                 rowDivider
                 settingsRow(L10n.tr("上传完成后自动复制链接"), symbol: "doc.on.clipboard", color: .teal) {
                     Toggle(L10n.tr("上传完成后自动复制链接"), isOn: $state.preferences.copyAfterUpload)
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        .disabled(!preferencesReady)
                 }
             }
             settingsGroup(L10n.tr("访达"), symbol: "macwindow", color: UPicTheme.brandAzure,
@@ -477,9 +515,10 @@ struct MacPreferencesView: View {
                 HStack(spacing: 12) {
                     Text(L10n.tr("点击录制，Esc 取消，Delete 清空。"))
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button(L10n.tr("恢复默认…")) { restoringShortcuts = true }
-                        .controlSize(.small).disabled(MacKeyboardShortcuts.shared.usesDefaults)
+                        .controlSize(.small).fixedSize().disabled(MacKeyboardShortcuts.shared.usesDefaults)
                         .accessibilityIdentifier("shortcut.restoreDefaults")
                 }.padding(.horizontal, 16).padding(.vertical, 12)
             }
@@ -495,12 +534,16 @@ struct MacPreferencesView: View {
                             }
                         }
                         Text(model.entitlements.status).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 12)
                     if model.entitlements.isPro {
-                        Button(L10n.tr("详情…")) { model.showPro = true }.accessibilityIdentifier("管理购买与体验")
+                        Button(L10n.tr("详情…")) { model.showPro = true }
+                            .fixedSize()
+                            .accessibilityIdentifier("管理购买与体验")
                     } else {
                         Button(L10n.tr("详情…")) { model.showPro = true }
+                            .fixedSize()
                             .buttonStyle(.borderedProminent)
                             .tint(UPicTheme.brandAzure)
                             .accessibilityIdentifier("管理购买与体验")
@@ -527,6 +570,7 @@ struct MacPreferencesView: View {
                         Text(L10n.tr("不保存缩略图")).tag(Int64(0))
                         ForEach([50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag(Int64($0 * 1024 * 1024)) }
                     }.labelsHidden().frame(minWidth: 180, maxWidth: 230, alignment: .trailing)
+                        .disabled(!preferencesReady)
                 }
                 Text(SyncStatusPresentation.macScopeDescription(for: model.syncPhase)).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -576,6 +620,7 @@ struct MacPreferencesView: View {
                     }
                     Spacer(minLength: 12)
                     Button(L10n.tr("导入…")) { importingLegacy = true }
+                        .fixedSize()
                         .accessibilityLabel(L10n.tr("导入旧版数据"))
                 }.padding(16)
             }
@@ -592,8 +637,10 @@ struct MacPreferencesView: View {
                     if state.clearingCache { ProgressView().controlSize(.small) }
                     Button(L10n.tr("清理")) {
                         state.clearThumbnailCache(model: model, successMessage: L10n.tr("已清理本机缓存。"))
-                    }.disabled(state.clearingCache)
-                        .accessibilityIdentifier("清理本机缩略图缓存")
+                    }
+                    .fixedSize()
+                    .disabled(!preferencesReady || state.clearingCache)
+                    .accessibilityIdentifier("清理本机缩略图缓存")
                 }.padding(16)
                 if let cacheMessage = state.cacheMessage {
                     rowDivider

@@ -298,7 +298,10 @@ public actor LibraryStore {
             try Self.putDestination(value, rows: rows, context: context)
             var preferences = try Self.preferences(context)
             if preferences.defaultDestinationID == id {
-                preferences.defaultDestinationID = nil; preferences.updatedAt = Self.nextDate(preferences.updatedAt)
+                preferences.defaultDestinationID = try Self.destinations(context)
+                    .filter { $0.id != id && $0.deletedAt == nil }
+                    .min { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }?.id
+                preferences.updatedAt = Self.nextDate(preferences.updatedAt)
                 try Self.putPreferences(preferences, context: context)
             }
         }
@@ -586,13 +589,36 @@ public actor LibraryStore {
         try prepareAccount(identifier, expectedGeneration: accountGeneration(), verifyForMirroring: false)
     }
 
+    /// Count business IDs, including deleted rows that a repeat import cannot restore.
+    public func existingLegacyItemCount(in preview: LegacyImportPreview, expectedGeneration: UUID) throws -> Int {
+        try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
+            var destinations = FetchDescriptor<NativeDestination>()
+            destinations.propertiesToFetch = [\.id]
+            var records = FetchDescriptor<NativeRecord>()
+            records.propertiesToFetch = [\.id]
+            let destinationIDs = Set(try context.fetch(destinations).map(\.id))
+            let recordIDs = Set(try context.fetch(records).map(\.id))
+            return preview.destinations.count { destinationIDs.contains($0.id) }
+                + preview.records.count { recordIDs.contains($0.id) }
+        }
+    }
+
     func importValues(destinations: [Destination], records: [UploadRecord], expectedGeneration: UUID) throws -> LegacyImportReport {
         try persistence.transaction(expectedGeneration: expectedGeneration) { context, _ in
             var addedDestinations = 0, addedRecords = 0, skipped = 0
             for value in destinations {
                 let rows = try Self.destinationRows(context, id: value.id)
                 guard rows.isEmpty else { skipped += 1; continue }
-                try Self.putDestination(value, rows: rows, context: context); addedDestinations += 1
+                try Self.putDestination(value, rows: rows, context: context)
+                if addedDestinations == 0 {
+                    var preferences = try Self.preferences(context)
+                    if preferences.defaultDestinationID == nil {
+                        preferences.defaultDestinationID = value.id
+                        preferences.updatedAt = Self.nextDate(preferences.updatedAt)
+                        try Self.putPreferences(preferences, context: context)
+                    }
+                }
+                addedDestinations += 1
             }
             for value in records {
                 guard try Self.recordRows(context, id: value.id).isEmpty else { skipped += 1; continue }

@@ -20,6 +20,10 @@ import AppKit
     func authorize(_ files: [URL], window: NSWindow? = nil, completion: @escaping (Result<FinderAccessLease, Error>?) -> Void) {
         // A second menu click must not replace an in-flight consent operation.
         guard self.completion == nil else { return }
+        guard files.contains(where: { !$0.hasDirectoryPath }) else {
+            completion(.failure(FinderFolderAuthorization.AccessError.invalidFile))
+            return
+        }
         self.completion = completion
         ownerWindow = window
         do { authorizeNext(try FinderFolderAuthorization.folders(for: files), files: files) }

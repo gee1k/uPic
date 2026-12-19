@@ -6,6 +6,54 @@ import Darwin
 @testable import UPicUI
 
 @MainActor @Suite(.serialized) struct SharedFilesTests {
+    @Test func selectionRejectsBrowserLinksAndFoldersAndPreservesConcreteTypes() {
+        func provider(_ types: [UTType]) -> NSItemProvider {
+            let provider = NSItemProvider()
+            for type in types {
+                provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { _ in nil }
+            }
+            return provider
+        }
+        #expect(SharedFiles.representation(for: provider([.url, .plainText, .webArchive, .data])) == nil)
+        #expect(SharedFiles.representation(for: provider([.directory, .fileURL])) == nil)
+        #expect(SharedFiles.representation(for: provider([.data, .image, .png, .jpeg])) == .bytes(UTType.png.identifier))
+        #expect(SharedFiles.representation(for: provider([.image, .data, .pdf])) == .bytes(UTType.pdf.identifier))
+        #expect(SharedFiles.representation(for: provider([.url, .image, .heic])) == .bytes(UTType.heic.identifier))
+        #expect(!SharedFiles.isClipboardFile(provider([.webArchive, .html, .plainText])))
+        #expect(SharedFiles.isClipboardFile(provider([.pdf])))
+        #expect(SharedFiles.isClipboardFile(provider([.fileURL])))
+    }
+
+    #if os(macOS)
+    @Test func rawImageDragPreservesTheOriginalBytesWithoutAFileURL() async throws {
+        let source = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { finish in
+            finish(source, nil)
+            return nil
+        }
+        let files = try await SharedFiles.receive(providers: [provider])
+        defer { SharedFiles.cleanUp(files) }
+        let file = try #require(files.first)
+        #expect(file.pathExtension == "png")
+        #expect(try Data(contentsOf: file) == source)
+    }
+    #endif
+
+    @Test func unavailableFileFallsBackToBytesOfTheSelectedType() async throws {
+        let provider = ControlledShareProvider()
+        provider.suggestedName = "photo.heic"
+        provider.fallbackData = Data([4, 5, 6])
+        let receiving = Task { try await SharedFiles.receive([item([provider])]) }
+        await provider.started.wait()
+        provider.deliver(nil, error: CocoaError(.fileReadUnknown))
+        let files = try await receiving.value
+        defer { SharedFiles.cleanUp(files) }
+        let file = try #require(files.first)
+        #expect(file.lastPathComponent == "photo.png")
+        #expect(try Data(contentsOf: file) == Data([4, 5, 6]))
+    }
+
     @Test func fileURLsKeepTheirNamesAndSameNameItemsRemainIndependent() async throws {
         let fixture = try ShareFixture(); defer { fixture.clean() }
         let source = try fixture.file("假日照片.png", data: Data([1, 2, 3]))
@@ -272,6 +320,12 @@ private final class ControlledShareProvider: NSItemProvider, @unchecked Sendable
         callbackLock.withLock { callback = completionHandler }
         started.signal()
         return progress
+    }
+    var fallbackData: Data?
+    override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String,
+                                         completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress {
+        completionHandler(typeIdentifier == UTType.png.identifier ? fallbackData : nil, nil)
+        return Progress(totalUnitCount: 1)
     }
     func deliver(_ url: URL?, error: (any Error)?) {
         let callback = callbackLock.withLock { self.callback }

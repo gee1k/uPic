@@ -408,6 +408,8 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
     /// Tracks whether a Keychain upload checkpoint may exist for this job so
     /// fresh `.queued` jobs skip an unnecessary Keychain lookup.
     public var hasCheckpoint: Bool?
+    /// Persisted so other processes observing an automation upload leave the clipboard alone.
+    public var suppressAutoCopy: Bool?
     public var executionAttemptID: UUID { attemptID ?? id }
     public init(id: UUID = UUID(), batchID: UUID = UUID(), position: Int = 0,
                 destination: Destination, pluginVersion: String, filename: String,
@@ -417,7 +419,7 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
                 attemptID: UUID? = nil, uploadFilename: String? = nil,
                 originalByteCount: Int64? = nil, uploadedByteCount: Int64? = nil,
                 stagedSHA256: String? = nil, stagedMD5: String? = nil,
-                hasCheckpoint: Bool? = nil) {
+                hasCheckpoint: Bool? = nil, suppressAutoCopy: Bool? = nil) {
         self.id = id; self.batchID = batchID; self.position = position; self.destination = destination
         self.pluginVersion = pluginVersion; self.filename = filename; self.stagedFileName = stagedFileName
         self.uploadFilename = uploadFilename
@@ -430,6 +432,7 @@ public struct UploadJob: Codable, Identifiable, Equatable, Sendable {
         self.stagedSHA256 = stagedSHA256
         self.stagedMD5 = stagedMD5
         self.hasCheckpoint = hasCheckpoint
+        self.suppressAutoCopy = suppressAutoCopy
     }
 }
 

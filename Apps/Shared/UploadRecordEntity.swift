@@ -11,10 +11,18 @@ struct UploadRecordEntity: AppEntity {
     static let defaultQuery = UploadRecordEntityQuery()
 
     let id: UUID
-    let filename: String
-    let url: String
-    let destinationName: String
-    let createdAt: Date
+    @Property(title: "文件名") var filename: String
+    @Property(title: "链接地址") var url: String
+    @Property(title: "目标名称") var destinationName: String
+    @Property(title: "上传时间") var createdAt: Date
+
+    init(id: UUID, filename: String, url: String, destinationName: String, createdAt: Date) {
+        self.id = id
+        self.filename = filename
+        self.url = url
+        self.destinationName = destinationName
+        self.createdAt = createdAt
+    }
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(filename)", subtitle: "\(destinationName)")

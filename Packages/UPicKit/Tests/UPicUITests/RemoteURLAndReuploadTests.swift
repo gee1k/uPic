@@ -8,6 +8,41 @@ import UPicPlugins
 
 @MainActor @Suite(.serialized)
 struct RemoteURLAndReuploadTests {
+    @Test func clipboardPrefersTypedHTTPURLsAndFallsBackToTrimmedPlainText() {
+        let direct = "https://example.invalid/direct"
+        let plain = "http://example.invalid/plain"
+        #expect(AppModel.clipboardURLText(url: direct, text: plain) == direct)
+        #expect(AppModel.clipboardURLText(url: "file:///tmp/local", text: "  \(plain)\n") == plain)
+        #expect(AppModel.clipboardURLText(url: nil, text: "  ") == nil)
+        #expect(AppModel.publicUploadURL("  \(plain)\n")?.absoluteString == plain)
+        for invalid in ["https://example.invalid/not a URL", "file:///tmp/test", "ftp://example.invalid", "https://u:p@example.invalid"] {
+            #expect(AppModel.publicUploadURL(invalid) == nil)
+        }
+    }
+
+    @Test func cancellingConcurrentDownloadsStopsEveryTransferWithoutSurfacingErrors() async throws {
+        let fixture = try Fixture(); defer { fixture.clean() }
+        let model = fixture.model
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        model.remoteURLDownloader = { url, _ in
+            signal.yield()
+            try await Task.sleep(for: .seconds(5))
+            return url
+        }
+        let url = try #require(URL(string: "https://example.invalid/photo"))
+        let tasks = (0..<2).map { _ in Task { try await model.downloadRemoteFile(url, into: fixture.directory) } }
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        _ = await iterator.next()
+        #expect(model.isDownloadingRemoteURL)
+        model.cancelRemoteDownloads()
+        for task in tasks {
+            await #expect(throws: CancellationError.self) { try await task.value }
+        }
+        #expect(!model.isDownloadingRemoteURL)
+        #expect(model.error == nil)
+    }
+
     @Test func readyReuploadDestinationsExcludesCurrentAndUnreadyTargets() async throws {
         let fixture = try Fixture(); defer { fixture.clean() }
         let generation = try await fixture.model.store.accountGeneration()

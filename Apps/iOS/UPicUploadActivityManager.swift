@@ -5,6 +5,41 @@ import UIKit
 import UPicDomain
 import UPicUI
 
+/// Admission can precede the first snapshot, and users can clear finished jobs
+/// while their siblings are still uploading. Keep results (including copy URLs)
+/// until every admitted ID has reached a terminal state.
+struct TrackedUploadBatch {
+    private(set) var jobIDs: Set<UUID> = []
+    private var results: [UUID: UploadJob] = [:]
+
+    var isComplete: Bool { !jobIDs.isEmpty && results.count == jobIDs.count }
+
+    mutating func admit(_ ids: [UUID]) {
+        jobIDs.formUnion(ids)
+        // A retry reuses its job ID.
+        for id in ids { results[id] = nil }
+    }
+
+    mutating func observe(_ jobs: [UploadJob]) -> [UploadJob] {
+        var tracked = jobs.filter { jobIDs.contains($0.id) }
+        for index in tracked.indices {
+            let job = tracked[index]
+            if !job.state.isTerminal, let result = results[job.id],
+               result.executionAttemptID == job.executionAttemptID {
+                // An older refresh cannot reopen the same completed attempt.
+                tracked[index] = result
+            } else {
+                results[job.id] = job.state.isTerminal ? job : nil
+            }
+        }
+        if !results.isEmpty {
+            let visible = Set(tracked.map(\.id))
+            tracked.append(contentsOf: results.values.filter { !visible.contains($0.id) })
+        }
+        return tracked
+    }
+}
+
 /// Coordinates Dynamic Island & Lock Screen Live Activities for active iOS upload batches.
 /// Works independently of `BGContinuedProcessingTask` so uploads always report live progress
 /// and completion banners even when background continuation capacity is unavailable.
@@ -35,7 +70,8 @@ import UPicUI
     private var delayedEndTask: Task<Void, Never>?
     private var completionBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var trackedGeneration: UUID?
-    private var trackedJobIDs: Set<UUID> = []
+    private var batch = TrackedUploadBatch()
+    private var trackedJobIDs: Set<UUID> { batch.jobIDs }
     private var completedBatchSignatures: Set<Set<UUID>> = []
     private var lastState: UPicUploadActivityAttributes.ContentState?
     private var pendingActivityLaunch: PendingActivityLaunch?
@@ -113,20 +149,30 @@ import UPicUI
         cancelDelayedEndAndDismissPreviousIfNeeded()
 
         trackedGeneration = generation
-        trackedJobIDs.formUnion(ids)
+        batch.admit(ids)
         if let armed = armedCopyRegistration, armed.generation == generation {
             armedCopyRegistration = nil
             registerCompletionCopyHandler(for: Set(ids), generation: generation, handler: armed.handler)
         }
 
-        let trackedJobs = jobs.filter { trackedJobIDs.contains($0.id) }
+        let trackedJobs = batch.observe(jobs)
+        let state = buildState(from: trackedJobs, copiedLinkAvailable: false)
+        startOrUpdateActivity(jobs: trackedJobs, state: state, destinations: destinations,
+                              preferredDestination: preferredDestination)
+    }
+
+    private func startOrUpdateActivity(
+        jobs trackedJobs: [UploadJob],
+        state: UPicUploadActivityAttributes.ContentState,
+        destinations: [Destination],
+        preferredDestination: Destination?
+    ) {
         let destination = trackedJobs.first?.destination
             ?? preferredDestination
             ?? destinations.first
         let rawName = destination?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let destinationName = rawName.isEmpty ? "uPic" : rawName
         let destinationPluginID = destination?.pluginID ?? ""
-        let state = buildState(from: trackedJobs, totalExpected: trackedJobIDs.count, copiedLinkAvailable: false)
 
         if let activityID = activeActivityID {
             pushUpdate(state, activityID: activityID, force: true)
@@ -182,15 +228,11 @@ import UPicUI
             return
         }
 
-        let trackedJobs = jobs.filter { trackedJobIDs.contains($0.id) }
-        if trackedJobs.isEmpty {
-            endAllImmediately()
-            return
-        }
+        let trackedJobs = batch.observe(jobs)
+        guard !trackedJobs.isEmpty else { return }
 
-        let allTerminal = trackedJobs.allSatisfy(\.state.isTerminal)
         var effectiveCopied = copiedLinkAvailable
-        if allTerminal, let generation {
+        if batch.isComplete, let generation {
             let matchingIndices = pendingCopyRegistrations.indices.filter { index in
                 let registration = pendingCopyRegistrations[index]
                 return registration.generation == generation
@@ -212,7 +254,6 @@ import UPicUI
 
         let state = buildState(
             from: trackedJobs,
-            totalExpected: max(trackedJobIDs.count, trackedJobs.count),
             copiedLinkAvailable: effectiveCopied
         )
 
@@ -220,16 +261,9 @@ import UPicUI
             if pendingActivityLaunch != nil {
                 pendingActivityLaunch?.state = state
             }
-            if let generation,
-               settings.areActivitiesEnabled,
-               UIApplication.shared.applicationState == .active {
-                beginTracking(
-                    ids: Array(trackedJobIDs),
-                    generation: generation,
-                    jobs: jobs,
-                    destinations: destinations,
-                    preferredDestination: preferredDestination
-                )
+            if settings.areActivitiesEnabled, UIApplication.shared.applicationState == .active {
+                startOrUpdateActivity(jobs: trackedJobs, state: state, destinations: destinations,
+                                      preferredDestination: preferredDestination)
                 return
             }
         }
@@ -238,7 +272,7 @@ import UPicUI
             if state.phase.isTerminal {
                 pendingActivityLaunch = nil
                 completedBatchSignatures.insert(trackedJobIDs)
-                trackedJobIDs.removeAll()
+                batch = TrackedUploadBatch()
                 trackedGeneration = nil
                 lastState = nil
             }
@@ -253,7 +287,7 @@ import UPicUI
             }
             activeActivityID = nil
             pendingActivityLaunch = nil
-            trackedJobIDs.removeAll()
+            batch = TrackedUploadBatch()
             trackedGeneration = nil
             lastState = nil
 
@@ -290,7 +324,7 @@ import UPicUI
         endCompletionBackgroundTask()
         activeActivityID = nil
         pendingActivityLaunch = nil
-        trackedJobIDs.removeAll()
+        batch = TrackedUploadBatch()
         trackedGeneration = nil
         lastState = nil
         armedCopyRegistration = nil
@@ -376,36 +410,27 @@ import UPicUI
             : Self.failureIslandHoldDuration
         let retention = Self.lockScreenRetentionSeconds
 
-        var bgTaskID: UIBackgroundTaskIdentifier = .invalid
-        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "uPic Live Activity Completion") { [weak self] in
-            let expiredTaskID = bgTaskID
+        let bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "uPic Live Activity Completion") { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self else {
-                    if expiredTaskID != .invalid {
-                        UIApplication.shared.endBackgroundTask(expiredTaskID)
-                    }
-                    return
-                }
-                if self.delayedEndActivityID == activityID {
-                    self.delayedEndTask?.cancel()
-                    self.delayedEndTask = nil
-                    self.delayedEndActivityID = nil
-                    await Self.endActivity(
-                        id: activityID,
-                        finalState: finalState,
-                        dismissImmediately: false,
-                        lockScreenRetentionSeconds: retention
-                    )
-                }
+                guard let self, self.delayedEndActivityID == activityID else { return }
+                let expiredTaskID = self.completionBackgroundTaskID
+                self.delayedEndTask?.cancel()
+                self.delayedEndTask = nil
+                self.delayedEndActivityID = nil
+                await Self.endActivity(
+                    id: activityID,
+                    finalState: finalState,
+                    dismissImmediately: false,
+                    lockScreenRetentionSeconds: retention
+                )
                 self.finishCompletionBackgroundTask(expiredTaskID)
             }
         }
         completionBackgroundTaskID = bgTaskID
-        let capturedBgTaskID = bgTaskID
 
         delayedEndTask = Task { @MainActor [weak self] in
             defer {
-                self?.finishCompletionBackgroundTask(capturedBgTaskID)
+                self?.finishCompletionBackgroundTask(bgTaskID)
             }
             let alertTitle = notifyWithAlert ? "uPic" : nil
             let alertBody = notifyWithAlert ? finalState.summaryText : nil
@@ -521,14 +546,13 @@ import UPicUI
 
     private func buildState(
         from jobs: [UploadJob],
-        totalExpected: Int,
         copiedLinkAvailable: Bool
     ) -> UPicUploadActivityAttributes.ContentState {
-        let total = max(1, totalExpected)
+        let total = max(1, trackedJobIDs.count)
         let succeeded = jobs.filter { $0.state == .succeeded }.count
         let failed = jobs.filter { $0.state == .failed || $0.state == .uncertain }.count
         let active = jobs.filter { !$0.state.isTerminal }
-        let allTerminal = !jobs.isEmpty && active.isEmpty
+        let allTerminal = batch.isComplete
 
         let fractionalCompleted = jobs.reduce(0.0) { partial, job in
             if job.state.isTerminal { return partial + 1.0 }
@@ -559,7 +583,7 @@ import UPicUI
                         Int64(failed)
                     )
                 } else {
-                    let cancelledCount = max(1, total - succeeded)
+                    let cancelledCount = jobs.filter { $0.state == .cancelled }.count
                     summaryText = String.localizedStringWithFormat(
                         String(localized: "%lld uploaded, %lld cancelled"),
                         Int64(succeeded),

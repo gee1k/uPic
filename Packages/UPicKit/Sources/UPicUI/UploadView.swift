@@ -32,7 +32,10 @@ struct UploadView: View {
     @State private var showDropPreparationDock = false
     #else
     @State private var targeted = false
+    @FocusState private var uploadFocused: Bool
     #endif
+    @State private var confirmClearUnfinished = false
+    @State private var confirmRetryFailed = false
     @State private var adding = false
     @State private var importingLegacy = false
     @State private var legacyOnDeviceSummary: LegacyOnDeviceSummary?
@@ -44,6 +47,16 @@ struct UploadView: View {
 
     var body: some View {
         rootContent
+            .confirmationDialog(L10n.tr("清除未完成记录？"), isPresented: $confirmClearUnfinished, titleVisibility: .visible) {
+                Button(L10n.tr("清除未完成记录"), role: .destructive) { Task { await model.clearUnfinishedUploads() } }
+                Button(L10n.tr("取消"), role: .cancel) {}
+            } message: {
+                Text(L10n.tr("将移除失败、已取消和结果待确认的本机任务。远端文件不受影响。"))
+            }
+            .alert(L10n.tr("重试失败任务"), isPresented: $confirmRetryFailed) {
+                Button(L10n.tr("使用原配置")) { Task { await model.retryFailedUploads() } }
+                Button(L10n.tr("取消"), role: .cancel) {}
+            } message: { Text(L10n.tr("这些任务将使用入队时的配置与插件版本。")) }
             .sheet(isPresented: $adding) { DestinationEditor(model: model, existing: nil) }
             .sheet(isPresented: $importingLegacy, onDismiss: {
                 Task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
@@ -131,6 +144,8 @@ struct UploadView: View {
             }
             .onChange(of: model.snapshotGeneration) { _, _ in
                 cancelPhotoSelection()
+                confirmClearUnfinished = false
+                confirmRetryFailed = false
                 showingRemoteURLSheet = false
                 resumeProAfterRemoteURLSheet = false
                 previewRecord = nil
@@ -190,9 +205,10 @@ struct UploadView: View {
 
     private func handlePhotoItemsChange(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
-        photoSelection.beginPreparation(count: items.count, onFinish: {
-            photoItems = []
-        }) { destination, generation, didPrepareOne in
+        // The preparation task owns this value snapshot even when the picker
+        // is dismissed early or the captured selection has been invalidated.
+        photoItems = []
+        photoSelection.beginPreparation(count: items.count) { destination, generation, didPrepareOne in
             var urls: [URL] = []
             defer { TemporaryUploadFiles.cleanUp(urls) }
             do {
@@ -230,6 +246,7 @@ struct UploadView: View {
         #else
         dropPreparing = false
         #endif
+        photoItems = []
         photoSelection.beginSelection(model: model, isDropPreparing: dropPreparing)
     }
 
@@ -239,10 +256,25 @@ struct UploadView: View {
 
     private var uploadMenu: some View {
         Menu {
+            Button(L10n.tr("重试失败任务"), systemImage: "arrow.clockwise") {
+                let changed = model.jobs.contains { job in
+                    guard job.state == .failed else { return false }
+                    let target = model.destinations.first { $0.id == job.destination.id }
+                    let version = model.plugins.first { $0.manifest.id == job.destination.pluginID }?.manifest.version
+                    return UploadRetryPolicy.changeReason(for: job, currentTarget: target, activePluginVersion: version) != nil
+                }
+                if changed { confirmRetryFailed = true }
+                else { Task { await model.retryFailedUploads() } }
+            }
+            .disabled(!model.jobs.contains { $0.state == .failed })
             Button(L10n.tr("取消所有上传"), systemImage: "xmark.circle") { Task { await model.cancelActiveUploads() } }
                 .disabled(!model.jobs.contains { !$0.state.isTerminal })
             Button(L10n.tr("清除已完成任务"), systemImage: "checkmark.circle") { Task { await model.clearCompletedUploads() } }
                 .disabled(!model.jobs.contains { $0.state == .succeeded })
+            Button(L10n.tr("清除未完成记录"), systemImage: "trash", role: .destructive) {
+                confirmClearUnfinished = true
+            }
+            .disabled(!model.jobs.contains { $0.state.isTerminal && $0.state != .succeeded })
         } label: { Label(L10n.tr("任务操作"), systemImage: "ellipsis.circle") }
         .help(L10n.tr("管理本机上传任务")).accessibilityIdentifier("upload.taskActions")
     }
@@ -446,8 +478,10 @@ struct UploadView: View {
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
+                        Button(model.cancelDownloadTitle) { model.cancelRemoteDownloads() }
+                            .fixedSize()
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("upload.remoteDownloading")
                 }
             }
@@ -589,15 +623,17 @@ struct UploadView: View {
         Button { pasteClipboard() } label: {
             iosSecondaryActionTile(
                 title: L10n.tr("粘贴并上传"),
-                subtitle: L10n.tr("剪贴板中的图片"),
+                subtitle: L10n.tr("图片、文件或链接"),
                 symbol: "doc.on.clipboard.fill",
                 tint: .teal
             )
         }
         .buttonStyle(UPicTactileButtonStyle(.surfaceTile, cornerRadius: UPicTheme.tileRadius, haptic: .lightImpact))
         .accessibilityLabel(L10n.tr("粘贴并上传"))
-        .accessibilityHint(L10n.tr("剪贴板中的图片"))
+        .accessibilityHint(L10n.tr("图片、文件或链接"))
         .accessibilityIdentifier("upload.pasteAndUpload")
+        .keyboardShortcut("v", modifiers: .command)
+        .disabled(hasLocalBlockingModal)
     }
 
     private var iosRemoteURLTile: some View {
@@ -864,7 +900,7 @@ struct UploadView: View {
                                 Text(L10n.tr("导入本机旧版数据…"))
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                Text(welcomeLegacySubtitle(for: summary))
+                                Text(Self.welcomeLegacySubtitle(for: summary))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -939,7 +975,7 @@ struct UploadView: View {
                                 Text(L10n.tr("导入本机旧版数据…"))
                                     .font(.callout.weight(.medium))
                                     .foregroundStyle(.primary)
-                                Text(welcomeLegacySubtitle(for: summary))
+                                Text(Self.welcomeLegacySubtitle(for: summary))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -961,18 +997,27 @@ struct UploadView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MacCanvasBackground())
+        .dropDestination(for: URL.self) { urls, _ in
+            let plugins = urls.filter { AppModel.isPluginPackageFileURL($0) }
+            for plugin in plugins { model.requestExternalPluginInstall(plugin) }
+            return !plugins.isEmpty
+        }
         .task { legacyOnDeviceSummary = await LegacyOnDeviceReader.detect() }
         #endif
     }
 
-    private func welcomeLegacySubtitle(for summary: LegacyOnDeviceSummary) -> String {
-        if summary.importableDestinationCount > 0 && summary.historyCount > 0 {
-            return L10n.tr("检测到 \(summary.importableDestinationCount) 个目标、\(summary.historyCount) 条历史")
+    nonisolated static func welcomeLegacySubtitle(for summary: LegacyOnDeviceSummary) -> String {
+        let targets = summary.importableDestinationCount
+        let history = summary.historyCount
+        if targets > 0 && history > 0 {
+            let targetText = targets == 1 ? L10n.tr("1 个上传目标") : L10n.tr("\(targets) 个上传目标")
+            let historyText = history == 1 ? L10n.tr("1 条历史记录") : L10n.tr("\(history) 条历史记录")
+            return L10n.tr("检测到 \(targetText) 和 \(historyText)")
         }
-        if summary.importableDestinationCount > 0 {
-            return L10n.tr("检测到 \(summary.importableDestinationCount) 个可导入目标")
+        if targets > 0 {
+            return targets == 1 ? L10n.tr("发现 1 个可导入目标") : L10n.tr("发现 \(targets) 个可导入目标")
         }
-        return L10n.tr("检测到 \(summary.historyCount) 条旧版历史")
+        return history == 1 ? L10n.tr("发现 1 条旧版历史记录") : L10n.tr("发现 \(history) 条旧版历史记录")
     }
 
     private var targetPicker: some View {
@@ -1005,6 +1050,7 @@ struct UploadView: View {
                         let service = StorageService.identify(destination, plugin: plugin)
                         let state = model.configurationState(for: destination)
                         let subtitle = service.destinationSubtitle(for: destination, state: state)
+                        let showsSubtitle = !subtitle.isEmpty && subtitle != destination.name
                         #if os(macOS)
                         let ready = state == .ready
                         MacServiceIconTile(service: service, tileSize: 34, iconSize: 20)
@@ -1019,13 +1065,15 @@ struct UploadView: View {
                                     .frame(width: 6, height: 6)
                                     .accessibilityHidden(true)
                             }
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(ready ? Color.secondary : Color.orange)
-                                .lineLimit(1)
+                            if showsSubtitle {
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(ready ? Color.secondary : Color.orange)
+                                    .lineLimit(1)
+                            }
                         }
                         .frame(maxWidth: 230, alignment: .leading)
-                        .help("\(destination.name) · \(subtitle)")
+                        .help(showsSubtitle ? "\(destination.name) · \(subtitle)" : destination.name)
                         #else
                         ZStack {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1046,11 +1094,13 @@ struct UploadView: View {
                                         .accessibilityHidden(true)
                                 }
                             }
-                            Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
-                                .lineLimit(state == .ready ? 1 : 2)
-                                .fixedSize(horizontal: false, vertical: state != .ready)
+                            if showsSubtitle {
+                                Text(subtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(state == .ready ? Color.secondary : Color.orange)
+                                    .lineLimit(state == .ready ? 1 : 2)
+                                    .fixedSize(horizontal: false, vertical: state != .ready)
+                            }
                         }
                         #endif
                     } else {
@@ -1237,6 +1287,7 @@ struct UploadView: View {
                     ProgressView().controlSize(.small)
                     Text(L10n.tr("正在下载远端文件…")).font(.callout.weight(.medium))
                     Spacer()
+                    Button(model.cancelDownloadTitle) { model.cancelRemoteDownloads() }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -1319,35 +1370,23 @@ struct UploadView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("upload.notice")
-                } else if !model.jobs.isEmpty {
-                    let counts: (active: Int, succeeded: Int, failed: Int) = {
-                        var active = 0
-                        var succeeded = 0
-                        var failed = 0
-                        for job in model.jobs {
-                            if !job.state.isTerminal {
-                                active += 1
-                            } else if job.state == .succeeded {
-                                succeeded += 1
-                            } else if job.state == .failed {
-                                failed += 1
+                }
+                if !model.jobs.isEmpty {
+                    let summary = UploadQueueSummary(jobs: model.jobs)
+                    if model.uploadNotice == nil || summary.needsAttention {
+                        HStack(spacing: 6) {
+                            if summary.active > 0 {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Circle()
+                                    .fill(summary.failed > 0 ? Color.red : (summary.needsAttention ? Color.orange : Color.green))
+                                    .frame(width: 6, height: 6)
                             }
+                            Text(summary.text)
+                                .lineLimit(2)
+                                .help(summary.text)
                         }
-                        return (active, succeeded, failed)
-                    }()
-                    HStack(spacing: 6) {
-                        if counts.active > 0 {
-                            ProgressView().controlSize(.mini)
-                            Text(counts.active == 1 ? L10n.tr("正在上传 1 个文件…") : L10n.tr("正在上传 \(counts.active) 个文件…"))
-                        } else if counts.failed > 0 && counts.succeeded == 0 {
-                            Circle().fill(Color.red).frame(width: 6, height: 6)
-                            Text(L10n.tr("\(counts.failed) 个文件上传失败"))
-                        } else {
-                            Circle()
-                                .fill(counts.succeeded > 0 ? Color.green : Color.orange)
-                                .frame(width: 6, height: 6)
-                            Text(L10n.tr("\(counts.succeeded) 个文件已完成"))
-                        }
+                        .layoutPriority(1)
                     }
                 }
                 Spacer()
@@ -1394,21 +1433,65 @@ struct UploadView: View {
             .frame(height: 46)
         }
         .background(MacCanvasBackground())
-        .dropDestination(for: URL.self) { urls, _ in
-            let localFiles = urls.filter(\.isFileURL)
-            guard !localFiles.isEmpty else { return false }
-            let pluginFiles = localFiles.filter { AppModel.isPluginPackageFileURL($0) }
-            let uploadFiles = localFiles.filter { !AppModel.isPluginPackageFileURL($0) }
-            let selection = uploadFiles.isEmpty ? nil : model.captureUploadSelection()
-            if !uploadFiles.isEmpty && selection == nil && pluginFiles.isEmpty { return false }
-            for pluginFile in pluginFiles {
-                model.requestExternalPluginInstall(pluginFile)
-            }
-            if !uploadFiles.isEmpty, let selection {
-                Task { await model.upload(uploadFiles, to: selection.destination, expectedGeneration: selection.generation) }
-            }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($uploadFocused)
+        .onAppear { uploadFocused = true }
+        .onPasteCommand(of: [.fileURL, .image, .url, .plainText]) { _ in
+            guard targetIsReady, !showingRemoteURLSheet, model.modalErrorPresenterCount == 0 else { return }
+            pasteClipboard()
+        }
+        .onDrop(of: [.fileURL, .image], isTargeted: $targeted) { providers in
+            let selection = model.captureUploadSelection()
+            guard !model.isPreparingFileSelection, selection != nil || providers.contains(where: {
+                $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            }) else { return false }
+            Task { await receiveMacDrop(providers, selection: selection) }
             return true
-        } isTargeted: { targeted = $0 }
+        }
+    }
+
+    private func receiveMacDrop(_ providers: [NSItemProvider], selection: UploadSelection?) async {
+        var uploads: [URL] = []
+        var temporary: [URL] = []
+        defer { SharedFiles.cleanUp(temporary) }
+        do {
+            for provider in providers {
+                try Task.checkCancellation()
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    // Keep the Finder URL alive for plugin installation after this drop returns.
+                    let url = try await Self.droppedFileURL(provider)
+                    if model.requestExternalPluginInstall(url) == nil { uploads.append(url) }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    let files = try await SharedFiles.receive(providers: [provider])
+                    temporary.append(contentsOf: files)
+                    uploads.append(contentsOf: files)
+                }
+            }
+            guard !uploads.isEmpty else { return }
+            guard let selection else {
+                model.error = L10n.tr("请先选择一个就绪的上传目标。")
+                return
+            }
+            await model.upload(uploads, to: selection.destination, expectedGeneration: selection.generation)
+        } catch is CancellationError {
+            return
+        } catch {
+            model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+        }
+    }
+
+    static func droppedFileURL(_ provider: NSItemProvider) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, error in
+                let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                guard error == nil, let url, url.isFileURL else {
+                    continuation.resume(throwing: CocoaError(.fileReadUnknown))
+                    return
+                }
+                continuation.resume(returning: url)
+            }
+        }
     }
 
     private var macDropzoneEmpty: some View {
@@ -1698,6 +1781,40 @@ private struct UploadCopyAsMenuButton: View {
     }
 }
 
+struct UploadQueueSummary {
+    private(set) var active = 0
+    private(set) var succeeded = 0
+    private(set) var failed = 0
+    private(set) var uncertain = 0
+    private(set) var cancelled = 0
+
+    init(jobs: [UploadJob]) {
+        for job in jobs {
+            switch job.state {
+            case .succeeded: succeeded += 1
+            case .failed: failed += 1
+            case .uncertain: uncertain += 1
+            case .cancelled: cancelled += 1
+            default: active += 1
+            }
+        }
+    }
+
+    var needsAttention: Bool { failed + uncertain + cancelled > 0 }
+
+    var text: String {
+        var parts: [String] = []
+        if active > 0 {
+            parts.append(active == 1 ? L10n.tr("正在上传 1 个文件…") : L10n.tr("正在上传 \(active) 个文件…"))
+        }
+        for (state, count) in [(UploadState.failed, failed), (.uncertain, uncertain),
+                               (.cancelled, cancelled), (.succeeded, succeeded)] where count > 0 {
+            parts.append(state.label + " " + String(count))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 struct UploadBatch: Identifiable, Equatable {
     let id: UUID
     let jobs: [UploadJob]
@@ -1815,13 +1932,17 @@ private struct UploadBatchView: View {
 
     @ViewBuilder private var batchActions: some View {
         if batch.successfulJobs.count > 1 {
+            Button(copiedBatch ? L10n.tr("已复制") : L10n.tr("复制全部链接"),
+                   systemImage: copiedBatch ? "checkmark" : "doc.on.doc") {
+                copyBatchRevision += 1
+                copiedBatch = model.copy(output)
+                if copiedBatch { copyBatchSuccessRevision += 1 }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
+            .accessibilityIdentifier("upload.copyAll")
             Menu {
-                Button(L10n.tr("复制全部链接"), systemImage: "doc.on.doc") {
-                    copyBatchRevision += 1
-                    let succeeded = model.copy(output)
-                    copiedBatch = succeeded
-                    if succeeded { copyBatchSuccessRevision += 1 }
-                }
                 Menu {
                     UploadCopyFormatMenuItems(presets: model.preferences.customOutputTemplates) { format, customTemplate in
                         copyBatchRevision += 1
@@ -1842,22 +1963,22 @@ private struct UploadBatchView: View {
                 ShareLink(item: output) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
             } label: {
                 #if os(iOS)
-                Image(systemName: copiedBatch ? "checkmark" : "ellipsis.circle")
+                Image(systemName: "ellipsis.circle")
                     .font(.body)
-                    .foregroundStyle(copiedBatch ? Color.green : Color.secondary)
+                    .foregroundStyle(.secondary)
                     .contentTransition(.symbolEffect(.replace))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 #else
-                Image(systemName: copiedBatch ? "checkmark" : "ellipsis.circle")
-                    .foregroundStyle(copiedBatch ? Color.green : Color.secondary)
+                Image(systemName: "ellipsis.circle")
+                    .foregroundStyle(.secondary)
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 24, height: 22)
                     .contentShape(Rectangle())
                 #endif
             }
             #if os(iOS)
-            .tint(copiedBatch ? Color.green : Color.secondary)
+            .tint(.secondary)
             .menuStyle(.borderlessButton)
             .upicSensoryFeedback(.success, trigger: copyBatchSuccessRevision)
             #else
@@ -1866,8 +1987,8 @@ private struct UploadBatchView: View {
             .menuIndicator(.hidden)
             #endif
             .fixedSize()
-            .help(copiedBatch ? L10n.tr("已复制") : L10n.tr("批量操作"))
-            .accessibilityLabel(copiedBatch ? L10n.tr("已复制") : L10n.tr("批量链接操作"))
+            .help(L10n.tr("批量操作"))
+            .accessibilityLabel(L10n.tr("批量链接操作"))
         }
     }
 }
@@ -2577,6 +2698,7 @@ struct RemoteURLUploadSheet: View {
     @State private var submitting = false
     @State private var submitTask: Task<Void, Never>?
     @State private var validationError: String?
+    @State private var registeredErrorPresenter = false
     @State private var accountGeneration: UUID?
     #if os(iOS)
     @State private var pasteRevision = 0
@@ -2597,19 +2719,32 @@ struct RemoteURLUploadSheet: View {
         readyDestinations.first(where: { $0.id == selectedTargetID }) ?? readyDestinations.first
     }
 
-    private var parsedPublicURL: URL? {
-        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let url = URL(string: trimmed), HistoryPreviewRequest.isPublicLink(url) else {
-            return nil
-        }
-        return url
-    }
-
     private var canSubmit: Bool {
-        !submitting && parsedPublicURL != nil && chosenDestination != nil && accountGeneration != nil
+        !submitting && !urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
+        content
+            .onAppear {
+                guard !registeredErrorPresenter else { return }
+                registeredErrorPresenter = true
+                model.modalErrorPresenterCount += 1
+            }
+            .onDisappear {
+                submitTask?.cancel()
+                submitTask = nil
+                guard registeredErrorPresenter else { return }
+                registeredErrorPresenter = false
+                model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+            }
+            .onChange(of: urlText) { _, _ in validationError = nil }
+            .onChange(of: model.snapshotGeneration) { _, _ in
+                submitTask?.cancel()
+                dismiss()
+            }
+    }
+
+    private var content: some View {
         #if os(macOS)
         VStack(spacing: 0) {
             DesktopPanelHeader(title: L10n.tr("从网址上传"), symbol: "link.badge.plus")
@@ -2696,17 +2831,6 @@ struct RemoteURLUploadSheet: View {
         }
         .frame(width: 460)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { model.modalErrorPresenterCount += 1 }
-        .onDisappear {
-            submitTask?.cancel()
-            submitTask = nil
-            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
-        }
-        .onChange(of: urlText) { _, _ in validationError = nil }
-        .onChange(of: model.snapshotGeneration) { _, _ in
-            submitTask?.cancel()
-            dismiss()
-        }
         #else
         NavigationStack {
             ScrollView {
@@ -2803,38 +2927,24 @@ struct RemoteURLUploadSheet: View {
                 }
             }
         }
-        .onAppear { model.modalErrorPresenterCount += 1 }
-        .onDisappear {
-            submitTask?.cancel()
-            submitTask = nil
-            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
-        }
-        .onChange(of: urlText) { _, _ in validationError = nil }
-        .onChange(of: model.snapshotGeneration) { _, _ in
-            submitTask?.cancel()
-            dismiss()
-        }
         #endif
     }
 
     private func pasteURLFromClipboard() {
-        #if os(macOS)
-        if let value = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !value.isEmpty {
-            urlText = value
+        guard let value = AppModel.clipboardURLText() else {
+            validationError = L10n.tr("剪贴板中没有链接。")
+            return
         }
-        #else
-        if let value = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !value.isEmpty {
-            urlText = value
-            pasteRevision += 1
-        }
+        validationError = nil
+        urlText = value
+        #if os(iOS)
+        pasteRevision += 1
         #endif
     }
 
     private func submit() {
         guard !submitting else { return }
-        guard let url = parsedPublicURL else {
+        guard let url = AppModel.publicUploadURL(urlText) else {
             validationError = L10n.tr("请输入有效的 HTTP 或 HTTPS 链接。")
             return
         }

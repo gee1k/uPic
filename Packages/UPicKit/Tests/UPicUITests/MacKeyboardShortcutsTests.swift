@@ -5,6 +5,26 @@ import XCTest
 @testable import UPicUI
 
 final class MacKeyboardShortcutsTests: XCTestCase {
+    @MainActor func testScreenshotDefaultAndMigrationPreserveCustomPasteAndReserveSaveAs() throws {
+        let suite = "uPic-shortcut-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saveAs = KeyboardShortcuts.Shortcut(.s, modifiers: [.command, .shift])
+        let screenshot = KeyboardShortcuts.Shortcut(.s, modifiers: [.command, .control])
+        let fresh = MacKeyboardShortcuts(defaults: defaults, allowsGlobalRegistration: false)
+        XCTAssertEqual(fresh.shortcut(for: .screenshot), screenshot)
+        XCTAssertFalse(fresh.setShortcut(saveAs, for: .screenshot))
+        XCTAssertFalse(fresh.setShortcut(saveAs, for: .paste))
+
+        for paste in [KeyboardShortcuts.Shortcut(.u, modifiers: [.command, .shift]), screenshot] {
+            let stored = try JSONEncoder().encode(["paste": paste, "screenshot": saveAs])
+            defaults.set(stored, forKey: MacKeyboardShortcuts.storageKey)
+            let migrated = MacKeyboardShortcuts(defaults: defaults, allowsGlobalRegistration: false)
+            XCTAssertEqual(migrated.shortcut(for: .paste), paste)
+            XCTAssertEqual(migrated.shortcut(for: .screenshot), paste == screenshot ? nil : screenshot)
+        }
+    }
+
     @MainActor func testClearedValuesSurviveRelaunchAndRemoveMenuEquivalent() throws {
         let suite = "uPic-shortcut-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

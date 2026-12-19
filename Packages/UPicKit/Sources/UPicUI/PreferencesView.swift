@@ -452,7 +452,7 @@ struct PreferencesView: View {
             state.saveChanges(from: oldValue, to: value, model: model)
         }
         .sheet(isPresented: $importingLegacy) { LegacyImportView(model: model) }
-        .sheet(isPresented: $showingPrivacy) { PrivacyDataView() }
+        .sheet(isPresented: $showingPrivacy) { PrivacyDataView(model: model) }
     }
 
     private var formattedVersion: String {

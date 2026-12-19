@@ -130,6 +130,27 @@ final class UploadSelectionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), bytes, "Rejection must not alter the input file")
     }
 
+    @MainActor func testFirstSyncedDestinationsSelectDefaultOrFirstAndRespectLaterDeselection() async throws {
+        for useDefault in [true, false] {
+            let fixture = try PickerFixture(); defer { fixture.clean() }
+            let model = fixture.model
+            await model.refresh()
+            XCTAssertTrue(model.destinations.isEmpty)
+            let generation = try XCTUnwrap(model.snapshotGeneration)
+            _ = try await fixture.destination("First")
+            let preferred = try await fixture.destination("Preferred")
+            if useDefault {
+                try await model.store.updatePreferences(changes: [.defaultDestinationID(preferred.id)], expectedGeneration: generation)
+            }
+            await model.refresh()
+            XCTAssertEqual(model.selectedDestinationID, useDefault ? preferred.id : model.destinations.first?.id)
+            model.selectedDestinationID = nil
+            _ = try await fixture.destination("Later")
+            await model.refresh()
+            XCTAssertNil(model.selectedDestinationID)
+        }
+    }
+
     @MainActor func testColdPreparationSelectsExistingDefaultOrFirstWhenDefaultIsMissing() async throws {
         for missingDefault in [false, true] {
             let fixture = try PickerFixture(); defer { fixture.clean() }
@@ -797,6 +818,17 @@ final class UploadSelectionTests: XCTestCase {
         XCTAssertEqual(hookSawJobsCount, 0,
                        "prepareContinuedUpload runs synchronously before refresh() so lastAdmittedDestination is required")
         XCTAssertEqual(model.lastAdmittedDestination?.id, second.id)
+
+        // Admission launches the synthetic plugin asynchronously. Keep this
+        // temporary store alive until the worker has persisted its result.
+        let id = try XCTUnwrap(ids.first)
+        let generation = try XCTUnwrap(model.snapshotGeneration)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while ContinuousClock.now < deadline {
+            if try await model.store.job(id: id, expectedGeneration: generation)?.state.isTerminal == true { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("The synthetic upload worker did not finish before fixture cleanup")
     }
 }
 

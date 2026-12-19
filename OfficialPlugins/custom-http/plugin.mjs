@@ -1,5 +1,5 @@
 /** @module custom-http General Custom HTTP API upload plugin supporting multipart, binary, and JSON-Base64 modes. */
-import { field, jsonResponse, optionalSecret, resultURL, safePath, text, validateFile } from '@upic/plugin-sdk';
+import { expectStatus, field, optionalSecret, resultURL, safePath, text, validateFile } from '@upic/plugin-sdk';
 import { renderURLTemplate } from './json-path.mjs';
 
 const BLOCKED_HEADERS = new Set([
@@ -13,21 +13,15 @@ const BLOCKED_HEADERS = new Set([
  * @returns {string} Validated HTTP or HTTPS upload URL.
  */
 function validateEndpointURL(rawURL) {
-  const value = text(rawURL.trim(), 'endpoint');
-  const match = /^https?:\/\/([a-zA-Z0-9.-]+)(?::([0-9]+))?(\/[^?#]*)?(\?[^#]*)?$/i.exec(value);
-  if (!match || !match[1] || match[1].includes('..') || /[\s\\]/.test(value) || value.includes('#')) {
-    throw new Error('Expected an HTTP or HTTPS upload URL without credentials or a fragment');
-  }
-  if (match[2] && !(Number(match[2]) >= 1 && Number(match[2]) <= 65535)) throw new Error('Invalid HTTP(S) port');
-  const rawPath = match[3] || '';
-  if (rawPath) {
+  const value = resultURL(rawURL.trim());
+  if (value.includes('#')) throw new Error('Upload URL cannot contain a fragment');
+  const base = value.split('?', 1)[0];
+  const pathStart = base.indexOf('/', base.indexOf('://') + 3);
+  if (pathStart !== -1) {
     let decoded;
-    try { decoded = decodeURIComponent(rawPath); } catch { throw new Error('Invalid URL path encoding'); }
+    try { decoded = decodeURIComponent(base.slice(pathStart)); } catch { throw new Error('Invalid URL path encoding'); }
     safePath(decoded);
   }
-  let encoded;
-  try { encoded = encodeURIComponent(value); } catch { throw new Error('Invalid upload URL'); }
-  if (encoded.replace(/%[0-9A-F]{2}/g, 'x').length > 8192) throw new Error('Upload URL exceeds 8192 bytes');
   return value;
 }
 
@@ -171,7 +165,10 @@ export function prepareUpload(ctx) {
  * @throws {Error} For HTTP/JSON errors, missing path, or unsafe URL; never echoes response bodies.
  */
 export function finishUpload(ctx) {
-  const data = jsonResponse(ctx.response, { label: 'Custom HTTP' });
+  expectStatus(ctx.response, { label: 'Custom HTTP' });
+  let data;
+  try { data = JSON.parse(ctx.response.body); } catch { throw new Error('Custom HTTP returned invalid JSON'); }
+  if (data === null || typeof data !== 'object') throw new Error('Custom HTTP returned an invalid response');
   const template = field(ctx, 'responseURLTemplate');
   return { url: resultURL(renderURLTemplate(data, template)) };
 }

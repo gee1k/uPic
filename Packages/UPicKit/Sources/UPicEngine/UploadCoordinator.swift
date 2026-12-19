@@ -61,7 +61,8 @@ public actor UploadCoordinator {
     }
 
     /// Admission is checked by the caller before this operation. A batch admitted before trial expiry continues.
-    public func enqueue(files: [URL], destination: Destination, expectedGeneration: UUID? = nil) async throws -> [UUID] {
+    public func enqueue(files: [URL], destination: Destination, expectedGeneration: UUID? = nil,
+                        suppressAutoCopy: Bool = false) async throws -> [UUID] {
         try Task.checkCancellation()
         let namingDate = Date.now
         let namingTimeZone = TimeZone.current
@@ -110,7 +111,8 @@ public actor UploadCoordinator {
                     pluginVersion: package.manifest.version, filename: source.lastPathComponent, stagedFileName: file.lastPathComponent, objectKey: location.objectKey,
                     createdAt: namingDate, transferSessionID: transfer.identifier, uploadFilename: location.filename,
                     originalByteCount: staged.originalByteCount, uploadedByteCount: staged.stagedByteCount,
-                    stagedSHA256: staged.sha256, stagedMD5: staged.md5, hasCheckpoint: false))
+                    stagedSHA256: staged.sha256, stagedMD5: staged.md5, hasCheckpoint: false,
+                    suppressAutoCopy: suppressAutoCopy ? true : nil))
             }
             try Task.checkCancellation()
             try await store.saveJobs(jobs, expectedGeneration: generation, requiringDestination: destination)
@@ -327,15 +329,17 @@ public actor UploadCoordinator {
     }
 
     public func retry(_ id: UUID, acknowledgePossibleDuplicate: Bool = false,
-                      useCurrentDestination: Bool = false, expectedGeneration: UUID? = nil) async throws {
+                      useCurrentDestination: Bool = false, expectedGeneration: UUID? = nil,
+                      expectedAttemptID: UUID? = nil) async throws {
         try await FileRuntimeActivity.perform(reason: "uPic Retry Upload", factory: fileActivity) {
             try await self.retryWithRuntime(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate,
-                                            useCurrentDestination: useCurrentDestination, expectedGeneration: expectedGeneration)
+                                            useCurrentDestination: useCurrentDestination, expectedGeneration: expectedGeneration,
+                                            expectedAttemptID: expectedAttemptID)
         }
     }
 
     private func retryWithRuntime(_ id: UUID, acknowledgePossibleDuplicate: Bool,
-                                  useCurrentDestination: Bool, expectedGeneration: UUID?) async throws {
+                                  useCurrentDestination: Bool, expectedGeneration: UUID?, expectedAttemptID: UUID?) async throws {
         try Task.checkCancellation()
         let generation: UUID
         if let expectedGeneration { generation = expectedGeneration }
@@ -345,6 +349,9 @@ public actor UploadCoordinator {
         defer { flock(descriptor, LOCK_UN); close(descriptor) }
         guard var job = try await store.job(id: id, expectedGeneration: generation) else { return }
         try Task.checkCancellation()
+        if let expectedAttemptID, job.executionAttemptID != expectedAttemptID {
+            throw UPicError.message(L10n.tr("任务状态已改变，请刷新后重试。"))
+        }
         guard job.state == .failed || (acknowledgePossibleDuplicate && [.uncertain, .cancelled].contains(job.state)) else {
             throw UPicError.message(L10n.tr("此任务可能已经上传成功。请先检查存储服务，再确认是否重新上传。"))
         }
@@ -462,6 +469,8 @@ public actor UploadCoordinator {
         job.hasCheckpoint = false
         job.state = .queued; job.progress = 0; job.errorMessage = nil; job.updatedAt = .now
         job.attemptID = newAttemptID
+        // An explicit user retry is a new interactive attempt.
+        job.suppressAutoCopy = nil
         job.transferSessionID = transfer.identifier
         guard try await store.updateExistingJob(job, expectedGeneration: generation,
                                                 expectedStates: [previousState], expectedAttemptID: previousAttempt) else {
@@ -899,13 +908,13 @@ public actor UploadCoordinator {
             transfer.cancelImmediately(id)
         }
     }
-    public func discard(_ id: UUID, expectedGeneration: UUID? = nil) async throws {
+    public func discard(_ id: UUID, expectedGeneration: UUID? = nil, expectedAttemptID: UUID? = nil) async throws {
         try await FileRuntimeActivity.perform(reason: "uPic Remove Upload", factory: fileActivity) {
-            try await self.discardWithRuntime(id, expectedGeneration: expectedGeneration)
+            try await self.discardWithRuntime(id, expectedGeneration: expectedGeneration, expectedAttemptID: expectedAttemptID)
         }
     }
 
-    private func discardWithRuntime(_ id: UUID, expectedGeneration: UUID?) async throws {
+    private func discardWithRuntime(_ id: UUID, expectedGeneration: UUID?, expectedAttemptID: UUID?) async throws {
         try Task.checkCancellation()
         let generation: UUID
         if let expectedGeneration { generation = expectedGeneration }
@@ -922,6 +931,9 @@ public actor UploadCoordinator {
         }
         guard let job = try await store.job(id: id, expectedGeneration: generation), job.state.isTerminal else {
             throw UPicError.message(L10n.tr("请先停止上传，再移除任务。"))
+        }
+        if let expectedAttemptID, job.executionAttemptID != expectedAttemptID {
+            throw UPicError.message(L10n.tr("任务状态已改变，请刷新后重试。"))
         }
         try Task.checkCancellation()
         try await store.deleteJob(id: id, expectedGeneration: generation)

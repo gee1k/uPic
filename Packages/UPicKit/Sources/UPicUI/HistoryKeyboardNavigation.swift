@@ -24,6 +24,13 @@ enum HistoryKeyboardNavigation {
         return max(1, Int(floor((availableWidth + spacing) / (minimumItemWidth + spacing))))
     }
 
+    /// Prefer the next surviving row in the old visual order, then the preceding row.
+    static func selectionAfterRemoval(of id: UUID, from oldIDs: [UUID], remaining: Set<UUID>) -> UUID? {
+        guard let index = oldIDs.firstIndex(of: id) else { return nil }
+        return oldIDs.dropFirst(index + 1).first(where: remaining.contains)
+            ?? oldIDs.prefix(index).last(where: remaining.contains)
+    }
+
     static func nextSelection(
         in recordIDs: [UUID],
         current: UUID?,

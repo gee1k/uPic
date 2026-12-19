@@ -1,5 +1,5 @@
 /** @module imgur Imgur image upload supporting Client ID, Access Token, OAuth2 Refresh Token renewal, and album targeting. */
-import { field, jsonObject, jsonResponse, resultURL, secret, text, validateFile } from '@upic/plugin-sdk';
+import { field, jsonObject, jsonResponse, resultURL, trimmedSecret, text, validateFile } from '@upic/plugin-sdk';
 
 const API_BASE = 'https://api.imgur.com';
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
@@ -167,12 +167,12 @@ export function prepareUpload(ctx) {
 
   // Initial turn (step 0): validate required credentials synchronously up front.
   if (mode === 'clientID') {
-    const clientID = secret(ctx, 'clientID');
+    const clientID = trimmedSecret(ctx, 'clientID');
     return buildImageUpload(ctx, `Client-ID ${clientID}`, albumMode === 'id' ? albumValue : undefined);
   }
 
   if (mode === 'accessToken') {
-    const accessToken = secret(ctx, 'accessToken');
+    const accessToken = trimmedSecret(ctx, 'accessToken');
     if (albumMode === 'title') {
       return requestListAlbums(accessToken);
     }
@@ -180,9 +180,9 @@ export function prepareUpload(ctx) {
   }
 
   // Refresh Token mode: exchange refresh_token for a fresh access_token before uploading.
-  const clientID = secret(ctx, 'clientID');
-  const clientSecret = secret(ctx, 'clientSecret');
-  const refreshToken = secret(ctx, 'refreshToken');
+  const clientID = trimmedSecret(ctx, 'clientID');
+  const clientSecret = trimmedSecret(ctx, 'clientSecret');
+  const refreshToken = trimmedSecret(ctx, 'refreshToken');
   return {
     nextRequest: {
       method: 'POST',

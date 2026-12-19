@@ -11,7 +11,10 @@ public struct ShareUploadView: View {
     @State private var submitHapticRevision = 0
     #endif
 
-    public init(model: AppModel, context: NSExtensionContext) {
+    private let onActivityChange: (Bool) -> Void
+
+    public init(model: AppModel, context: NSExtensionContext, onActivityChange: @escaping (Bool) -> Void = { _ in }) {
+        self.onActivityChange = onActivityChange
         self.model = model
         _session = State(initialValue: ShareUploadSession(model: model, context: context))
     }
@@ -62,6 +65,9 @@ public struct ShareUploadView: View {
         }
         .onChange(of: model.snapshotGeneration) { _, generation in
             Task { await session.generationChanged(to: generation) }
+        }
+        .onChange(of: session.hasActiveUploads || session.phase == .submitting || session.retryingID != nil, initial: true) { _, active in
+            onActivityChange(active)
         }
         .onChange(of: model.jobs) { _, _ in session.observeJobs() }
         .onChange(of: model.selectedDestinationID) { _, _ in session.resetCompressionOverride() }
@@ -120,6 +126,8 @@ public struct ShareUploadView: View {
                       canClose: session.phase != .closing && session.phase != .finished,
                       showsUpload: showsUpload, canUpload: session.canSubmit,
                       isClosing: session.phase == .closing,
+                      isSubmitting: session.phase == .submitting,
+                      linkFormat: model.preferences.outputFormat.label,
                       close: { Task { await session.close() } },
                       upload: { session.submit() },
                       resultOutput: successfulOutput, successfulCount: successfulJobs.count,
@@ -157,7 +165,9 @@ public struct ShareUploadView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         if session.phase == .closing { ProgressView().accessibilityLabel(L10n.tr("正在关闭")) }
-                        else if showsUpload {
+                        else if session.phase == .submitting {
+                            ProgressView().accessibilityLabel(L10n.tr("正在准备上传…"))
+                        } else if showsUpload {
                             Button(L10n.tr("上传")) {
                                 submitHapticRevision &+= 1
                                 session.submit()
@@ -200,6 +210,8 @@ public struct ShareUploadView: View {
             Form {
                 IOSShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
                                 successfulOutput: successfulOutput,
+                                linkFormat: model.preferences.outputFormat.label,
+                                retry: session.retry, retryingID: session.retryingID,
                                 notice: uploadAccessNotice,
                                 customTemplates: customTemplates,
                                 copyAll: { model.copy(successfulOutput) },
@@ -352,6 +364,7 @@ public struct ShareUploadView: View {
                                         symbol: "arrow.down.right.and.arrow.up.left",
                                         accessibilityID: "share.compression"
                                     )
+                                    .disabled(session.phase != .ready)
                                 }
                             }
                         } footer: {
@@ -416,6 +429,7 @@ public struct ShareUploadView: View {
                     }
                 } else if session.phase == .submitted {
                     MacShareResults(jobs: session.ownJobs, destination: session.submissionTarget,
+                                    retry: session.retry, retryingID: session.retryingID,
                                     customTemplates: customTemplates,
                                     copy: { job in
                         guard let result = job.resultURL else { return false }
@@ -542,6 +556,7 @@ public struct ShareUploadView: View {
                                         .toggleStyle(.switch)
                                         .controlSize(.small)
                                         .labelsHidden()
+                                        .disabled(session.phase != .ready)
                                         .accessibilityIdentifier("share.compression")
                                 }
                             }
@@ -595,6 +610,8 @@ struct MacSharePanel<Content: View>: View {
     let showsUpload: Bool
     let canUpload: Bool
     let isClosing: Bool
+    var isSubmitting = false
+    var linkFormat: String? = nil
     let close: () -> Void
     let upload: () -> Void
     var resultOutput: String = ""
@@ -622,9 +639,9 @@ struct MacSharePanel<Content: View>: View {
                         macCopyButton
                         macShareButton
                     }
-                    if isClosing {
+                    if isClosing || isSubmitting {
                         ProgressView().controlSize(.small)
-                            .accessibilityLabel(L10n.tr("正在关闭"))
+                            .accessibilityLabel(isClosing ? L10n.tr("正在关闭") : L10n.tr("正在准备上传…"))
                     }
                     Spacer(minLength: 0)
                     macCloseAndUploadButtons
@@ -641,8 +658,15 @@ struct MacSharePanel<Content: View>: View {
 
     private func macResultFooterRow(copyAs: @escaping (OutputFormat, String?) -> Bool, compactCopyAs: Bool) -> some View {
         HStack(spacing: compactCopyAs ? 6 : 10) {
-            macCopyButton
-                .fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
+                macCopyButton
+                if let linkFormat {
+                    Text(L10n.tr("链接格式：\(linkFormat)"))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .fixedSize()
             ShareBoundCopyAsMenu(
                 title: L10n.tr("复制为"),
                 hint: successfulCount == 1 ? L10n.tr("复制链接") : L10n.tr("按所选文件顺序合并"),
@@ -758,6 +782,8 @@ struct ShareResultSummary: View {
 struct MacShareResults: View {
     let jobs: [UploadJob]
     let destination: Destination?
+    var retry: ((UploadJob) -> Void)? = nil
+    var retryingID: UUID? = nil
     var customTemplates: [OutputTemplatePreset] = []
     let copy: (UploadJob) -> Bool
     var copyAs: ((UploadJob, OutputFormat, String?) -> Bool)? = nil
@@ -774,6 +800,7 @@ struct MacShareResults: View {
                     ShareJobStatusView(
                         job: job,
                         showsCopy: jobs.count > 1,
+                        retry: retry, retryingID: retryingID,
                         customTemplates: customTemplates,
                         copy: { copy(job) },
                         copyAs: copyAs.map { handler in { format, template in handler(job, format, template) } }
@@ -795,6 +822,9 @@ struct IOSShareResults: View {
     let jobs: [UploadJob]
     let destination: Destination?
     let successfulOutput: String
+    var linkFormat: String? = nil
+    var retry: ((UploadJob) -> Void)? = nil
+    var retryingID: UUID? = nil
     var notice: String? = nil
     var customTemplates: [OutputTemplatePreset] = []
     let copyAll: () -> Bool
@@ -812,6 +842,7 @@ struct IOSShareResults: View {
                 ShareJobStatusView(
                     job: job,
                     showsCopy: jobs.count > 1,
+                    retry: retry, retryingID: retryingID,
                     customTemplates: customTemplates,
                     copy: { copy(job) },
                     copyAs: copyAs.map { handler in { format, template in handler(job, format, template) } }
@@ -848,6 +879,8 @@ struct IOSShareResults: View {
                     FormActionLabel(title: L10n.tr("分享链接"), symbol: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("share.shareSuccessful")
+            } header: {
+                if let linkFormat { Text(L10n.tr("链接格式：\(linkFormat)")) }
             }
         }
     }
@@ -857,6 +890,8 @@ struct IOSShareResults: View {
 struct ShareJobStatusView: View {
     let job: UploadJob
     var showsCopy: Bool = true
+    var retry: ((UploadJob) -> Void)? = nil
+    var retryingID: UUID? = nil
     var customTemplates: [OutputTemplatePreset] = []
     let copy: () -> Bool
     var copyAs: ((OutputFormat, String?) -> Bool)? = nil
@@ -891,6 +926,17 @@ struct ShareJobStatusView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(job.errorMessage ?? job.state.label)
                     .accessibilityIdentifier("share.job.status.\(job.id.uuidString)")
+            }
+            if job.state == .failed, let retry {
+                if retryingID == job.id {
+                    ProgressView().controlSize(.small).accessibilityLabel(L10n.tr("正在准备上传…"))
+                } else {
+                    Button(L10n.tr("重试"), systemImage: "arrow.clockwise") { retry(job) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(retryingID != nil)
+                        .accessibilityIdentifier("share.job.retry.\(job.id.uuidString)")
+                }
             }
             if showsCopy && job.state == .succeeded && job.resultURL != nil {
                 if let copyAs {

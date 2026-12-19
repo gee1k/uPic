@@ -1,5 +1,5 @@
 /** @module s3 Amazon S3 / compatible single-request PutObject implementation. */
-import { expectStatus, field, hexBase64, optionalSecret, resultURL, safePath, secret, target, text, utcTimestamp, validateFile } from '@upic/plugin-sdk';
+import { expectStatus, field, hexBase64, resultURL, safePath, trimmedSecret, target, text, utcTimestamp, validateFile } from '@upic/plugin-sdk';
 import { signRequest } from './signing.mjs';
 
 const CANNED_ACLS = new Set([
@@ -41,12 +41,14 @@ export function prepareUpload(ctx) {
     'x-amz-date': utcTimestamp(ctx.nowSeconds), 'x-amz-content-sha256': ctx.file.sha256 };
   const acl = resolveACL(ctx.config.acl);
   if (acl) headers['x-amz-acl'] = acl;
-  const token = optionalSecret(ctx, 'sessionToken');
+  const token = trimmedSecret(ctx, 'sessionToken', true);
   if (token) headers['x-amz-security-token'] = token;
   headers.authorization = signRequest({ method: 'PUT', path: destination.path, headers,
     payloadHash: ctx.file.sha256, timestamp: headers['x-amz-date'],
-    region, accessKey: secret(ctx, 'accessKey'),
-    secretKey: secret(ctx, 'secretKey') }).authorization;
+    region, accessKey: trimmedSecret(ctx, 'accessKey'),
+    secretKey: trimmedSecret(ctx, 'secretKey') }).authorization;
+  // Sign the bracketed IPv6 authority, then let URLSession emit Host from the URL.
+  if (destination.host.startsWith('[')) delete headers.host;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
     idempotent: true, expiresAt: ctx.nowSeconds + 900,
     resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
@@ -81,12 +83,13 @@ export function prepareDelete(ctx) {
   const region = field(ctx, 'region', 'us-east-1').trim().toLowerCase();
   /** @type {Record<string, string>} */
   const headers = { host: destination.host, 'x-amz-date': utcTimestamp(nowSeconds), 'x-amz-content-sha256': EMPTY_SHA256 };
-  const token = optionalSecret(ctx, 'sessionToken');
+  const token = trimmedSecret(ctx, 'sessionToken', true);
   if (token) headers['x-amz-security-token'] = token;
   headers.authorization = signRequest({ method: 'DELETE', path: destination.path, headers,
     payloadHash: EMPTY_SHA256, timestamp: headers['x-amz-date'],
-    region, accessKey: secret(ctx, 'accessKey'),
-    secretKey: secret(ctx, 'secretKey') }).authorization;
+    region, accessKey: trimmedSecret(ctx, 'accessKey'),
+    secretKey: trimmedSecret(ctx, 'secretKey') }).authorization;
+  if (destination.host.startsWith('[')) delete headers.host;
   return { method: 'DELETE', url: destination.url, headers };
 }
 

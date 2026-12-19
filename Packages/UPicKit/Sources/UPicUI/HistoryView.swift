@@ -53,6 +53,10 @@ struct HistoryView: View {
     @State private var historyOrder: HistoryQuery.Order = .newest
     @State private var queryCache = HistoryQueryCache()
     @State private var presentation: HistoryPresentation?
+    @State private var pendingDetails: UploadRecord?
+    @State private var resumeProAfterDetail = false
+    @State private var isVisible = false
+    @State private var noticePending = false
     @State private var selectedRecordID: UUID?
     @State private var batchSelection = HistoryBatchSelection()
     @State private var recordToDelete: HistoryRecordDeletionIntent?
@@ -207,10 +211,11 @@ struct HistoryView: View {
                 scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: false)
             }
         }
-        .onChange(of: presentation == nil) { wasNil, isNil in
-            if !wasNil && isNil {
-                scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: true)
-            }
+        .onChange(of: recordToDelete != nil || batchToDelete != nil || deletingBatch) { _, busy in
+            if !busy { scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: true) }
+        }
+        .onChange(of: batchSelection.isActive) { _, _ in
+            scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: false)
         }
         #endif
         #if os(iOS)
@@ -219,7 +224,7 @@ struct HistoryView: View {
                 iosBatchSelectionBar(visibleRecords: visibleRecords, generation: presentedGeneration)
             }
         }
-        .searchable(text: $search, prompt: L10n.tr("搜索文件名或目标"))
+        .searchable(text: $search, prompt: L10n.tr("搜索文件、目标或链接"))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !model.records.isEmpty || batchSelection.isActive {
@@ -255,59 +260,25 @@ struct HistoryView: View {
         .upicSensoryFeedback(.warning, trigger: deleteConfirmedRevision)
         #endif
         .disabled(deletingBatch)
-        .sheet(item: $presentation, onDismiss: {
-            #if os(macOS)
-            scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: true)
-            #endif
-        }) { item in
+        .sheet(item: $presentation, onDismiss: historySheetDismissed) { item in
             switch item {
-            case .details(let record): HistoryDetailView(model: model, record: record)
+            case .details(let record):
+                HistoryDetailView(model: model, record: record, visibleRecords: visibleRecords,
+                                  onRequirePro: { resumeProAfterDetail = true })
             case .preview(let record):
-                HistoryPreviewView(
-                    record: record,
-                    thumbnailData: historyThumbnailData(model: model, record: record),
-                    copy: { model.copy(model.output(for: record)) },
-                    copyFormatted: { format, template in
-                        model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
-                    },
-                    customTemplates: model.preferences.customOutputTemplates
-                )
+                HistoryPreviewGallery(model: model, initial: record, visibleRecords: visibleRecords) { current in
+                    pendingDetails = current
+                    presentation = nil
+                } onNavigate: { current in
+                    if !batchSelection.isActive { selectedRecordID = current.id }
+                }
             }
         }
-        .alert(L10n.tr("删除这条上传记录？"), isPresented: Binding(get: { recordToDelete != nil }, set: { if !$0 { recordToDelete = nil } })) {
-            if let intent = recordToDelete, intent.supportsRemoteDelete {
-                Button(L10n.tr("仅删除历史记录")) {
-                    #if os(iOS)
-                    deleteConfirmedRevision &+= 1
-                    #endif
-                    recordToDelete = nil
-                    Task { await model.deleteRecord(intent.record, alsoDeleteRemote: false, expectedGeneration: intent.generation) }
-                }
-                Button(L10n.tr("同时删除远端文件"), role: .destructive) {
-                    #if os(iOS)
-                    deleteConfirmedRevision &+= 1
-                    #endif
-                    recordToDelete = nil
-                    Task { await model.deleteRecord(intent.record, alsoDeleteRemote: true, expectedGeneration: intent.generation) }
-                }
-                Button(L10n.tr("取消"), role: .cancel) { recordToDelete = nil }
-            } else {
-                Button(L10n.tr("取消"), role: .cancel) { recordToDelete = nil }
-                Button(L10n.tr("删除记录"), role: .destructive) {
-                    guard let intent = recordToDelete else { return }
-                    #if os(iOS)
-                    deleteConfirmedRevision &+= 1
-                    #endif
-                    recordToDelete = nil
-                    Task { await model.deleteRecord(intent.id, expectedGeneration: intent.generation) }
-                }
-            }
-        } message: {
-            if let intent = recordToDelete, intent.supportsRemoteDelete {
-                Text(L10n.tr("会从同步的历史中移除“\(intent.filename)”。你也可以同时从存储服务中删除远端文件，此操作不可撤销。"))
-            } else {
-                Text(L10n.tr("会从同步的历史中移除“\(recordToDelete?.filename ?? "")”。存储服务中的文件不受影响。"))
-            }
+        .historyDeletionAlert($recordToDelete) { intent, remote in
+            #if os(iOS)
+            deleteConfirmedRevision &+= 1
+            #endif
+            Task { await intent.confirm(in: model, alsoDeleteRemote: remote) }
         }
         .alert(batchToDelete?.alertTitle ?? "", isPresented: Binding(
             get: { batchToDelete != nil },
@@ -322,7 +293,10 @@ struct HistoryView: View {
             Text(intent.alertMessage)
         }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentTypes: [.json], defaultFilename: "uPic-history") { result in
-            if case .failure(let error) = result {
+            switch result {
+            case .success:
+                showCopyToast(L10n.tr("已导出上传历史"))
+            case .failure(let error):
                 let cocoaError = error as NSError
                 if !(cocoaError.domain == NSCocoaErrorDomain && cocoaError.code == NSUserCancelledError) {
                     model.error = error.localizedDescription
@@ -332,7 +306,14 @@ struct HistoryView: View {
         } onCancellation: {
             exportDocument = nil
         }
+        .onAppear { isVisible = true }
+        .onChange(of: model.uploadNotice) { _, _ in
+            guard isVisible || presentation != nil else { return }
+            noticePending = model.uploadNotice != nil
+            if presentation == nil { displayUploadNotice() }
+        }
         .onDisappear {
+            isVisible = false
             copyToastTask?.cancel()
             copyToastTask = nil
             copyToast = nil
@@ -341,6 +322,9 @@ struct HistoryView: View {
             copyToastTask?.cancel(); copyToastTask = nil; copyToast = nil
             exporting = false; exportDocument = nil; presentation = nil; selectedRecordID = nil; recordToDelete = nil
             batchToDelete = nil
+            pendingDetails = nil
+            resumeProAfterDetail = false
+            noticePending = false
             deletingBatch = false
             batchSelection.exit()
             Task { await HistoryPreviewLoader.shared.clear() }
@@ -360,6 +344,11 @@ struct HistoryView: View {
             batchSelection.reconcile(with: filtered)
         }
         .onChange(of: model.records) { oldRecords, newRecords in
+            if let id = selectedRecordID, model.recordsByID[id] == nil {
+                selectedRecordID = HistoryKeyboardNavigation.selectionAfterRemoval(
+                    of: id, from: query.apply(to: oldRecords).map(\.id), remaining: Set(filtered.map(\.id))
+                )
+            }
             if !oldRecords.isEmpty && newRecords.isEmpty {
                 resetHistoryFilters()
                 batchSelection.exit()
@@ -369,6 +358,32 @@ struct HistoryView: View {
             if resolveSelectedHistoryRecord(for: query) == nil { selectedRecordID = nil }
             batchSelection.reconcile(with: filtered)
         }
+    }
+
+    private func historySheetDismissed() {
+        if let record = pendingDetails {
+            pendingDetails = nil
+            if let current = model.recordsByID[record.id] {
+                presentation = .details(current)
+                return
+            }
+        }
+        if resumeProAfterDetail {
+            resumeProAfterDetail = false
+            model.showPro = true
+            return
+        }
+        displayUploadNotice()
+        #if os(macOS)
+        scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: true)
+        #endif
+    }
+
+    private func displayUploadNotice() {
+        guard noticePending, let notice = model.uploadNotice else { return }
+        noticePending = false
+        showCopyToast(notice)
+        model.uploadNotice = nil
     }
 
     @ViewBuilder
@@ -485,7 +500,7 @@ struct HistoryView: View {
 
     private func requestBatchDeletion(_ ids: Set<UUID>, generation: UUID?) {
         guard let generation, generation == model.snapshotGeneration, batchSelection.isActive,
-              !deletingBatch, recordToDelete == nil else { return }
+              !deletingBatch, recordToDelete == nil, batchToDelete == nil, presentation == nil else { return }
         batchToDelete = HistoryBatchDeletionIntent(selectedIDs: ids, visibleRecords: filtered, generation: generation)
     }
 
@@ -522,30 +537,96 @@ struct HistoryView: View {
         .accessibilityIdentifier("history.batch.delete")
     }
 
-    @ViewBuilder private func recordDeletionMenuItem(_ record: UploadRecord, generation: UUID?) -> some View {
-        if batchSelection.isActive && batchSelection.selectedIDs.contains(record.id) {
-            Button(L10n.tr("删除所选记录"), systemImage: "trash", role: .destructive) {
-                requestBatchDeletion(batchSelection.selectedIDs, generation: generation)
-            }
+    @ViewBuilder
+    private func recordContextMenu(_ record: UploadRecord, generation: UUID?) -> some View {
+        if batchSelection.usesBatchMenu(for: record.id) {
+            batchContextMenu(batchSelection.orderedRecords(from: filtered), generation: generation)
         } else {
+            if HistoryPreviewRequest.supports(record) {
+                Button(L10n.tr("预览图片"), systemImage: "photo") {
+                    if !batchSelection.isActive { selectedRecordID = record.id }
+                    presentation = .preview(record)
+                }
+            }
+            Button(L10n.tr("查看详情"), systemImage: "info.circle") {
+                if !batchSelection.isActive { selectedRecordID = record.id }
+                presentation = .details(record)
+            }
+            Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
+                if model.copy(model.output(for: record)) {
+                    menuCopyFeedback()
+                    showCopyToast(L10n.tr("已复制 \(model.preferences.outputFormat.label)"))
+                }
+            }
+            Menu {
+                CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
+                    if copyRecord(record, format: format, customTemplate: template, label: label) { menuCopyFeedback() }
+                }
+            } label: {
+                Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+            }
+            ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
+            if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
+                Link(destination: url) { Label(L10n.tr("在浏览器中打开"), systemImage: "safari") }
+            }
+            reuploadMenu(for: record, generation: generation)
+            if !batchSelection.isActive {
+                Button(L10n.tr("选择多项"), systemImage: "checkmark.circle") {
+                    #if os(iOS)
+                    selectionFeedbackRevision &+= 1
+                    #endif
+                    batchSelection.enter(selecting: record.id)
+                }
+            }
+            Divider()
             Button(L10n.tr("删除历史记录"), systemImage: "trash", role: .destructive) {
                 requestRecordDeletion(record, generation: generation)
             }
         }
     }
 
+    private func menuCopyFeedback() {
+        #if os(iOS)
+        menuCopySuccessRevision &+= 1
+        #endif
+    }
+
+    @ViewBuilder private func batchContextMenu(_ selected: [UploadRecord], generation: UUID?) -> some View {
+        if !selected.isEmpty {
+            let links = selected.map { model.output(for: $0) }.joined(separator: "\n")
+            Button(selected.count == 1 ? L10n.tr("复制 1 个链接") : L10n.tr("复制 \(selected.count) 个链接"),
+                   systemImage: "doc.on.doc") {
+                if model.copy(links) {
+                    menuCopyFeedback()
+                    showCopyToast(selected.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selected.count) 个链接"))
+                }
+            }
+            Menu {
+                CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
+                    if copyRecords(selected, format: format, customTemplate: template, label: label) { menuCopyFeedback() }
+                }
+            } label: {
+                Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
+            }
+            ShareLink(item: links) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
+            Divider()
+            Button(L10n.tr("删除所选记录"), systemImage: "trash", role: .destructive) {
+                requestBatchDeletion(Set(selected.map(\.id)), generation: generation)
+            }
+        }
+    }
+
     private func requestRecordDeletion(_ record: UploadRecord, generation: UUID?) {
-        guard let generation, generation == model.snapshotGeneration, batchToDelete == nil, !deletingBatch else { return }
-        let pluginSupportsDelete = model.plugins.first(where: { $0.manifest.id == record.pluginID })?.manifest.supportsRemoteDelete == true
-        if !pluginSupportsDelete {
-            recordToDelete = HistoryRecordDeletionIntent(record: record, generation: generation, supportsRemoteDelete: false)
-            return
-        }
+        guard let generation, generation == model.snapshotGeneration, canPresentRecordDeletion else { return }
         Task {
-            let canDeleteRemote = await model.canDeleteRemoteObject(for: record, expectedGeneration: generation)
-            guard generation == model.snapshotGeneration, batchToDelete == nil, !deletingBatch else { return }
-            recordToDelete = HistoryRecordDeletionIntent(record: record, generation: generation, supportsRemoteDelete: canDeleteRemote)
+            guard let intent = await HistoryRecordDeletionIntent.prepare(record: record, generation: generation, model: model),
+                  canPresentRecordDeletion else { return }
+            recordToDelete = intent
         }
+    }
+
+    private var canPresentRecordDeletion: Bool {
+        recordToDelete == nil && batchToDelete == nil && presentation == nil && !deletingBatch
     }
 
     private func triggerReupload(_ record: UploadRecord, to destination: Destination, generation: UUID?) {
@@ -618,6 +699,9 @@ struct HistoryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     iosFilterBar(targets: targets)
+                    if historyOrder != .newest || (query.isFiltering && !visibleRecords.isEmpty) {
+                        HStack(spacing: 12) { filterActions(hasResults: !visibleRecords.isEmpty) }
+                    }
                     if accessibleLayout {
                         VStack(alignment: .leading, spacing: 8) {
                             iosHistoryCountLabel(visibleCount: visibleRecords.count)
@@ -644,7 +728,7 @@ struct HistoryView: View {
                         LazyVStack(spacing: 10) {
                             ForEach(visibleRecords) { record in
                                 let isSelected = batchSelection.isActive && batchSelection.selectedIDs.contains(record.id)
-                                historyRow(record)
+                                historyRow(record, generation: generation)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 12)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -660,7 +744,7 @@ struct HistoryView: View {
                                     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("history.record.\(record.id.uuidString)")
-                                    .contextMenu { iosRecordContextMenu(record, generation: generation) }
+                                    .contextMenu { recordContextMenu(record, generation: generation) }
                             }
                         }
                     }
@@ -842,7 +926,7 @@ struct HistoryView: View {
     private func iosBatchSelectionBar(visibleRecords: [UploadRecord], generation: UUID?) -> some View {
         let selectedCount = visibleRecords.reduce(0) { $0 + (batchSelection.selectedIDs.contains($1.id) ? 1 : 0) }
         let allSelected = !visibleRecords.isEmpty && selectedCount == visibleRecords.count
-        let shareProxy = selectedCount > 0 ? lazyBatchTransferable(visibleRecords: visibleRecords) : nil
+        let shareProxy = lazyBatchTransferable(visibleRecords: visibleRecords)
         return VStack(spacing: 0) {
             Divider()
             VStack(spacing: 10) {
@@ -919,23 +1003,6 @@ struct HistoryView: View {
                         copyButton
                         HStack(spacing: 10) {
                             copyAsMenu
-                            if let shareProxy {
-                                ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.body.weight(.semibold))
-                                        .frame(width: 40, height: 44)
-                                }
-                                .buttonStyle(.bordered)
-                                .accessibilityLabel(L10n.tr("分享链接"))
-                                .accessibilityIdentifier("history.batch.share")
-                            }
-                        }
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        copyButton
-                        copyAsMenu
-                        if let shareProxy {
                             ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
                                 Image(systemName: "square.and.arrow.up")
                                     .font(.body.weight(.semibold))
@@ -944,7 +1011,22 @@ struct HistoryView: View {
                             .buttonStyle(.bordered)
                             .accessibilityLabel(L10n.tr("分享链接"))
                             .accessibilityIdentifier("history.batch.share")
+                            .disabled(selectedCount == 0)
                         }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        copyButton
+                        copyAsMenu
+                        ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.body.weight(.semibold))
+                                .frame(width: 40, height: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(L10n.tr("分享链接"))
+                        .accessibilityIdentifier("history.batch.share")
+                        .disabled(selectedCount == 0)
                     }
                 }
             }
@@ -985,7 +1067,7 @@ struct HistoryView: View {
                 .accessibilityIdentifier("history.preview.\(record.id.uuidString)")
 
                 if batchSelection.isActive {
-                    selectionBadge(selected: isBatchSelected)
+                    selectionBadge(selected: isBatchSelected, onMedia: true)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .allowsHitTesting(false)
@@ -1022,7 +1104,7 @@ struct HistoryView: View {
                             Text(record.destinationName)
                                 .lineLimit(accessibleLayout ? nil : 1)
                                 .fixedSize(horizontal: false, vertical: accessibleLayout)
-                            Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                            Text(record.createdAt, format: HistoryQuery.timestampStyle(for: record.createdAt))
                                 .monospacedDigit()
                                 .lineLimit(accessibleLayout ? nil : 1)
                                 .fixedSize(horizontal: false, vertical: accessibleLayout)
@@ -1037,7 +1119,7 @@ struct HistoryView: View {
                         HStack(spacing: 4) {
                             Text(record.destinationName).lineLimit(1)
                             Text("·")
-                            Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+                            Text(record.createdAt, format: HistoryQuery.timestampStyle(for: record.createdAt))
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .layoutPriority(1)
@@ -1067,47 +1149,26 @@ struct HistoryView: View {
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: UPicTheme.tileRadius, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.record.\(record.id.uuidString)")
-        .contextMenu { iosRecordContextMenu(record, generation: generation) }
+        .contextMenu { recordContextMenu(record, generation: generation) }
     }
 
-    @ViewBuilder private func iosRecordContextMenu(_ record: UploadRecord, generation: UUID?) -> some View {
-        if HistoryPreviewRequest.supports(record) {
-            Button(L10n.tr("预览图片"), systemImage: "photo") { presentation = .preview(record) }
-        }
-        Button(L10n.tr("查看详情"), systemImage: "info.circle") { presentation = .details(record) }
-        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
-            if model.copy(model.output(for: record)) {
-                menuCopySuccessRevision &+= 1
-                showCopyToast(L10n.tr("已复制 \(model.preferences.outputFormat.label)"))
+    private func iosRowActions(_ record: UploadRecord, generation: UUID?) -> some View {
+        HStack(spacing: 0) {
+            CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
+            Button(role: .destructive) {
+                requestRecordDeletion(record, generation: generation)
+            } label: {
+                Image(systemName: "trash")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(L10n.tr("删除历史记录"))
+            .accessibilityHint(record.filename)
+            .accessibilityIdentifier("history.delete.\(record.id.uuidString)")
         }
-        Menu {
-            CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
-                if copyRecord(record, format: format, customTemplate: template, label: label) {
-                    menuCopySuccessRevision &+= 1
-                }
-            }
-        } label: {
-            Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
-        }
-        ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
-        if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
-            Link(destination: url) {
-                Label(L10n.tr("在浏览器中打开"), systemImage: "safari")
-            }
-        }
-        reuploadMenu(for: record, generation: generation)
-        if !batchSelection.isActive {
-            Button(L10n.tr("选择多项"), systemImage: "checkmark.circle") {
-                selectionFeedbackRevision &+= 1
-                batchSelection.enter(selecting: record.id)
-            }
-        }
-        Divider()
-        recordDeletionMenuItem(record, generation: generation)
     }
 
-    @ViewBuilder private func historyRow(_ record: UploadRecord) -> some View {
+    @ViewBuilder private func historyRow(_ record: UploadRecord, generation: UUID?) -> some View {
         let isSelecting = batchSelection.isActive
         let isBatchSelected = isSelecting && batchSelection.selectedIDs.contains(record.id)
         if accessibleLayout {
@@ -1130,7 +1191,7 @@ struct HistoryView: View {
                         historyFilename(record)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(record.destinationName).fixedSize(horizontal: false, vertical: true)
-                            Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                            Text(record.createdAt, format: HistoryQuery.timestampStyle(for: record.createdAt))
                                 .monospacedDigit()
                                 .fixedSize(horizontal: false, vertical: true)
                         }.font(.caption).foregroundStyle(.secondary)
@@ -1143,7 +1204,7 @@ struct HistoryView: View {
                 .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10, haptic: isSelecting ? .selection : .none))
                 .accessibilityIdentifier("history.details.\(record.id.uuidString)")
                 if !isSelecting {
-                    CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
+                    iosRowActions(record, generation: generation)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
@@ -1167,7 +1228,7 @@ struct HistoryView: View {
                             HStack(spacing: 6) {
                                 Text(record.destinationName).lineLimit(1)
                                 Text("·")
-                                Text(record.createdAt, format: .dateTime.month().day().hour().minute())
+                                Text(record.createdAt, format: HistoryQuery.timestampStyle(for: record.createdAt))
                                     .monospacedDigit()
                                     .lineLimit(1)
                                     .layoutPriority(1)
@@ -1183,7 +1244,7 @@ struct HistoryView: View {
                 .buttonStyle(UPicTactileButtonStyle(.listRow, cornerRadius: 10, haptic: isSelecting ? .selection : .none))
                 .accessibilityIdentifier("history.details.\(record.id.uuidString)")
                 if !isSelecting {
-                    CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
+                    iosRowActions(record, generation: generation)
                 }
             }
         }
@@ -1196,12 +1257,13 @@ struct HistoryView: View {
     }
     #endif
 
-    private func selectionBadge(selected: Bool) -> some View {
+    private func selectionBadge(selected: Bool, onMedia: Bool = false) -> some View {
         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
             .font(.system(size: 20, weight: .semibold))
             .symbolRenderingMode(.palette)
-            .foregroundStyle(selected ? .white : Color.white.opacity(0.92), selected ? UPicTheme.brandAzure : Color.black.opacity(0.35))
-            .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+            .foregroundStyle(selected || onMedia ? Color.white : Color.secondary, UPicTheme.brandAzure)
+            .background { if onMedia { Circle().fill(.black.opacity(0.52)) } }
+            .shadow(color: .black.opacity(onMedia ? 0.22 : 0), radius: 3, y: 1)
             .accessibilityHidden(true)
     }
 
@@ -1272,14 +1334,51 @@ struct HistoryView: View {
         }
     }
 
+    private func historyCopyProviders(in records: [UploadRecord]) -> [NSItemProvider] {
+        guard presentation == nil, recordToDelete == nil, batchToDelete == nil else { return [] }
+        let selected = batchSelection.isActive
+            ? batchSelection.orderedRecords(from: records)
+            : selectedHistoryRecord.map { [$0] } ?? []
+        let text = selected.map { model.output(for: $0) }.joined(separator: "\n")
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        showCopyToast(selected.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selected.count) 个链接"))
+        return [NSItemProvider(object: text as NSString)]
+    }
+
+    private func toggleMacRecord(_ id: UUID) {
+        if NSEvent.modifierFlags.contains(.shift) {
+            batchSelection.extend(to: id, in: filtered)
+        } else {
+            batchSelection.toggle(id)
+        }
+        historyFocus = activeHistoryFocus
+    }
+
     private func handleMacKeyPress(
         _ press: KeyPress,
         in records: [UploadRecord],
         allowsHorizontal: Bool,
         columns: Int
     ) -> KeyPress.Result {
-        guard presentation == nil,
-              press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+        guard presentation == nil, recordToDelete == nil, batchToDelete == nil,
+              !deletingBatch, !isEditingTextInWindow else { return .ignored }
+        let modifiers = press.modifiers.intersection([.command, .option, .control, .shift])
+        if batchSelection.isActive {
+            if modifiers == .command && press.characters.lowercased() == "a" {
+                batchSelection.selectAll(in: records)
+                return .handled
+            }
+            guard modifiers.isEmpty else { return .ignored }
+            switch press.key {
+            case .escape:
+                batchSelection.exit()
+                return .handled
+            case .return, .space, .upArrow, .downArrow, .leftArrow, .rightArrow, .home, .end:
+                return .handled
+            default: return .ignored
+            }
+        }
+        guard modifiers.isEmpty else { return .ignored }
         if press.key == .return || press.key == .space {
             guard press.phase == .down, let record = selectedHistoryRecord else { return .ignored }
             presentation = HistoryPreviewRequest.supports(record) ? .preview(record) : .details(record)
@@ -1319,7 +1418,8 @@ struct HistoryView: View {
         HStack(spacing: 10) {
             MacTintedBadge(symbol: "clock.fill", color: .teal, size: 24)
             Text(L10n.tr("上传历史")).font(.headline)
-            Spacer()
+            filterActions(hasResults: !visibleRecords.isEmpty)
+            Spacer(minLength: 0)
             if !model.records.isEmpty || batchSelection.isActive {
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
@@ -1352,8 +1452,8 @@ struct HistoryView: View {
                 .frame(width: 68)
                 .accessibilityIdentifier("history.layoutToggle")
             }
-            MacSearchField(text: $search, placeholder: L10n.tr("搜索文件名或目标"), identifier: "history.search", focusRequest: searchRequest)
-                .frame(width: 224, height: 28)
+            MacSearchField(text: $search, placeholder: L10n.tr("搜索文件、目标或链接"), identifier: "history.search", focusRequest: searchRequest)
+                .frame(minWidth: 146, idealWidth: 224, maxWidth: 224, minHeight: 28, maxHeight: 28)
             historyMenu(records: visibleRecords, targets: targets).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
         }
         .padding(.horizontal, MacTheme.pageHorizontalPadding)
@@ -1410,7 +1510,7 @@ struct HistoryView: View {
     private func macBatchSelectionBar(visibleRecords: [UploadRecord], generation: UUID?) -> some View {
         let selectedCount = visibleRecords.reduce(0) { $0 + (batchSelection.selectedIDs.contains($1.id) ? 1 : 0) }
         let allSelected = !visibleRecords.isEmpty && selectedCount == visibleRecords.count
-        let shareProxy = selectedCount > 0 ? lazyBatchTransferable(visibleRecords: visibleRecords) : nil
+        let shareProxy = lazyBatchTransferable(visibleRecords: visibleRecords)
         return HStack(spacing: 8) {
             MacMetadataPill(
                 text: L10n.tr("已选择 \(selectedCount) 项"),
@@ -1430,6 +1530,7 @@ struct HistoryView: View {
             .accessibilityIdentifier("history.batch.selectAll")
             Button(L10n.tr("取消全选")) {
                 batchSelection.clear()
+                scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: false)
             }
             .controlSize(.small)
             .fixedSize()
@@ -1438,16 +1539,15 @@ struct HistoryView: View {
             batchDeleteButton(generation: generation, selectedCount: selectedCount)
                 .fixedSize()
             Spacer(minLength: 4)
-            if let shareProxy {
-                ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
-                    Image(systemName: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(L10n.tr("分享链接"))
-                .accessibilityLabel(L10n.tr("分享链接"))
-                .accessibilityIdentifier("history.batch.share")
+            ShareLink(item: shareProxy, preview: SharePreview(L10n.tr("分享链接"))) {
+                Image(systemName: "square.and.arrow.up")
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(L10n.tr("分享链接"))
+            .accessibilityLabel(L10n.tr("分享链接"))
+            .accessibilityIdentifier("history.batch.share")
+            .disabled(selectedCount == 0)
             ShareCopyButton(
                 title: selectedCount == 0
                     ? L10n.tr("复制链接")
@@ -1599,14 +1699,7 @@ struct HistoryView: View {
                 handleMacKeyPress(press, in: records, allowsHorizontal: true, columns: macGridColumnCount)
             }
             .onDeleteCommand { handleDeleteCommand(generation: generation) }
-            .onCopyCommand {
-                if batchSelection.isActive {
-                    let text = batchSelection.formattedOutput(from: records) { model.output(for: $0) }
-                    return text.isEmpty ? [] : [NSItemProvider(object: text as NSString)]
-                }
-                guard let record = selectedHistoryRecord else { return [] }
-                return [NSItemProvider(object: model.output(for: record) as NSString)]
-            }
+            .onCopyCommand { historyCopyProviders(in: records) }
         }
     }
 
@@ -1618,8 +1711,7 @@ struct HistoryView: View {
             ZStack(alignment: .topTrailing) {
                 Button {
                     if batchSelection.isActive {
-                        batchSelection.toggle(record.id)
-                        historyFocus = .grid
+                        toggleMacRecord(record.id)
                     } else {
                         selectedRecordID = record.id
                         presentation = supportsPreview ? .preview(record) : .details(record)
@@ -1641,7 +1733,7 @@ struct HistoryView: View {
                 .accessibilityIdentifier("history.preview.\(record.id.uuidString)")
 
                 if batchSelection.isActive {
-                    selectionBadge(selected: isBatchSelected)
+                    selectionBadge(selected: isBatchSelected, onMedia: true)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .allowsHitTesting(false)
@@ -1668,8 +1760,7 @@ struct HistoryView: View {
             MacGridCardMetadataRegion(
                 onSingleClick: {
                     if batchSelection.isActive {
-                        batchSelection.toggle(record.id)
-                        historyFocus = .grid
+                        toggleMacRecord(record.id)
                     } else {
                         selectedRecordID = record.id
                         historyFocus = .grid
@@ -1677,8 +1768,7 @@ struct HistoryView: View {
                 },
                 onDoubleClick: {
                     if batchSelection.isActive {
-                        batchSelection.toggle(record.id)
-                        historyFocus = .grid
+                        toggleMacRecord(record.id)
                     } else {
                         selectedRecordID = record.id
                         historyFocus = .grid
@@ -1697,7 +1787,7 @@ struct HistoryView: View {
                     HStack(spacing: 4) {
                         Text(record.destinationName).lineLimit(1)
                         Text("·")
-                        Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+                        Text(record.createdAt, format: HistoryQuery.timestampStyle(for: record.createdAt))
                             .monospacedDigit()
                     }
                     .font(.caption)
@@ -1721,75 +1811,25 @@ struct HistoryView: View {
         .macHoverHighlight(radius: MacTheme.cardRadius)
         .contentShape(Rectangle())
         .contextMenu {
-            macRecordContextMenu(record, generation: generation)
+            recordContextMenu(record, generation: generation)
         }
-    }
-
-    @ViewBuilder
-    private func macRecordContextMenu(_ record: UploadRecord, generation: UUID?) -> some View {
-        if HistoryPreviewRequest.supports(record) {
-            Button(L10n.tr("预览图片"), systemImage: "photo") {
-                if !batchSelection.isActive { selectedRecordID = record.id }
-                presentation = .preview(record)
-            }
-        }
-        Button(L10n.tr("查看详情"), systemImage: "info.circle") {
-            if !batchSelection.isActive { selectedRecordID = record.id }
-            presentation = .details(record)
-        }
-        Button(L10n.tr("复制链接"), systemImage: "doc.on.doc") {
-            if model.copy(model.output(for: record)) {
-                showCopyToast(L10n.tr("已复制 \(model.preferences.outputFormat.label)"))
-            }
-        }
-        Menu {
-            CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
-                copyRecord(record, format: format, customTemplate: template, label: label)
-            }
-        } label: {
-            Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
-        }
-        ShareLink(item: model.output(for: record)) { Label(L10n.tr("分享链接"), systemImage: "square.and.arrow.up") }
-        if let url = URL(string: record.url), HistoryPreviewRequest.isPublicLink(url) {
-            Link(destination: url) {
-                Label(L10n.tr("在浏览器中打开"), systemImage: "safari")
-            }
-        }
-        reuploadMenu(for: record, generation: generation)
-        if !batchSelection.isActive {
-            Button(L10n.tr("选择多项"), systemImage: "checkmark.circle") {
-                batchSelection.enter(selecting: record.id)
-            }
-        }
-        Divider()
-        recordDeletionMenuItem(record, generation: generation)
     }
 
     private func macTable(records: [UploadRecord], generation: UUID?) -> some View {
-        ScrollViewReader { proxy in
-            Group {
+        // Keep one native table and its scroll position. In checkbox mode a native row
+        // selection is a click, never a replacement for the checked set.
+        let selection = Binding<UUID?>(
+            get: { batchSelection.isActive ? nil : selectedRecordID },
+            set: { id in
                 if batchSelection.isActive {
-                    Table(records, selection: $batchSelection.selectedIDs) {
-                        TableColumn("") { record in
-                            let selected = batchSelection.selectedIDs.contains(record.id)
-                            Button {
-                                batchSelection.toggle(record.id)
-                                historyFocus = .table
-                            } label: {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected ? UPicTheme.brandAzure : .secondary)
-                            }
-                            .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 22))
-                            .accessibilityLabel(selected ? L10n.tr("取消选择") : L10n.tr("选择"))
-                        }.width(28)
-                        macTableColumns
-                    }
+                    if let id { toggleMacRecord(id) }
                 } else {
-                    Table(records, selection: $selectedRecordID) {
-                        macTableColumns
-                    }
+                    selectedRecordID = id
                 }
             }
+        )
+        return ScrollViewReader { proxy in
+            Table(records, selection: selection) { macTableColumns }
             .alternatingRowBackgrounds(.disabled)
             .focusable()
             .focusEffectDisabled()
@@ -1801,7 +1841,7 @@ struct HistoryView: View {
             }
             .onChange(of: selectedRecordID) { _, id in
                 if let id {
-                    historyFocus = .table
+                    if presentation == nil { historyFocus = .table }
                     proxy.scrollTo(id)
                 }
             }
@@ -1809,36 +1849,12 @@ struct HistoryView: View {
                 handleMacKeyPress(press, in: records, allowsHorizontal: false, columns: 1)
             }
             .onDeleteCommand { handleDeleteCommand(generation: generation) }
-            .onCopyCommand {
-                if batchSelection.isActive {
-                    let text = batchSelection.formattedOutput(from: records) { model.output(for: $0) }
-                    return text.isEmpty ? [] : [NSItemProvider(object: text as NSString)]
-                }
-                guard let record = selectedHistoryRecord else { return [] }
-                return [NSItemProvider(object: model.output(for: record) as NSString)]
-            }
+            .onCopyCommand { historyCopyProviders(in: records) }
             .contextMenu(forSelectionType: UUID.self) { ids in
                 if ids.count > 1 {
-                    let selected = records.filter { ids.contains($0.id) }
-                    Button(L10n.tr("复制 \(selected.count) 个链接"), systemImage: "doc.on.doc") {
-                        let text = selected.map { model.output(for: $0) }.joined(separator: "\n")
-                        if model.copy(text) {
-                            showCopyToast(selected.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(selected.count) 个链接"))
-                        }
-                    }
-                    Menu {
-                        CopyAsMenuItems(customTemplates: model.preferences.customOutputTemplates) { format, template, label in
-                            copyRecords(selected, format: format, customTemplate: template, label: label)
-                        }
-                    } label: {
-                        Label(L10n.tr("复制为"), systemImage: "doc.on.clipboard")
-                    }
-                    Divider()
-                    Button(L10n.tr("删除所选记录"), systemImage: "trash", role: .destructive) {
-                        requestBatchDeletion(ids, generation: generation)
-                    }
+                    batchContextMenu(records.filter { ids.contains($0.id) }, generation: generation)
                 } else if let id = ids.first, let record = model.recordsByID[id] ?? records.first(where: { $0.id == id }) {
-                    macRecordContextMenu(record, generation: generation)
+                    recordContextMenu(record, generation: generation)
                 }
             } primaryAction: { ids in
                 if !batchSelection.isActive, let id = ids.first, let record = model.recordsByID[id] ?? records.first(where: { $0.id == id }) {
@@ -1853,7 +1869,23 @@ struct HistoryView: View {
     private var macTableColumns: some TableColumnContent<UploadRecord, Never> {
         TableColumn(L10n.tr("文件")) { record in
             HStack(spacing: 10) {
-                historyThumbnailButton(record)
+                if batchSelection.isActive {
+                    let selected = batchSelection.selectedIDs.contains(record.id)
+                    selectionBadge(selected: selected)
+                        .accessibilityRepresentation {
+                            Toggle(record.filename, isOn: Binding(
+                                get: { batchSelection.selectedIDs.contains(record.id) },
+                                set: { checked in
+                                    if checked != batchSelection.selectedIDs.contains(record.id) { toggleMacRecord(record.id) }
+                                }
+                            ))
+                        }
+                    ThumbnailView(model: model, record: record, maxPixelSize: 120)
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                } else {
+                    historyThumbnailButton(record)
+                }
                 Text(record.filename).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     .help(record.filename)
                     .accessibilityIdentifier("history.record.\(record.id.uuidString)")
@@ -1870,6 +1902,7 @@ struct HistoryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 46)
             .contentShape(Rectangle())
+            .accessibilityAddTraits(batchSelection.selectedIDs.contains(record.id) ? .isSelected : [])
             .id(record.id)
         }.width(min: 220, ideal: 340)
         TableColumn(L10n.tr("上传到")) { record in
@@ -1878,14 +1911,16 @@ struct HistoryView: View {
                 .contentShape(Rectangle())
         }.width(min: 90, ideal: 120, max: 160)
         TableColumn(L10n.tr("上传时间")) { record in
-            Text(record.createdAt, format: .dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+            Text(record.createdAt, format: HistoryQuery.timestampStyle(for: record.createdAt))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-        }.width(min: 136, ideal: 148)
+        }.width(min: 148, ideal: 168)
         TableColumn("") { record in
-            CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
+            if !batchSelection.isActive {
+                CopyLinkButton(filename: record.filename) { model.copy(model.output(for: record)) }
+            }
         }.width(42)
     }
     #endif
@@ -1911,7 +1946,7 @@ struct HistoryView: View {
                 selectionFeedbackRevision &+= 1
                 #endif
                 if batchSelection.isActive { batchSelection.exit() }
-                else { batchSelection.enter() }
+                else { batchSelection.enter(selecting: selectedRecordID) }
             }.disabled(records.isEmpty && !batchSelection.isActive)
             Button(query.isFiltering ? L10n.tr("复制当前列表链接") : L10n.tr("复制全部链接"), systemImage: "doc.on.doc") {
                 let text = records.map { model.output(for: $0) }.joined(separator: "\n")
@@ -1936,12 +1971,127 @@ struct HistoryView: View {
             .accessibilityIdentifier("history.actions")
     }
 
+    @ViewBuilder private func filterActions(hasResults: Bool) -> some View {
+        if query.isFiltering && hasResults {
+            Button(L10n.tr("重置筛选")) {
+                resetHistoryFilters()
+                #if os(macOS)
+                scheduleHistoryFocus(activeHistoryFocus, preserveTextEditing: false)
+                #endif
+            }
+            .controlSize(.small)
+            .fixedSize()
+            .accessibilityIdentifier("history.filter.reset")
+        }
+        if historyOrder != .newest {
+            Label(historyOrder.label, systemImage: "arrow.up.arrow.down")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityIdentifier("history.sort.active")
+        }
+    }
+
     private func resetHistoryFilters() { search = ""; historyDestinationID = nil; historyFileType = .all }
+}
+
+private extension View {
+    func historyDeletionAlert(_ intent: Binding<HistoryRecordDeletionIntent?>,
+                              confirm: @escaping (HistoryRecordDeletionIntent, Bool) -> Void) -> some View {
+        alert(L10n.tr("删除这条上传记录？"), isPresented: Binding(
+            get: { intent.wrappedValue != nil }, set: { if !$0 { intent.wrappedValue = nil } }
+        ), presenting: intent.wrappedValue) { request in
+            if request.supportsRemoteDelete {
+                Button(L10n.tr("仅删除历史记录")) { confirm(request, false) }
+                Button(L10n.tr("同时删除远端文件"), role: .destructive) { confirm(request, true) }
+            } else {
+                Button(L10n.tr("删除记录"), role: .destructive) { confirm(request, false) }
+            }
+            Button(L10n.tr("取消"), role: .cancel) {}
+        } message: { request in
+            Text(request.alertMessage)
+        }
+    }
+}
+
+private struct HistoryErrorPresenter: ViewModifier {
+    let model: AppModel
+    var enabled = true
+    @State private var registeredErrorPresenter = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard !registeredErrorPresenter else { return }
+                registeredErrorPresenter = true
+                model.modalErrorPresenterCount += 1
+            }
+            .onDisappear {
+                guard registeredErrorPresenter else { return }
+                registeredErrorPresenter = false
+                model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+            }
+            .alert(L10n.tr("未能完成操作"), isPresented: Binding(
+                get: { registeredErrorPresenter && enabled && model.error != nil },
+                set: { if !$0 && enabled { model.error = nil } }
+            )) {
+                Button(L10n.tr("好"), role: .cancel) { model.error = nil }
+            } message: {
+                Text(model.error ?? "")
+            }
+    }
+}
+
+private struct HistoryPreviewGallery: View {
+    let model: AppModel
+    let initial: UploadRecord
+    let visibleRecords: [UploadRecord]
+    let onDetails: (UploadRecord) -> Void
+    var onNavigate: (UploadRecord) -> Void = { _ in }
+    @State private var current: UploadRecord?
+
+    var body: some View {
+        let record = current ?? initial
+        let neighbors = HistoryPreviewRequest.neighbors(of: record.id, in: visibleRecords)
+        HistoryPreviewView(
+            record: record,
+            thumbnailData: historyThumbnailData(model: model, record: record),
+            copy: { model.copy(model.output(for: record)) },
+            copyFormatted: { format, template in
+                model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
+            },
+            customTemplates: model.preferences.customOutputTemplates,
+            output: model.output(for: record),
+            previous: navigation(to: neighbors.previous),
+            next: navigation(to: neighbors.next),
+            showDetails: { onDetails(record) }
+        )
+        .id(record.id)
+        .modifier(HistoryErrorPresenter(model: model))
+    }
+
+    private func navigation(to record: UploadRecord?) -> (() -> Void)? {
+        guard let record else { return nil }
+        return {
+            current = record
+            onNavigate(record)
+        }
+    }
 }
 
 struct HistoryDetailView: View {
     let model: AppModel
-    let record: UploadRecord
+    @State private var record: UploadRecord
+    let visibleRecords: [UploadRecord]
+    let onRequirePro: (() -> Void)?
+
+    init(model: AppModel, record: UploadRecord, visibleRecords: [UploadRecord] = [], onRequirePro: (() -> Void)? = nil) {
+        self.model = model
+        self._record = State(initialValue: record)
+        self.visibleRecords = visibleRecords
+        self.onRequirePro = onRequirePro
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
@@ -1950,8 +2100,10 @@ struct HistoryDetailView: View {
     #endif
     @State private var showingPreview = false
     @State private var reuploading = false
-    @State private var reuploadError: String?
-    @State private var registeredErrorPresenter = false
+    @State private var isMounted = true
+    @State private var recordToDelete: HistoryRecordDeletionIntent?
+    @State private var deleting = false
+    @State private var resumeProOnDisappear = false
     #if os(iOS)
     @State private var copiedAs = false
     @State private var copyAsRevision = 0
@@ -1969,17 +2121,30 @@ struct HistoryDetailView: View {
         reuploadRevision &+= 1
         #endif
         reuploading = true
-        reuploadError = nil
-        model.error = nil
+        let requested = record
         Task {
             defer { reuploading = false }
-            let ids = await model.reupload(record, to: destination, expectedGeneration: generation)
-            if !ids.isEmpty || model.showPro {
+            let ids = await model.reupload(requested, to: destination, expectedGeneration: generation)
+            guard isMounted, model.snapshotGeneration == generation else { return }
+            if model.showPro {
+                model.showPro = false
+                if let onRequirePro { onRequirePro() }
+                else { resumeProOnDisappear = true }
                 dismiss()
-            } else if let error = model.error {
-                model.error = nil
-                reuploadError = error
+            } else if !ids.isEmpty {
+                dismiss()
             }
+        }
+    }
+
+    private func requestDeletion() {
+        guard let generation = model.snapshotGeneration, recordToDelete == nil, !deleting, !reuploading else { return }
+        let requested = record
+        Task {
+            guard let intent = await HistoryRecordDeletionIntent.prepare(record: requested, generation: generation, model: model),
+                  isMounted, !showingPreview, record.id == requested.id, recordToDelete == nil,
+                  !deleting, !reuploading else { return }
+            recordToDelete = intent
         }
     }
 
@@ -1999,7 +2164,8 @@ struct HistoryDetailView: View {
                                  },
                                  customTemplates: model.preferences.customOutputTemplates,
                                  close: { dismiss() },
-                                 thumbnailData: historyThumbnailData(model: model, record: record)) {
+                                 delete: canDelete ? { requestDeletion() } : nil,
+                                 preview: { showingPreview = true }) {
                 ThumbnailView(model: model, record: record, maxPixelSize: 360)
             }
             #else
@@ -2025,17 +2191,6 @@ struct HistoryDetailView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingPreview) {
-                HistoryPreviewView(
-                    record: record,
-                    thumbnailData: historyThumbnailData(model: model, record: record),
-                    copy: { model.copy(model.output(for: record)) },
-                    copyFormatted: { format, template in
-                        model.copy(HistoryCopyFormatting.render(record: record, format: format, customTemplate: template, model: model))
-                    },
-                    customTemplates: model.preferences.customOutputTemplates
-                )
-            }
             .task(id: copyAsRevision) {
                 guard copiedAs else { return }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -2043,22 +2198,36 @@ struct HistoryDetailView: View {
             }
             #endif
         }
-        .onAppear {
-            guard !registeredErrorPresenter else { return }
-            registeredErrorPresenter = true
-            model.modalErrorPresenterCount += 1
+        .disabled(deleting)
+        .sheet(isPresented: $showingPreview) {
+            HistoryPreviewGallery(model: model, initial: record, visibleRecords: visibleRecords, onDetails: { current in
+                record = current
+                showingPreview = false
+            })
         }
+        .onAppear { isMounted = true }
         .onDisappear {
-            guard registeredErrorPresenter else { return }
-            registeredErrorPresenter = false
-            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+            isMounted = false
+            if resumeProOnDisappear {
+                resumeProOnDisappear = false
+                model.showPro = true
+            }
         }
-        .alert(L10n.tr("未能完成操作"), isPresented: Binding(get: { reuploadError != nil }, set: { if !$0 { reuploadError = nil } })) {
-            Button(L10n.tr("好"), role: .cancel) { reuploadError = nil }
-        } message: {
-            Text(reuploadError ?? "")
+        .onChange(of: model.snapshotGeneration) { _, _ in dismiss() }
+        .modifier(HistoryErrorPresenter(model: model, enabled: !showingPreview && recordToDelete == nil))
+        .historyDeletionAlert($recordToDelete) { intent, remote in
+            deleting = true
+            Task {
+                defer { deleting = false }
+                await intent.confirm(in: model, alsoDeleteRemote: remote)
+                guard isMounted, model.snapshotGeneration == intent.generation,
+                      model.recordsByID[intent.id] == nil else { return }
+                dismiss()
+            }
         }
     }
+
+    private var canDelete: Bool { model.recordsByID[record.id] == record }
 
     #if os(iOS)
     private var iosHeroCard: some View {
@@ -2229,7 +2398,7 @@ struct HistoryDetailView: View {
                 }
             }
 
-            Text(record.url)
+            Text(model.output(for: record))
                 .font(.callout.monospaced())
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
@@ -2359,6 +2528,14 @@ struct HistoryDetailView: View {
                 .disabled(reuploading)
                 .upicSensoryFeedback(.lightImpact, trigger: reuploadRevision)
                 .accessibilityIdentifier("history.detail.reupload")
+            }
+            if canDelete {
+                Button(role: .destructive, action: requestDeletion) {
+                    Label(L10n.tr("删除历史记录"), systemImage: "trash")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .disabled(reuploading)
+                .accessibilityIdentifier("history.detail.delete")
             }
         }
     }
@@ -2542,7 +2719,7 @@ struct ThumbnailView: View {
     }
 
     private var placeholder: some View {
-        Image(systemName: record.mimeType.hasPrefix("image/") ? "photo" : record.mimeType.hasPrefix("video/") ? "film" : "doc")
+        Image(systemName: HistoryQuery.FileTypeFilter.category(for: record).symbol)
             .font(.system(size: 18, weight: .regular)).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.secondary.opacity(0.08))

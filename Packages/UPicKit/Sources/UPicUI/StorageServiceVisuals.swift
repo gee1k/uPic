@@ -246,11 +246,10 @@ struct StorageService: Identifiable, Hashable, Sendable {
         if let host = Self.configuredHost(from: destination.configuration["domain"]) {
             return matchesServiceName ? host : "\(name) · \(host)"
         }
-        if matchesServiceName,
-           let host = Self.configuredHost(from: destination.configuration["endpoint"]) {
-            return host
+        if let host = Self.configuredHost(from: destination.configuration["endpoint"]) {
+            return matchesServiceName ? host : "\(name) · \(host)"
         }
-        return name
+        return matchesServiceName ? state.label : name
     }
 }
 
@@ -334,8 +333,14 @@ enum DestinationFieldPolicy {
             } else if field.id == "region" && service?.id == "r2" && values["region"] == "auto" {
                 return false
             }
+            if service?.pluginID == "app.upic.custom-http", values["bodyMode"] == "binary",
+               field.id == "fileField" || field.id == "extraFieldsJSON" {
+                return false
+            }
             if service?.pluginID == "app.upic.imgur" {
                 let albumMode = values["albumMode"] ?? "none"
+                if albumMode == "title", (values["authMode"] ?? "clientID") == "clientID",
+                   field.id == "album" || field.id == "albumPrivacy" { return false }
                 if field.id == "album" {
                     return albumMode == "id" || albumMode == "title"
                 }

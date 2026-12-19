@@ -17,6 +17,29 @@ struct HistoryRecordDeletionIntent {
         self.generation = generation
         self.supportsRemoteDelete = supportsRemoteDelete
     }
+
+    @MainActor
+    static func prepare(record: UploadRecord, generation: UUID, model: AppModel) async -> Self? {
+        guard model.snapshotGeneration == generation, model.recordsByID[record.id] == record else { return nil }
+        let supportsDelete = model.plugins.first { $0.manifest.id == record.pluginID }?.manifest.supportsRemoteDelete == true
+        let canDeleteRemote = supportsDelete
+            ? await model.canDeleteRemoteObject(for: record, expectedGeneration: generation) : false
+        guard !Task.isCancelled, model.snapshotGeneration == generation,
+              model.recordsByID[record.id] == record else { return nil }
+        return Self(record: record, generation: generation, supportsRemoteDelete: canDeleteRemote)
+    }
+
+    var alertMessage: String {
+        supportsRemoteDelete
+            ? L10n.tr("会从同步的历史中移除“\(filename)”。你也可以同时从存储服务中删除远端文件，此操作不可撤销。")
+            : L10n.tr("会从同步的历史中移除“\(filename)”。存储服务中的文件不受影响。")
+    }
+
+    @MainActor
+    func confirm(in model: AppModel, alsoDeleteRemote: Bool) async {
+        guard !alsoDeleteRemote || supportsRemoteDelete else { return }
+        await model.deleteRecord(record, alsoDeleteRemote: alsoDeleteRemote, expectedGeneration: generation)
+    }
 }
 
 /// Freeze only the visible selection when presenting the confirmation.

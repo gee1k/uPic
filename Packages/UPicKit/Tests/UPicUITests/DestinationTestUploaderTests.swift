@@ -376,7 +376,8 @@ struct DestinationTestUploaderTests {
         #expect(outcome.remoteID == "sha-test-123")
         #expect(outcome.objectKey.hasPrefix("upic-test-"))
         #expect(outcome.objectKey.hasSuffix(".png"))
-        #expect(outcome.statusMessage == L10n.tr("测试上传成功，已自动清理测试文件。"))
+        #expect(outcome.statusMessage.hasPrefix(L10n.tr("测试上传成功，已自动清理测试文件。")))
+        #expect(outcome.statusMessage.contains(outcome.displayURL))
 
         let events = try await server.events()
         #expect(events.count == 2)
@@ -550,6 +551,7 @@ struct DestinationTestUploaderTests {
             return
         }
         #expect(reason.contains("HTTP 403"))
+        #expect(outcome.statusMessage.contains(reason))
         #expect(outcome.statusMessage.contains(outcome.displayURL))
     }
 

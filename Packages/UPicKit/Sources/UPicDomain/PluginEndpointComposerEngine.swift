@@ -138,7 +138,8 @@ public enum PluginEndpointComposerEngine {
     public static func compose(
         composer: PluginEndpointComposer,
         partValues: [String: String],
-        fieldValues: [String: String]
+        fieldValues: [String: String],
+        fieldLabels: [String: String] = [:]
     ) throws -> String {
         switch composer.mode {
         case .appendPath:
@@ -166,7 +167,7 @@ public enum PluginEndpointComposerEngine {
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 let inferredPattern: PluginEndpointComposer.PartPattern? = part?.pattern
                     ?? (id == "bucket" ? .bucket : id == "region" ? .region : nil)
-                let label = part?.label ?? id
+                let label = part?.label ?? fieldLabels[id] ?? id
                 let normalized = try validateValue(trimmed, id: id, label: label, pattern: inferredPattern)
                 resolved[id] = normalized
             }

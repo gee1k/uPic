@@ -13,7 +13,7 @@ import UPicUI
     static let shared = UPicWidgetSnapshotPublisher()
 
     private struct Fingerprint: Equatable {
-        let generation: UUID?
+        let generation: UUID
         let defaultDestinationName: String?
         let outputFormat: OutputFormat
         let outputTemplate: String
@@ -42,7 +42,11 @@ import UPicUI
     private init() {}
 
     func publish(from model: AppModel, force: Bool = false) {
-        let generation = model.snapshotGeneration
+        guard let generation = model.snapshotGeneration else { return }
+        publish(from: model, generation: generation, force: force)
+    }
+
+    private func publish(from model: AppModel, generation: UUID, force: Bool) {
         let snapshot = model.snapshot
         let defaultDestinationName = snapshot.destinations
             .first(where: { $0.id == snapshot.preferences.defaultDestinationID })?.name
@@ -136,7 +140,8 @@ import UPicUI
     }
 
     func publishAndWait(from model: AppModel, force: Bool = false) async {
-        publish(from: model, force: force)
+        guard let generation = model.snapshotGeneration else { return }
+        publish(from: model, generation: generation, force: force)
         if let task = publishTask {
             await withTaskCancellationHandler {
                 await task.value
@@ -162,7 +167,7 @@ import UPicUI
         defaultDestinationName: String?,
         outputFormatCode: String,
         store: LibraryStore,
-        generation: UUID?,
+        generation: UUID,
         cachedSignatures: [String: ThumbnailSignature],
         forceReload: Bool
     ) async -> [String: ThumbnailSignature]? {
@@ -175,7 +180,7 @@ import UPicUI
             guard !Task.isCancelled else { return nil }
             let record = entry.record
             var widgetThumbName: String?
-            if let sourceThumbName = record.thumbnailName, let generation {
+            if let sourceThumbName = record.thumbnailName {
                 let candidateName = "\(record.id.uuidString.lowercased()).jpg"
                 let signature = ThumbnailSignature(
                     generation: generation,

@@ -55,3 +55,6 @@
 "获取 ${record} 的链接" = "Get Link for ${record}";
 "获取 uPic 中已配置的上传目标列表。" = "Return the list of configured destinations in uPic.";
 "获取历史链接" = "Get History Link";
+"文件名" = "Filename";
+"上传时间" = "Upload Date";
+"存储服务" = "Storage Service";

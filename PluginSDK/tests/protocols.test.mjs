@@ -858,3 +858,75 @@ test('official plugins allow HTTP public URLs independently of their upload sche
     'http://img.example.com:8080/a.png',
   );
 });
+
+test('bracketed IPv6 endpoints preserve authority, signed queries and root array responses', async () => {
+  const plugin = await load('custom-http');
+  const ctx = context();
+  for (const host of ['[::1]:9000', '[2001:db8::1]', '[::ffff:192.0.2.1]', '[1:2:3:4:5:6:7:8]']) {
+    const base = 'http://' + host + '/bucket';
+    assert.equal(sdk.endpoint(base).host, host);
+    assert.equal(sdk.target(base, 'a b').url, base + '/a%20b');
+    ctx.config.endpoint = base + '?signed=a%2Bb';
+    const prepared = plugin.prepareUpload(ctx);
+    assert.equal(prepared.url, ctx.config.endpoint);
+    for (const path of ['$[0].src', '[0].src']) {
+      ctx.config.responseURLTemplate = path;
+      const reply = response([{ src: prepared.url }]);
+      assert.equal(plugin.finishUpload({ ...ctx, prepared, response: reply }).url, prepared.url);
+    }
+  }
+  for (const host of ['::1', '[::1]:0', '[::1]:65536', '[::1]:', '[:::]', '[foo]', '[::1::2]',
+    '[1:2:3]', '[1:2:3:4:5:6:7:8::]', '[::ffff:256.1.1.1]', 'user@[::1]', '[::1]evil']) {
+    ctx.config.endpoint = 'https://' + host + '/upload';
+    assert.throws(() => sdk.endpoint(ctx.config.endpoint), undefined, host);
+    assert.throws(() => plugin.prepareUpload(ctx), undefined, host);
+  }
+  for (const reply of [response('null'), response('1'), response('SECRET'), response([], 403)]) {
+    assert.throws(() => plugin.finishUpload({ ...ctx, response: reply }), error => !error.message.includes('SECRET'));
+  }
+});
+
+test('regional Qiniu delete signs the selected RS host and never derives one from a custom domain', async () => {
+  const plugin = await load('qiniu');
+  for (const [upload, rs] of [['upload-z1.qiniup.com', 'rs-z1'], ['upload-ap-southeast-2.qiniup.com', 'rs-ap-southeast-2'],
+    ['upload.qiniup.com', 'rs'], ['upload-z0.qiniup.com', 'rs'], ['upload-z2.qiniup.com.example', 'rs']]) {
+    const ctx = deleteContext();
+    ctx.config.endpoint = 'https://' + upload;
+    const request = plugin.prepareDelete(ctx);
+    const host = rs + '.qiniuapi.com';
+    assert.equal(request.headers.Host, host);
+    assert.equal(new URL(request.url).host, host);
+    assert.equal(request.headers.Authorization, qiniuSigning.manageToken(ctx.secrets.accessKey, ctx.secrets.secretKey,
+      { method: 'POST', host, path: new URL(request.url).pathname }));
+  }
+});
+
+test('pasted single-line API credentials are trimmed before use', async () => {
+  for (const name of ['s3', 'oss', 'cos', 'qiniu', 'imgur', 'github', 'lsky']) {
+    const plugin = await load(name);
+    const ctx = context();
+    ctx.secrets.sessionToken = 'temporary';
+    const clean = plain(plugin.prepareUpload(ctx));
+    ctx.secrets.token = 'Bearer ' + ctx.secrets.token;
+    for (const key of Object.keys(ctx.secrets)) ctx.secrets[key] = '  ' + ctx.secrets[key] + '\n';
+    assert.deepEqual(plain(plugin.prepareUpload(ctx)), clean, name);
+  }
+});
+
+test('S3 and COS sign IPv6 authorities while leaving the Host header to the HTTP client', async () => {
+  for (const name of ['s3', 'cos']) {
+    const plugin = await load(name);
+    const ctx = context();
+    ctx.config.endpoint = 'http://[::1]:9000';
+    const put = plugin.prepareUpload(ctx);
+    const deletion = plugin.prepareDelete(deleteContext({ config: ctx.config }));
+    for (const request of [put, deletion]) {
+      assert.equal(request.headers.host, undefined);
+      assert.equal(new URL(request.url).host, '[::1]:9000');
+      assert.match(request.headers.authorization, /host/);
+    }
+    ctx.config.endpoint = 'http://[::1]:9001';
+    assert.notEqual(plugin.prepareUpload(ctx).headers.authorization, put.headers.authorization);
+    assert.notEqual(plugin.prepareDelete(deleteContext({ config: ctx.config })).headers.authorization, deletion.headers.authorization);
+  }
+});

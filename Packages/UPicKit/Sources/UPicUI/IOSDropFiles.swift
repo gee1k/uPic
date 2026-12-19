@@ -30,6 +30,7 @@ import UPicPlugins
     public enum FailureReason: Sendable, Equatable {
         case unsupported
         case unreadable
+        case directory
     }
 
     /// Index refers to the original drag order, including unsupported items.
@@ -168,7 +169,9 @@ import UPicPlugins
             if let representation = representation(for: provider) {
                 do { files.append(try await receive(provider, representation: representation, root: root)) }
                 catch is CancellationError { throw CancellationError() }
-                catch {
+                catch SharedFileCopy.CopyError.directory {
+                    failures.append(Failure(index: index, reason: .directory))
+                } catch {
                     try Task.checkCancellation()
                     failures.append(Failure(index: index, reason: .unreadable))
                 }
@@ -183,12 +186,8 @@ import UPicPlugins
     /// Removes only uPic-owned temporary roots, never the dragged originals.
     public static func cleanUp(_ batch: Batch) { SharedFiles.cleanUp(batch.files) }
 
-    private enum Representation {
-        case fileURL
-        case bytes(String)
-    }
-
     static func isPluginPackageProvider(_ provider: NSItemProvider) -> Bool {
+        guard !provider.hasItemConformingToTypeIdentifier(UTType.directory.identifier) else { return false }
         if provider.hasItemConformingToTypeIdentifier(UTType.upicPluginIdentifier) {
             return true
         }
@@ -200,30 +199,16 @@ import UPicPlugins
         return false
     }
 
-    private static func representation(for provider: NSItemProvider) -> Representation? {
-        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return .fileURL }
-        if provider.hasItemConformingToTypeIdentifier(UTType.upicPluginIdentifier) {
+    private static func representation(for provider: NSItemProvider) -> SharedFiles.Representation? {
+        if provider.hasItemConformingToTypeIdentifier(UTType.upicPluginIdentifier),
+           !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+           !provider.hasItemConformingToTypeIdentifier(UTType.directory.identifier) {
             return .bytes(UTType.upicPluginIdentifier)
         }
-        let hasWebURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
-        let candidates = provider.registeredTypeIdentifiers.compactMap { identifier -> UTType? in
-            guard let type = UTType(identifier), type.conforms(to: .data),
-                  !type.conforms(to: .url), !type.conforms(to: .directory),
-                  // Browser link providers may advertise a title/plain-text
-                  // alternative. It is not an uploaded document representation.
-                  !(hasWebURL && (type.conforms(to: .text) || type == .data)) else { return nil }
-            return type
-        }
-        // Prefer concrete media to an abstract image/data representation. Keep
-        // the provider's preference order among equally specific formats; never
-        // request an implicit JPEG conversion when HEIC or PNG is available.
-        let media = candidates.filter { $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .audio) }
-        let type = media.first { $0.preferredFilenameExtension != nil }
-            ?? media.first ?? candidates.first { $0 != .data } ?? candidates.first
-        return type.map { .bytes($0.identifier) }
+        return SharedFiles.representation(for: provider)
     }
 
-    private static func receive(_ provider: NSItemProvider, representation: Representation, root: URL) async throws -> URL {
+    private static func receive(_ provider: NSItemProvider, representation: SharedFiles.Representation, root: URL) async throws -> URL {
         let suggestedName: String?
         if case .bytes(let type) = representation, type == UTType.upicPluginIdentifier {
             if let existing = provider.suggestedName,
@@ -238,72 +223,10 @@ import UPicPlugins
         } else {
             suggestedName = provider.suggestedName
         }
-        switch representation {
-        case .fileURL:
-            return try await request { request in
-                let completion: @Sendable (URL?, (any Error)?) -> Void = { source, error in
-                    request.receive {
-                        if let error { throw error }
-                        guard let source else { throw ReceiveError.unavailable }
-                        return try SharedFileCopy.copy(source, to: root, suggestedName: suggestedName,
-                            type: UTType.fileURL.identifier, prefersSourceName: true,
-                            checkCancellation: request.checkCancellation)
-                    }
-                }
-                if provider.canLoadObject(ofClass: NSURL.self) {
-                    request.setProgress(provider.loadObject(ofClass: NSURL.self) { item, error in
-                        completion(item as? URL, error)
-                    })
-                } else {
-                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, error in
-                        let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
-                        completion(url, error)
-                    }
-                }
-            }
-        case .bytes(let type):
-            do {
-                return try await request { request in
-                    request.setProgress(provider.loadFileRepresentation(forTypeIdentifier: type) { source, error in
-                        request.receive {
-                            guard error == nil, let source else { throw ReceiveError.unavailable }
-                            // A copy error is not a coercion error. Do not use a
-                            // fallback to bypass rejected folders or symlinks.
-                            return try SharedFileCopy.copy(source, to: root, suggestedName: suggestedName,
-                                type: type, prefersSourceName: false, checkCancellation: request.checkCancellation)
-                        }
-                    })
-                }
-            } catch ReceiveError.unavailable {
-                try Task.checkCancellation()
-                // Some UIKit providers vend bytes but no file representation.
-                // Only ask for the same selected type; no UIImage decoding or
-                // re-encoding, and no remote URL fallback.
-                return try await request { request in
-                    request.setProgress(provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
-                        request.receive {
-                            if let error { throw error }
-                            guard let data else { throw ReceiveError.unavailable }
-                            return try SharedFileCopy.write(data, to: root, suggestedName: suggestedName,
-                                                           type: type, checkCancellation: request.checkCancellation)
-                        }
-                    })
-                }
-            }
-        }
+        return try await SharedFiles.receive(provider, representation: representation, root: root, suggestedName: suggestedName)
     }
 
     private enum ReceiveError: Error { case unavailable }
-
-    private static func request(_ start: (SharedFileRequest) -> Void) async throws -> URL {
-        let request = SharedFileRequest()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                guard request.begin(continuation) else { return }
-                start(request)
-            }
-        } onCancel: { request.cancel() }
-    }
 }
 
 /// Coordinates app-wide iOS drag-and-drop across all tabs while preserving the
@@ -428,7 +351,9 @@ final class IOSAppDropCoordinator {
                     return
                 }
                 guard !batch.files.isEmpty else {
-                    model.error = L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
+                    model.error = batch.failures.contains { $0.reason == .directory }
+                        ? L10n.tr("请选择文件，暂不支持上传文件夹或符号链接。")
+                        : L10n.tr("无法读取拖入的文件，请重新拖入或使用选择文件。")
                     return
                 }
                 let (pluginFiles, uploadFiles) = IOSDropFiles.partitionReceivedFiles(batch.files)

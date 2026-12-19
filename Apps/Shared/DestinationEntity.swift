@@ -11,8 +11,14 @@ struct DestinationEntity: AppEntity {
     static let defaultQuery = DestinationEntityQuery()
 
     let id: UUID
-    let name: String
-    let serviceName: String
+    @Property(title: "目标名称") var name: String
+    @Property(title: "存储服务") var serviceName: String
+
+    init(id: UUID, name: String, serviceName: String) {
+        self.id = id
+        self.name = name
+        self.serviceName = serviceName
+    }
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(name)", subtitle: "\(serviceName)")

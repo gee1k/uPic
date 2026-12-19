@@ -4,7 +4,8 @@
   "publisher": "uPic",
   "entry": "plugin.js",
   "allowedHosts": [
-    "rs.qiniuapi.com"
+    "rs.qiniuapi.com",
+    "*.qiniuapi.com"
   ],
   "endpointFields": [
     "endpoint"

@@ -146,10 +146,17 @@ public struct RootView: View {
             model.isPluginsTabSelected = (current == .plugins)
         }
         .onChange(of: model.showHistorySearch, initial: true) { _, requested in
-            if requested {
-                page = .history
+            guard requested else { return }
+            model.showHistorySearch = false
+            if page == .history {
                 historySearchRequest += 1
-                model.showHistorySearch = false
+            } else {
+                page = .history
+                // Let AppKit install the tab and restore its responder first.
+                DispatchQueue.main.async {
+                    guard page == .history else { return }
+                    historySearchRequest += 1
+                }
             }
         }
         #endif
@@ -579,6 +586,7 @@ struct MacSearchField: NSViewRepresentable {
         if field.stringValue != text { field.stringValue = text }
         field.placeholderString = placeholder
         field.isEnabled = context.environment.isEnabled
+        field.returnsToHistory = identifier == "history.search"
         field.setAccessibilityLabel(placeholder)
         field.setAccessibilityIdentifier(identifier)
         if context.coordinator.lastFocusRequest != focusRequest {
@@ -594,7 +602,18 @@ struct MacSearchField: NSViewRepresentable {
     }
 
     final class SearchField: NSSearchField {
+        var returnsToHistory = false
         private var needsSearchFocus = false
+        private weak var previousResult: NSView?
+        private func rememberResults() {
+            guard returnsToHistory, let current = window?.firstResponder as? NSView,
+                  current !== self, !(current is NSTextView) else { return }
+            previousResult = current
+        }
+        override func mouseDown(with event: NSEvent) {
+            rememberResults()
+            super.mouseDown(with: event)
+        }
         func requestSearchFocus() {
             needsSearchFocus = true
             focusIfAttached()
@@ -603,13 +622,28 @@ struct MacSearchField: NSViewRepresentable {
             super.viewDidMoveToWindow()
             focusIfAttached()
         }
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            focusIfAttached()
+        }
         private func focusIfAttached() {
             guard needsSearchFocus, window != nil else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.needsSearchFocus, let window = self.window else { return }
-                self.needsSearchFocus = false
-                window.makeFirstResponder(self)
+                guard let self, self.needsSearchFocus, !self.isHiddenOrHasHiddenAncestor,
+                      let window = self.window else { return }
+                self.rememberResults()
+                if window.makeFirstResponder(self), self.currentEditor() != nil { self.needsSearchFocus = false }
             }
+        }
+
+        func returnToResults() {
+            needsSearchFocus = false
+            guard let window else { return }
+            if let previousResult, previousResult.window === window, previousResult.acceptsFirstResponder,
+               !previousResult.isHiddenOrHasHiddenAncestor,
+               window.makeFirstResponder(previousResult) { return }
+            if let next = nextValidKeyView, next !== self, window.makeFirstResponder(next) { return }
+            window.makeFirstResponder(nil)
         }
     }
 
@@ -618,6 +652,21 @@ struct MacSearchField: NSViewRepresentable {
         var lastFocusRequest = 0
         init(text: Binding<String>) { self.text = text }
         @objc func searchChanged(_ sender: NSSearchField) { text.wrappedValue = sender.stringValue }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard let field = control as? SearchField, field.returnsToHistory, !textView.hasMarkedText() else { return false }
+            switch commandSelector {
+            case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.moveDown(_:)):
+                break
+            case #selector(NSResponder.cancelOperation(_:)) where textView.string.isEmpty:
+                break
+            default:
+                return false
+            }
+            text.wrappedValue = textView.string
+            field.returnToResults()
+            return true
+        }
+
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSSearchField else { return }
             text.wrappedValue = field.stringValue

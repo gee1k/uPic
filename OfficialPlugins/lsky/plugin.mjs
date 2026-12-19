@@ -1,5 +1,5 @@
 /** @module lsky Lsky Pro v2 API upload and remote-delete implementation. */
-import { deleteJSONResponse, encode, encodePath, endpoint, expectStatus, field, jsonObject, jsonResponse, responseBody, resultURL, secret, text, validateFile } from '@upic/plugin-sdk';
+import { deleteJSONResponse, encode, encodePath, endpoint, expectStatus, field, jsonObject, jsonResponse, responseBody, resultURL, trimmedSecret, text, validateFile } from '@upic/plugin-sdk';
 
 /**
  * Resolve the Lsky Pro v2 API v1 base URL from the configured site root.
@@ -19,7 +19,7 @@ function apiBase(rawBase) {
  * @returns {string} Bearer authorization header value.
  */
 function bearerHeader(ctx) {
-  const token = text(secret(ctx, 'token').replace(/^Bearer\s+/i, '').trim(), 'token');
+  const token = text(trimmedSecret(ctx, 'token').replace(/^Bearer\s+/i, '').trim(), 'token');
   return `Bearer ${token}`;
 }
 

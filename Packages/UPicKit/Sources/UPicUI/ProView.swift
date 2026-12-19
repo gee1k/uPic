@@ -50,12 +50,14 @@ struct ProView: View {
 
     private func registerErrorPresenter() {
         guard !registeredErrorPresenter else { return }
+        model.entitlements.clearMessage()
         registeredErrorPresenter = true
         model.modalErrorPresenterCount += 1
     }
 
     private func unregisterErrorPresenter() {
         guard registeredErrorPresenter else { return }
+        model.entitlements.clearMessage()
         registeredErrorPresenter = false
         model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
     }
@@ -263,10 +265,12 @@ struct ProView: View {
                         Text(L10n.tr("没有订阅，也不会自动续费。"))
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(.secondary)
-                        permanentPriceNotice
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                        if model.entitlements.trialStartedAt == nil {
+                            permanentPriceNotice
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
                         Text(L10n.tr("体验到期后将停止新上传，已有历史仍可查看、复制和导出。"))
                             .font(.footnote)
                             .foregroundStyle(.tertiary)

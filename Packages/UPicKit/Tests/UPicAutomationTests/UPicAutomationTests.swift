@@ -1,4 +1,7 @@
+import Darwin
 import Foundation
+import Network
+import Synchronization
 import Testing
 import UPicDomain
 @testable import UPicAutomation
@@ -380,6 +383,39 @@ struct UPicAutomationTests {
         }
     }
 
+    #if os(macOS)
+    @Test func tildeUsesAccountHomeAndOnlyExpandsTheLeadingComponent() throws {
+        let directory = try #require(getpwuid(getuid())?.pointee.pw_dir)
+        let home = String(cString: directory)
+        #expect(AuthorizedFolderAccess.expandHome("~") == home)
+        #expect(AuthorizedFolderAccess.expandHome("~/My Files/shot.png") == home + "/My Files/shot.png")
+        #expect(AuthorizedFolderAccess.expandHome("/tmp/~/shot.png") == "/tmp/~/shot.png")
+        #expect(AuthorizedFolderAccess.expandHome("~someone/file") == "~someone/file")
+    }
+    #endif
+
+    @Test func folderScopesAreBalancedForSkippedFoldersAndSuccessfulLeases() throws {
+        let env = try makeTestEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.tempDir) }
+        let file = env.tempDir.appendingPathComponent("image.png")
+        try Data([1]).write(to: file)
+        let events = Mutex<[String]>([])
+        let access = AuthorizedFolderAccess(operations: BookmarkOperations(
+            create: { Data($0.path.utf8) },
+            resolve: { .init(url: URL(filePath: String(decoding: $0, as: UTF8.self)), stale: false) },
+            start: { url in events.withLock { $0.append("start " + url.path) }; return true },
+            stop: { url in events.withLock { $0.append("stop " + url.path) } }
+        ))
+        // A stale bookmark can resolve to root despite a more specific saved path.
+        let stale = AutomationAuthorizedFolder(path: file.path, displayName: "Root", bookmarkData: Data("/".utf8))
+        let valid = AutomationAuthorizedFolder(path: env.tempDir.path, displayName: "Temp", bookmarkData: Data(env.tempDir.path.utf8))
+        let lease = try access.acquireReadLease(for: file.path, folders: [valid, stale])
+        #expect(events.withLock { $0 } == ["start /", "stop /", "start " + env.tempDir.path])
+        lease.release()
+        lease.release()
+        #expect(events.withLock { $0 } == ["start /", "stop /", "start " + env.tempDir.path, "stop " + env.tempDir.path])
+    }
+
     @Test func authorizedFolderAccessEnforcesScopeAndBlocksSymlinkEscape() throws {
         let env = try makeTestEnvironment()
         defer { try? FileManager.default.removeItem(at: env.tempDir) }
@@ -519,6 +555,47 @@ struct UPicAutomationTests {
             arguments: ["record_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "also_delete_remote": false]
         )
         #expect(!localAllowed.isError)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func loopbackRejectsPrematureEOFBeforeDispatchingUploads() async throws {
+        let env = try makeTestEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.tempDir) }
+        let server = LoopbackHTTPServer(engine: env.engine)
+        let port = try await server.start(port: 0)
+        defer { Task { await server.stop() } }
+
+        func upload(_ framing: String, _ body: String) async throws -> String {
+            let connection = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+            connection.start(queue: .global())
+            defer { connection.cancel() }
+            let headers = "POST /v1/upload HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer \(env.store.bearerToken())\r\n"
+            let request = Data((headers + framing + "\r\n\r\n" + body).utf8)
+            // Half-close the write side to exercise real EOF while retaining the HTTP response.
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                connection.send(content: request, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed {
+                    if let error = $0 { continuation.resume(throwing: error) }
+                    else { continuation.resume() }
+                })
+            }
+            let response: Data = try await withCheckedThrowingContinuation { continuation in
+                connection.receive(minimumIncompleteLength: 12, maximumLength: 4096) { data, _, _, error in
+                    if let error { continuation.resume(throwing: error) }
+                    else { continuation.resume(returning: data ?? Data()) }
+                }
+            }
+            return String(decoding: response, as: UTF8.self)
+        }
+
+        let chunked = "Transfer-Encoding: chunked"
+        #expect(try await upload("Content-Length: 4", "abc").hasPrefix("HTTP/1.1 400"))
+        for body in ["4\r\nabc", "3\r\nabc\r", "3\r\nabc\r\n", "3\r\nabc\r\n0\r\n", "3\r\nabcXY0\r\n\r\n"] {
+            #expect(try await upload(chunked, body).hasPrefix("HTTP/1.1 400"))
+        }
+        #expect(await env.backend.uploadedCallCount == 0)
+        #expect(try await upload("Content-Length: 3", "abc").hasPrefix("HTTP/1.1 200"))
+        #expect(try await upload(chunked, "1\r\na\r\n2\r\nbc\r\n0\r\n\r\n").hasPrefix("HTTP/1.1 200"))
+        #expect(await env.backend.uploadedCallCount == 2)
     }
 
     @Test func mcpProtocolAndLoopbackSecurityEndToEnd() async throws {

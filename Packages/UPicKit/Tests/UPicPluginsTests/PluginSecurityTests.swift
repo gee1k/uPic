@@ -202,6 +202,21 @@ func httpRequestsStayOnTheConfiguredOrigin(pluginID: String) throws {
     request.url = "https://uploads.example.com:80/x"
     request.headers = ["host": "uploads.example.com:80"]
     try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: ["endpoint": "https://uploads.example.com:80"])
+
+    // IPv6 literals must use bracketed authority in the Host header (RFC 9110 §7.2).
+    request.url = "http://[::1]:9000/bucket/x"
+    request.headers = ["host": "[::1]:9000"]
+    try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: ["endpoint": "http://[::1]:9000/bucket"])
+    request.headers = ["host": "::1:9000"]
+    #expect(throws: PluginFailure.invalidRequest) {
+        try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: ["endpoint": "http://[::1]:9000/bucket"])
+    }
+    request.url = "http://[::1]:80/bucket/x"
+    request.headers = ["host": "[::1]"]
+    try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: ["endpoint": "http://[::1]/bucket"])
+    request.url = "https://[2001:db8::1]:8443/bucket/x"
+    request.headers = ["host": "[2001:db8::1]:8443"]
+    try PluginNetworkPolicy.validate(request, plugin: plugin, configuration: ["endpoint": "https://[2001:db8::1]:8443/bucket"])
 }
 
 @Test func unknownSDKAndMalformedVersionsAreRejected() async throws {

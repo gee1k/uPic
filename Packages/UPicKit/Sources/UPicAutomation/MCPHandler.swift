@@ -270,7 +270,7 @@ public struct MCPHandler: Sendable {
         let linkFormatSchema: JSONValue = [
             "type": "string",
             "enum": ["app_default", "url", "markdown", "html", "custom"],
-            "description": "Link output format. Defaults to app_default (uses uPic's current Link Format setting)."
+            "description": "Link Format. Defaults to app_default (uses uPic’s current Link Format setting)."
         ]
 
         return [

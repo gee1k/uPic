@@ -23,18 +23,30 @@ struct OutputTemplateDraft: Equatable {
         lhs.saved.utf8.elementsEqual(rhs.saved.utf8) && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
 
+    struct PresetSave {
+        let preset: OutputTemplatePreset
+        let presets: [OutputTemplatePreset]
+
+        func isPersisted(in preferences: AppPreferences) -> Bool {
+            preferences.outputTemplate.utf8.elementsEqual(preset.template.utf8)
+                && preferences.customOutputTemplates.contains(preset)
+        }
+    }
+
     static func addingPreset(named rawName: String, template: String,
-                             to presets: [OutputTemplatePreset]) -> [OutputTemplatePreset]? {
+                             to presets: [OutputTemplatePreset]) -> PresetSave? {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, OutputFormat.isValidCustomTemplate(template) else { return nil }
         var updated = presets
-        if let existingIndex = updated.firstIndex(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
-            updated[existingIndex].name = name
-            updated[existingIndex].template = template
-        } else {
+        let index = updated.firstIndex { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+            ?? updated.endIndex
+        if index == updated.endIndex {
             updated.append(OutputTemplatePreset(name: name, template: template))
+        } else {
+            updated[index].name = name
+            updated[index].template = template
         }
-        return updated
+        return PresetSave(preset: updated[index], presets: updated)
     }
 
     static func removingPreset(id: UUID, from presets: [OutputTemplatePreset]) -> [OutputTemplatePreset] {
@@ -60,6 +72,7 @@ struct OutputTemplateEditor: View {
     @State private var saving = false
     @State private var savedMessage = false
     @State private var addingPreset = false
+    @State private var presetToDelete: OutputTemplatePreset?
     @State private var newPresetName = ""
     @ScaledMetric(relativeTo: .body) private var editorHeight = 82.0
 
@@ -209,40 +222,19 @@ struct OutputTemplateEditor: View {
                 }
             }
             #if os(macOS)
-            HStack(spacing: 10) {
-                if saving { ProgressView().controlSize(.small) }
-                else if draft.isModified {
-                    MacMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
-                        .fixedSize()
-                } else if savedMessage {
-                    MacMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
-                        .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    macStatusIndicator
+                    Spacer(minLength: 8)
+                    macActionButtons
                 }
-                Spacer()
-                if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
-                    Button {
-                        newPresetName = ""
-                        addingPreset = true
-                    } label: {
-                        Text(L10n.tr("存为预设")).lineLimit(1)
+                VStack(alignment: .leading, spacing: 8) {
+                    macStatusIndicator
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        macActionButtons
                     }
-                    .disabled(saving || generation == nil)
-                    .accessibilityIdentifier("settings.outputTemplate.addPreset")
                 }
-                if draft.isModified {
-                    Button { draft.restoreSaved(); savedMessage = false } label: {
-                        Text(L10n.tr("还原")).lineLimit(1)
-                    }
-                    .disabled(saving)
-                    .accessibilityIdentifier("settings.outputTemplate.revert")
-                }
-                Button { save(draft.text) } label: {
-                    Text(L10n.tr("保存模板")).lineLimit(1)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(UPicTheme.brandAzure)
-                .disabled(!draft.canSave || saving || generation == nil)
-                .accessibilityIdentifier("settings.outputTemplate.save")
             }
             .controlSize(.small)
             .buttonStyle(.bordered)
@@ -250,6 +242,13 @@ struct OutputTemplateEditor: View {
             iosActionBar
                 .padding(.top, 2)
             #endif
+        }
+        .alert(L10n.tr("删除模板预设？"), isPresented: Binding(
+            get: { presetToDelete != nil },
+            set: { if !$0 { presetToDelete = nil } }
+        ), presenting: presetToDelete) { preset in
+            Button(L10n.tr("删除“\(preset.name)”"), role: .destructive) { removePreset(preset) }
+            Button(L10n.tr("取消"), role: .cancel) {}
         }
         .upicSensoryFeedback(trigger: savedMessage) { oldValue, newValue in
             (!oldValue && newValue) ? .success : .none
@@ -259,7 +258,48 @@ struct OutputTemplateEditor: View {
         .onChange(of: draft.isModified) { _, isModified in if isModified { savedMessage = false } }
     }
 
-    #if !os(macOS)
+    #if os(macOS)
+    @ViewBuilder private var macStatusIndicator: some View {
+        if saving { ProgressView().controlSize(.small) }
+        else if draft.isModified {
+            MacMetadataPill(text: L10n.tr("尚未保存"), tint: .orange, prominent: true)
+                .fixedSize()
+        } else if savedMessage {
+            MacMetadataPill(text: L10n.tr("已保存"), symbol: "checkmark", tint: .green, prominent: true)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var macActionButtons: some View {
+        if !addingPreset && OutputFormat.isValidCustomTemplate(draft.text) {
+            Button {
+                newPresetName = ""
+                addingPreset = true
+            } label: {
+                Text(L10n.tr("存为预设")).lineLimit(1)
+            }
+            .fixedSize()
+            .disabled(saving || generation == nil)
+            .accessibilityIdentifier("settings.outputTemplate.addPreset")
+        }
+        if draft.isModified {
+            Button { draft.restoreSaved(); savedMessage = false } label: {
+                Text(L10n.tr("还原")).lineLimit(1)
+            }
+            .fixedSize()
+            .disabled(saving)
+            .accessibilityIdentifier("settings.outputTemplate.revert")
+        }
+        Button { save(draft.text) } label: {
+            Text(L10n.tr("保存模板")).lineLimit(1)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(UPicTheme.brandAzure)
+        .fixedSize()
+        .disabled(!draft.canSave || saving || generation == nil)
+        .accessibilityIdentifier("settings.outputTemplate.save")
+    }
+    #else
     private var hasIOSStatus: Bool { saving || draft.isModified || savedMessage }
 
     private var iosActionBar: some View {
@@ -421,7 +461,7 @@ struct OutputTemplateEditor: View {
                                 .disabled(saving)
 
                                 Button {
-                                    removePreset(preset)
+                                    presetToDelete = preset
                                 } label: {
                                     Image(systemName: "xmark")
                                         .font(.system(size: 8.5, weight: .bold))
@@ -482,17 +522,17 @@ struct OutputTemplateEditor: View {
 
     private func saveNewPreset() {
         guard !saving, let generation, generation == model.snapshotGeneration else { return }
-        guard let updated = OutputTemplateDraft.addingPreset(named: newPresetName, template: draft.text, to: presets) else { return }
-        let currentTemplate = draft.text
+        guard let change = OutputTemplateDraft.addingPreset(named: newPresetName, template: draft.text, to: presets) else { return }
         saving = true
+        savedMessage = false
         Task {
             defer { saving = false }
             await model.updatePreferences(
-                changes: [.outputTemplate(currentTemplate), .customOutputTemplates(updated)],
+                changes: [.outputTemplate(change.preset.template), .customOutputTemplates(change.presets)],
                 expectedGeneration: generation
             )
-            guard generation == model.snapshotGeneration else { return }
-            draft = OutputTemplateDraft(saved: currentTemplate)
+            guard generation == model.snapshotGeneration, change.isPersisted(in: model.preferences) else { return }
+            draft = OutputTemplateDraft(saved: change.preset.template)
             addingPreset = false
             newPresetName = ""
             savedMessage = true
@@ -501,6 +541,7 @@ struct OutputTemplateEditor: View {
 
     private func removePreset(_ preset: OutputTemplatePreset) {
         guard !saving, let generation, generation == model.snapshotGeneration else { return }
+        guard presets.contains(preset) else { return }
         let updated = OutputTemplateDraft.removingPreset(id: preset.id, from: presets)
         saving = true
         Task {

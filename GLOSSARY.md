@@ -31,5 +31,5 @@ _Avoid_: 原图、远端文件状态
 **远端对象 Remote Object**：存储服务上实际保存的文件对象，其标识不一定等同于公开访问链接。
 _Avoid_: 历史记录
 
-**链接格式 Output Format**：把上传结果转换成可复制文本的规则，例如 URL、Markdown、HTML 或自定义格式。
+**链接格式 Link Format**：把上传结果转换成可复制文本的规则，例如 URL、Markdown、HTML 或自定义格式。
 _Avoid_: 文件格式

@@ -22,6 +22,7 @@ import UniformTypeIdentifiers
     private weak var attachedModel: AppModel?
     private var engine: AutomationEngine?
     private var server: LoopbackHTTPServer?
+    @ObservationIgnored private(set) var serverTask: Task<Void, Never>?
 
     public private(set) var configuration: AutomationConfiguration
     public private(set) var bearerToken: String
@@ -30,6 +31,7 @@ import UniformTypeIdentifiers
     public private(set) var isRunning = false
     public private(set) var boundPort: UInt16?
     public private(set) var lastError: String?
+    private(set) var folderError: String?
     public private(set) var isRunningSelfTest = false
     public private(set) var selfTestStatus: (message: String, isError: Bool)?
 
@@ -47,8 +49,8 @@ import UniformTypeIdentifiers
 
     public func attach(model: AppModel) {
         if attachedModel === model, server != nil {
-            if configuration.enabled && !isRunning {
-                Task { await startServerIfEnabled() }
+            if configuration.enabled && !isRunning && serverTask == nil {
+                scheduleServerUpdate(start: true)
             }
             return
         }
@@ -66,34 +68,20 @@ import UniformTypeIdentifiers
         )
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.1.0"
         self.engine = newEngine
-        self.server = LoopbackHTTPServer(engine: newEngine, serverVersion: version)
-        if configuration.enabled {
-            Task { await startServerIfEnabled() }
-        } else {
-            store.clearLiveConnection(port: configuration.port)
-        }
+        let previous = server
+        server = LoopbackHTTPServer(engine: newEngine, serverVersion: version)
+        scheduleServerUpdate(start: configuration.enabled, replacing: previous)
     }
 
     public func stopForTermination() {
-        let port = effectivePort
-        store.clearLiveConnection(port: port)
-        let activeServer = server
-        isRunning = false
-        boundPort = nil
-        if let activeServer {
-            Task { await activeServer.stop() }
-        }
+        scheduleServerUpdate(start: false)
     }
 
     public func setEnabled(_ enabled: Bool) {
         var updated = configuration
         updated.enabled = enabled
         saveConfiguration(updated)
-        if enabled {
-            Task { await startServerIfEnabled() }
-        } else {
-            Task { await stopServer() }
-        }
+        scheduleServerUpdate(start: enabled)
     }
 
     public func updatePort(_ port: UInt16) {
@@ -104,12 +92,7 @@ import UniformTypeIdentifiers
         var updated = configuration
         updated.port = port
         saveConfiguration(updated)
-        if updated.enabled {
-            Task {
-                await stopServer()
-                await startServerIfEnabled()
-            }
-        }
+        if updated.enabled { scheduleServerUpdate(start: true) }
     }
 
     public func updatePermissions(_ mutate: (inout AutomationPermissions) -> Void) {
@@ -138,18 +121,18 @@ import UniformTypeIdentifiers
         do {
             let record = try folderAccess.makeFolderRecord(for: url)
             authorizedFolders = try store.addAuthorizedFolder(record)
-            lastError = nil
+            folderError = nil
         } catch {
-            lastError = error.localizedDescription
+            folderError = error.localizedDescription
         }
     }
 
     public func removeAuthorizedFolder(id: UUID) {
         do {
             authorizedFolders = try store.removeAuthorizedFolder(id: id)
-            lastError = nil
+            folderError = nil
         } catch {
-            lastError = error.localizedDescription
+            folderError = error.localizedDescription
         }
     }
 
@@ -163,43 +146,66 @@ import UniformTypeIdentifiers
     }
 
     public func startServerIfEnabled() async {
-        guard configuration.enabled, let server else { return }
-        lastError = nil
+        guard configuration.enabled, !Task.isCancelled else { return }
+        await scheduleServerUpdate(start: true).value
+    }
+
+    public func stopServer() async {
+        await scheduleServerUpdate(start: false).value
+    }
+
+    /// Queue transitions at the point of user intent. A superseded start must finish
+    /// before another task touches the listener, and may never publish its port.
+    @discardableResult
+    private func scheduleServerUpdate(start: Bool, replacing oldServer: LoopbackHTTPServer? = nil) -> Task<Void, Never> {
+        let previous = serverTask
+        previous?.cancel()
+        store.clearLiveConnection(port: effectivePort)
+        isRunning = false
+        boundPort = nil
+        let task = Task { [weak self, server] in
+            await previous?.value
+            await oldServer?.stop()
+            guard !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { self?.serverTask = nil } }
+            guard let self, let server, start, configuration.enabled else {
+                await server?.stop()
+                return
+            }
+            await self.startServerIfEnabled(server)
+        }
+        serverTask = task
+        return task
+    }
+
+    private func startServerIfEnabled(_ server: LoopbackHTTPServer) async {
+        let preferred = configuration.port
         do {
-            let port = try await server.start(port: configuration.port)
+            let port: UInt16
+            do {
+                port = try await server.start(port: preferred)
+            } catch {
+                guard !(error is CancellationError), !Task.isCancelled, configuration.enabled else { return }
+                port = try await server.start(port: 0)
+            }
+            guard !Task.isCancelled, configuration.enabled else { return }
+            if preferred != port {
+                var updated = configuration
+                updated.port = port
+                saveConfiguration(updated)
+                if preferred != 0, lastError == nil {
+                    lastError = L10n.tr("端口 \(preferred) 不可用，本地服务已改用端口 \(port)。")
+                }
+            }
             boundPort = port
             isRunning = true
             store.publishLiveConnection(port: port, token: bearerToken)
             logger.info("Local MCP & CLI loopback server listening on 127.0.0.1:\(port, privacy: .public)")
         } catch {
-            // If preferred port is busy, fall back cleanly to an available ephemeral port
-            // and persist it so subsequent launches stay stable.
-            do {
-                let fallbackPort = try await server.start(port: 0)
-                var updated = configuration
-                updated.port = fallbackPort
-                saveConfiguration(updated)
-                boundPort = fallbackPort
-                isRunning = true
-                store.publishLiveConnection(port: fallbackPort, token: bearerToken)
-                logger.info("Preferred port busy; loopback MCP server bound to 127.0.0.1:\(fallbackPort, privacy: .public)")
-            } catch {
-                isRunning = false
-                boundPort = nil
-                store.clearLiveConnection(port: configuration.port)
-                lastError = L10n.tr("无法启动本地服务：\(error.localizedDescription)")
-                logger.error("Failed to start local MCP server: \(error.localizedDescription, privacy: .public)")
-            }
+            guard !(error is CancellationError), !Task.isCancelled, configuration.enabled else { return }
+            lastError = L10n.tr("无法启动本地服务：\(error.localizedDescription)")
+            logger.error("Failed to start local MCP server: \(error.localizedDescription, privacy: .public)")
         }
-    }
-
-    public func stopServer() async {
-        if let server {
-            await server.stop()
-        }
-        isRunning = false
-        boundPort = nil
-        store.clearLiveConnection(port: configuration.port)
     }
 
     /// Runs an end-to-end loopback MCP handshake (`initialize` + `get_status`)
@@ -948,7 +954,10 @@ private final class LiveAppModelAutomationBackend: AutomationBackend, @unchecked
            (scheme == "http" || scheme == "https"),
            candidate.host?.isEmpty == false {
             let dir = try TemporaryUploadFiles.makeStagingDirectory()
+            var staged = false
+            defer { if !staged { try? FileManager.default.removeItem(at: dir) } }
             let downloaded = try await RemoteURLDownloader.download(from: candidate, into: dir)
+            staged = true
             return [AutomationStagedInput(displayPath: candidate.absoluteString, filename: downloaded.lastPathComponent, localURL: downloaded)]
         }
 

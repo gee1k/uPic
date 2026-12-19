@@ -15,6 +15,7 @@ set -euo pipefail
 SHORTCUT_NAME="${UPIC_SHORTCUT_NAME:-}"
 SHORTCUT_EXPLICIT=0
 OUTPUT_MODE="raw"        # raw | keep | upic
+LINK_FORMAT="url"        # url | app_default | markdown | html | custom
 BATCH_MODE=0
 DRY_RUN=0
 ACTION="files"           # files | clipboard | screenshot | remote-url
@@ -40,12 +41,14 @@ Options:
                               upic legacy "Output URL:" header + raw URLs
                               url  alias for raw (legacy uPic CLI compat)
   -u, --upload              Accepted for legacy uPic CLI / Obsidian compat
+      --format <format>     Link Format for Local Service or upic CLI uploads:
+                            url, markdown, html, custom, or keep (app default)
       --keep-format         Alias for --output keep
       --batch               Pass all files in a single `shortcuts run` call
       --clipboard           Trigger clipboard upload (upic://upload-clipboard)
       --screenshot          Trigger screenshot workflow (upic://screenshot)
       --remote-url <url>    Re-host a remote http(s) URL (upic://upload-url)
-  -t, --target <name>       Optional destination name for --remote-url
+  -t, --target <name>       Destination for files or --remote-url
       --dry-run             Validate inputs and print commands without running
   -h, --help                Show this help message
 
@@ -137,7 +140,8 @@ extract_url_from_line() {
   fi
 
   # 2. Markdown angle-bracket target (uPic's native Markdown output: ![alt](<url>))
-  if [[ "$line" =~ \]\(\<(https?://[^[:space:]\>]+)\>\) ]]; then
+  local angle_target='<(https?://[^<>]+)>'
+  if [[ "$line" =~ $angle_target ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
   fi
@@ -372,17 +376,26 @@ find_upic_cli() {
   return 1
 }
 
+# plutil decodes JSON strings, including escaped quotes, slashes and Unicode.
+# The current endpoint returns a one-item batch. Also accept flat responses.
+read_upload_field() {
+  local file="$1" key="$2" prefix value
+  for prefix in "result.items.0." "result." ""; do
+    if value="$(/usr/bin/plutil -extract "$prefix$key" raw -expect string "$file" 2>/dev/null)" && [[ -n "$value" ]]; then
+      printf '%s\n' "$value"
+      return 0
+    fi
+  done
+  return 1
+}
+
 upload_file_via_local_service() {
   local abs_file="$1"
   local tmp_dir="$2"
-  local filename encoded_name encoded_path encoded_target format_header resp_file http_code
+  local filename encoded_name encoded_path encoded_target resp_file http_code
   filename="$(basename -- "$abs_file")"
   encoded_name="$(percent_encode "$filename")"
   encoded_path="$(percent_encode "$abs_file")"
-  format_header="url"
-  if [[ "$OUTPUT_MODE" == "keep" ]]; then
-    format_header="app_default"
-  fi
   resp_file="$tmp_dir/local-resp.json"
   local curl_args=(
     -sS
@@ -394,7 +407,7 @@ upload_file_via_local_service() {
     -H "X-UPic-Client: upic-upload.sh"
     -H "X-UPic-Filename: ${encoded_name}"
     -H "X-UPic-Source-Path: ${encoded_path}"
-    -H "X-UPic-Format: ${format_header}"
+    -H "X-UPic-Format: $LINK_FORMAT"
     --data-binary "@${abs_file}"
   )
   if [[ -n "$TARGET_NAME" ]]; then
@@ -409,17 +422,10 @@ upload_file_via_local_service() {
     return 1
   fi
 
-  local key="url"
-  if [[ "$OUTPUT_MODE" == "keep" ]]; then
-    key="formattedLink"
+  if [[ "$OUTPUT_MODE" == "keep" ]] && read_upload_field "$resp_file" formattedLink; then
+    return 0
   fi
-  local extracted
-  extracted="$(sed -nE "s/.*\"${key}\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\1/p" "$resp_file" | head -n 1)"
-  if [[ -z "$extracted" ]]; then
-    extracted="$(sed -nE 's/.*"url"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$resp_file" | head -n 1)"
-  fi
-  [[ -n "$extracted" ]] || return 1
-  printf '%s\n' "$extracted"
+  read_upload_field "$resp_file" url || die "local service did not return an uploaded link."
 }
 
 # Parse CLI arguments
@@ -438,15 +444,17 @@ while [[ $# -gt 0 ]]; do
     -o|--output|--format)
       [[ $# -ge 2 ]] || die "missing argument for $1"
       case "$2" in
-        raw|url) OUTPUT_MODE="raw" ;;
-        keep|markdown|html|custom) OUTPUT_MODE="keep" ;;
-        upic) OUTPUT_MODE="upic" ;;
-        *) die "unsupported output mode: $2 (expected raw, keep, or upic)" ;;
+        raw|url) OUTPUT_MODE="raw"; LINK_FORMAT="url" ;;
+        keep) OUTPUT_MODE="keep"; LINK_FORMAT="app_default" ;;
+        markdown|html|custom) OUTPUT_MODE="keep"; LINK_FORMAT="$2" ;;
+        upic) OUTPUT_MODE="upic"; LINK_FORMAT="url" ;;
+        *) die "unsupported output mode: $2 (expected raw, url, keep, markdown, html, custom, or upic)" ;;
       esac
       shift 2
       ;;
     --keep-format)
       OUTPUT_MODE="keep"
+      LINK_FORMAT="app_default"
       shift
       ;;
     -u|--upload)
@@ -473,6 +481,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     -t|--target)
       [[ $# -ge 2 ]] || die "missing argument for $1"
+      [[ -n "$2" ]] || die "missing destination name for $1"
       TARGET_NAME="$2"
       shift 2
       ;;
@@ -498,6 +507,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 require_macos
+
+if [[ -n "$TARGET_NAME" && ( "$ACTION" == "clipboard" || "$ACTION" == "screenshot" ) ]]; then
+  die "-t/--target requires file upload via the uPic Local Service or upic CLI, or --remote-url."
+fi
 
 case "$ACTION" in
   clipboard)
@@ -606,7 +619,7 @@ case "$ACTION" in
     fi
 
     if CLI_BIN="$(find_upic_cli)"; then
-      CLI_ARGS=(upload --format "$( [[ "$OUTPUT_MODE" == "keep" ]] && printf 'app_default' || printf 'url' )")
+      CLI_ARGS=(upload --format "$LINK_FORMAT")
       if [[ -n "$TARGET_NAME" ]]; then
         CLI_ARGS+=(--target "$TARGET_NAME")
       fi
@@ -614,7 +627,12 @@ case "$ACTION" in
       if [[ "$OUTPUT_MODE" == "upic" ]]; then
         printf 'Output URL:\n'
       fi
+      rm -rf -- "$tmp_dir"
       exec "$CLI_BIN" "${CLI_ARGS[@]}"
+    fi
+
+    if [[ -n "$TARGET_NAME" ]]; then
+      die "-t/--target requires the uPic Local Service or upic CLI. Apple Shortcuts cannot override the destination."
     fi
 
     if [[ "$DRY_RUN" -eq 0 ]]; then

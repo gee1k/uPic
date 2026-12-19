@@ -4,6 +4,44 @@ import UPicDomain
 @testable import UPicPlugins
 
 @Suite struct PluginCatalogIsolationTests {
+    @Test func removalRejectsActiveJobsTrustedAndBundledPackagesAndPreservesDigest() async throws {
+        let fixture = try IsolationFixture(); defer { fixture.clean() }
+        let source = try fixture.source("test.declined")
+        let catalog = fixture.catalog
+        let plugin = try await catalog.install(from: source)
+        let id = plugin.manifest.id
+        let version = plugin.manifest.version
+        let job = UploadJob(destination: Destination(name: "D", pluginID: id), pluginVersion: version,
+                            filename: "a", stagedFileName: "a", objectKey: "a")
+        await #expect(throws: PluginFailure.self) {
+            try await catalog.removeUntrustedOrStaged(id: id, version: version, jobs: [job])
+        }
+        let other = try PluginCatalog(rootDirectory: fixture.installed)
+        try await other.setTrusted(plugin, trusted: true)
+        await #expect(throws: PluginFailure.self) {
+            try await catalog.removeUntrustedOrStaged(id: id, version: version)
+        }
+        try await catalog.setTrusted(plugin, trusted: false)
+        try await catalog.removeUntrustedOrStaged(id: id, version: version)
+        #expect(try await other.overview().untrustedIDs.isEmpty)
+        #expect(try await catalog.listInstalledVersions(for: id).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: plugin.directory.path))
+        let script = source.appendingPathComponent("plugin.js")
+        let original = try Data(contentsOf: script)
+        try (original + Data("// changed".utf8)).write(to: script)
+        await #expect(throws: PluginFailure.alreadyInstalled) { try await other.install(from: source) }
+        try original.write(to: script)
+        let restored = try await catalog.install(from: source)
+        #expect(try await !catalog.isTrusted(restored))
+        let bundledCatalog = try PluginCatalog(rootDirectory: fixture.installed, bundledDirectories: [source])
+        let bundled = try await bundledCatalog.package(id: id)
+        try await bundledCatalog.setTrusted(bundled, trusted: false)
+        await #expect(throws: PluginFailure.self) {
+            try await catalog.removeUntrustedOrStaged(id: id, version: version)
+        }
+        #expect(try await bundledCatalog.package(id: id).isBundled)
+    }
+
     @Test(arguments: ["manifest", "script", "digest", "directory", "capability", "protocol"])
     func damagedPackageDoesNotHideHealthyInventoryOrRelaxExecution(damage: String) async throws {
         let fixture = try IsolationFixture(); defer { fixture.clean() }

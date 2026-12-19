@@ -303,12 +303,14 @@ public enum UploadFiles {
         if let quality = options.jpegQuality, !quality.isFinite || !(0...1).contains(quality) {
             throw UPicError.message(L10n.tr("JPEG 质量必须在 0 到 1 之间。"))
         }
+        // SVGs are documents. Preserve their vector data even on systems with an SVG decoder.
+        if url.pathExtension.lowercased() == "svg" { return url }
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         let decodedSource = CGImageSourceCreateWithURL(url as CFURL, sourceOptions)
         try Task.checkCancellation()
         guard let source = decodedSource,
               let type = CGImageSourceGetType(source) else {
-            if imageExtensions.contains(url.pathExtension.lowercased()) || UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+            if isProcessableImage(url) {
                 throw UPicError.message(L10n.tr("无法读取该图片，请检查文件是否完整或关闭图片处理后重试。"))
             }
             return url
@@ -624,6 +626,16 @@ public enum UploadFiles {
         return (hasAlpha, image)
     }
 
+    private static let sourceTypes = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
+
+    public static func isProcessableImage(_ url: URL) -> Bool {
+        let suffix = url.pathExtension.lowercased()
+        if imageExtensions.contains(suffix) { return true }
+        guard let type = UTType(filenameExtension: suffix), type.conforms(to: .image),
+              !type.conforms(to: .svg) else { return false }
+        return sourceTypes.contains(type.identifier)
+    }
+
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "jpe", "jfif", "png", "gif", "heic", "heif", "tif", "tiff", "webp", "avif", "bmp", "ico", "dng"]
 
     private static func mimeType(forExtension suffix: String) -> String {
@@ -663,7 +675,8 @@ public enum UploadFiles {
         func safe(_ text: String) -> Bool {
             text.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 && $0 != "\"" && $0 != "\\" }
         }
-        guard safe(field), safe(info.name), body.fields?.keys.allSatisfy(safe) ?? true else {
+        let filename = info.name.replacingOccurrences(of: "\"", with: "_")
+        guard safe(field), safe(filename), body.fields?.keys.allSatisfy(safe) ?? true else {
             throw UPicError.message(L10n.tr("上传字段或文件名包含不支持的字符。"))
         }
         let fd = open(output.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR)
@@ -690,7 +703,7 @@ public enum UploadFiles {
         for (key, value) in (body.fields ?? [:]).sorted(by: { $0.key < $1.key }) {
             try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n")
         }
-        try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"\(info.name)\"\r\nContent-Type: \(info.mimeType)\r\n\r\n")
+        try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"\(filename)\"\r\nContent-Type: \(info.mimeType)\r\n\r\n")
         while true {
             let finished: Bool = try autoreleasepool {
                 try Task.checkCancellation()

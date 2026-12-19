@@ -26,7 +26,7 @@ extension PluginsView {
                                 ViewThatFits(in: .horizontal) {
                                     HStack(spacing: 6) {
                                         IOSMetadataPill(
-                                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                                             tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                                             prominent: true
                                         )
@@ -45,7 +45,7 @@ extension PluginsView {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack(spacing: 6) {
                                             IOSMetadataPill(
-                                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                                                 tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                                                 prominent: true
                                             )
@@ -64,7 +64,7 @@ extension PluginsView {
                                     }
                                     VStack(alignment: .leading, spacing: 6) {
                                         IOSMetadataPill(
-                                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                                             tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                                             prominent: true
                                         )
@@ -246,6 +246,17 @@ extension PluginsView {
         #endif
     }
 
+    @ViewBuilder private func discardButton(_ plugin: PluginPackage) -> some View {
+        if !plugin.isBundled, permissionMode(plugin) == .versionApproval {
+            let staged = model.pendingPlugins.contains { versionKey($0) == versionKey(plugin) }
+            Button(staged ? L10n.tr("丢弃此更新") : L10n.tr("移除此版本"), role: .destructive) {
+                discard(plugin)
+            }
+            .disabled(busy.contains(plugin.manifest.id) || model.snapshotGeneration == nil)
+            .accessibilityIdentifier("plugin.permissions.discard")
+        }
+    }
+
     @ViewBuilder func permissionReview(_ plugin: PluginPackage) -> some View {
         #if os(macOS)
         desktopPermissionReview(plugin)
@@ -267,6 +278,7 @@ extension PluginsView {
                 }
                 Section { permissionDetails(plugin) }
                 footer: { Text(permissionExplanation(plugin)) }
+                Section { discardButton(plugin) }
             }
             .formStyle(.grouped)
             .navigationTitle(L10n.tr("插件权限"))
@@ -599,10 +611,10 @@ extension PluginsView {
                                             .fixedSize()
                                     }
                                 }
-                                Text(L10n.tr("\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装")) · \(plugin.manifest.version) · 发布者：\(plugin.manifest.publisher)"))
+                                Text(L10n.tr("\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方")) · \(plugin.manifest.version) · 发布者：\(plugin.manifest.publisher)"))
                                     .font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityLabel(L10n.tr("来源：\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"))，版本：\(plugin.manifest.version)，发布者：\(plugin.manifest.publisher)"))
+                                    .accessibilityLabel(L10n.tr("来源：\(plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"))，版本：\(plugin.manifest.version)，发布者：\(plugin.manifest.publisher)"))
                                 Text(plugin.manifest.id).font(.caption.monospaced()).foregroundStyle(.secondary)
                                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                     .accessibilityLabel(L10n.tr("插件标识")).accessibilityValue(plugin.manifest.id)
@@ -617,11 +629,12 @@ extension PluginsView {
                 }.padding(20)
             }
             DesktopPanelFooter {
+                discardButton(plugin)
+                Spacer()
                 if permissionMode(plugin) != .inspection || pendingSelection == versionKey(plugin) {
                     Button(L10n.tr("取消")) { dismissReview() }.keyboardShortcut(.cancelAction)
                         .disabled(busy.contains(plugin.manifest.id))
                 }
-                Spacer()
                 permissionConfirmation(plugin)
             }
         }.background(MacCanvasBackground()).frame(width: 540, height: 470)
@@ -929,7 +942,7 @@ struct DesktopPluginIdentity: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) {
                             MacMetadataPill(
-                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                                 tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                                 prominent: true
                             )
@@ -949,7 +962,7 @@ struct DesktopPluginIdentity: View {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 MacMetadataPill(
-                                    text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                    text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                                     tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                                     prominent: true
                                 )

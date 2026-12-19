@@ -350,7 +350,8 @@ public enum PluginNetworkPolicy {
                 throw PluginFailure.invalidRequest
             }
             if name.lowercased() == "host" {
-                let host = url.host?.lowercased() ?? ""
+                let rawHost = url.host?.lowercased() ?? ""
+                let host = (rawHost.contains(":") && !rawHost.hasPrefix("[")) ? "[\(rawHost)]" : rawHost
                 let port = url.port
                 let defaultPort = url.scheme?.lowercased() == "https" ? 443 : 80
                 let authority = host + ((port != nil && port != defaultPort) ? ":\(port!)" : "")

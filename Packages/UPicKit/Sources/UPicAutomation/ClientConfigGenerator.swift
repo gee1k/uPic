@@ -496,7 +496,7 @@ public enum ClientConfigGenerator {
         1. **Never ask for or inspect cloud storage credentials.** All provider keys, compression rules, WebP/AVIF conversion, EXIF stripping, naming rules, and CDN suffixes are handled natively inside uPic.
         2. **Check before re-uploading when appropriate.** When editing an existing article, call `search_history` (or `upic history --query <name> --json`) first if an asset may already have been uploaded.
         3. **Preserve user Markdown semantics.** When replacing local image paths in Markdown, request `link_format: "url"` so you can preserve the author's original `![alt text](...)` and titles verbatim.
-        4. **Handle partial batch failures gracefully.** `upload_files` and `upload_remote_url` return per-item results in input order. Always apply succeeded links and report only the failed item(s) for retry.
+        4. **Handle partial batch failures gracefully.** `upload_files` and `upload_remote_url` return per-item results in input order. Always apply succeeded links and report only the failed items for retry.
         5. **Never upload secrets.** Do not attempt to upload `.env`, SSH keys, certificates, or keychains.
 
         ## Using via MCP (Preferred when connected)

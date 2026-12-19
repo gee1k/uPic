@@ -45,17 +45,23 @@ struct LegacyOnDeviceMigrationTests {
         let walHashBefore = FileManager.default.fileExists(atPath: walURL.path) ? try sha256(of: walURL) : nil
 
         let summary = try #require(LegacyOnDeviceMigration.detectIOSDatabase(at: dbURL))
-        #expect(summary.importableDestinationCount == 5)
-        #expect(summary.unsupportedHostCount == 1)
+        #expect(summary.importableDestinationCount == 6)
+        #expect(summary.unsupportedHostCount == 0)
         #expect(summary.historyCount == 2)
         #expect(summary.hasImportableData)
         #expect(!String(reflecting: summary).contains("fixture-"))
 
         let preview = try LegacyOnDeviceMigration.previewIOSDatabase(at: dbURL)
         #expect(preview.destinations.map(\.pluginID) == [
-            "app.upic.s3", "app.upic.oss", "app.upic.cos", "app.upic.qiniu", "app.upic.imgur"
+            "app.upic.s3", "app.upic.oss", "app.upic.cos", "app.upic.qiniu", "app.upic.imgur", "app.upic.github"
         ])
-        #expect(preview.credentialCount == 5)
+        #expect(preview.credentialCount == 6)
+        #expect(preview.destinations[0].configuration["bucket"] == "demo-bucket")
+        #expect(preview.destinations[1].configuration["region"] == "cn-hangzhou")
+        #expect(preview.destinations[2].configuration["region"] == "ap-guangzhou")
+        #expect(preview.destinations[2].configuration["bucket"] == "cos-bucket")
+        #expect(preview.destinations[3].configuration["region"] == "z0")
+        #expect(preview.destinations[5].configuration["token"] == "fixture-gh-token")
         #expect(preview.records.count == 2)
         #expect(preview.records.first?.filename == "spec.pdf")
         #expect(preview.records.first?.createdAt.timeIntervalSince1970 == 1_740_787_200.5)
@@ -88,14 +94,14 @@ struct LegacyOnDeviceMigrationTests {
         let store = try LibraryStore(directory: storeDir)
         let generation = try await store.accountGeneration()
         let first = try await store.importLegacy(preview, expectedGeneration: generation)
-        #expect(first.destinations == 5)
+        #expect(first.destinations == 6)
         #expect(first.records == 2)
         #expect(first.skippedExisting == 0)
 
         let second = try await store.importLegacy(preview, expectedGeneration: generation)
         #expect(second.destinations == 0)
         #expect(second.records == 0)
-        #expect(second.skippedExisting == 7)
+        #expect(second.skippedExisting == 8)
     }
 
     @Test func ignoresUntouchedFactoryDefaultSMMSOnlyDatabase() throws {

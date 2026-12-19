@@ -6,6 +6,21 @@ import UPicDomain
 import UPicLocalization
 import UniformTypeIdentifiers
 
+/// Keeps menu commands on the same upload flow as the workspace.
+public struct MacRemoteURLUploadSheet: View {
+    private let model: AppModel
+    private let onRequirePro: () -> Void
+
+    public init(model: AppModel, onRequirePro: @escaping () -> Void) {
+        self.model = model
+        self.onRequirePro = onRequirePro
+    }
+
+    public var body: some View {
+        RemoteURLUploadSheet(model: model, initialDestinationID: model.selectedDestinationID, onRequirePro: onRequirePro)
+    }
+}
+
 /// Coordinates in-process verification when macOS Settings → Integrations runs
 /// the installed Apple Shortcut via `/usr/bin/shortcuts run`.
 ///
@@ -720,10 +735,18 @@ struct MacIntegrationsView: View {
         downloadURL: URL,
         downloadID: String
     ) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            extensionRowInfo(title: title, detail: detail, symbol: symbol, color: color)
-            Spacer(minLength: 8)
-            extensionRowButtons(guideURL: guideURL, guideID: guideID, downloadURL: downloadURL, downloadID: downloadID)
+        let info = extensionRowInfo(title: title, detail: detail, symbol: symbol, color: color)
+        let buttons = extensionRowButtons(guideURL: guideURL, guideID: guideID, downloadURL: downloadURL, downloadID: downloadID)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                info
+                Spacer(minLength: 8)
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                info
+                buttons.padding(.leading, 34)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)

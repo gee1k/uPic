@@ -12,17 +12,23 @@ import Darwin
     }
 
     public static func receive(_ items: [Any]) async throws -> [URL] {
+        let providers = items.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
+        return try await receive(providers: providers)
+    }
+
+    static func receive(providers: [NSItemProvider]) async throws -> [URL] {
         try Task.checkCancellation()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("uPicShare-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         var completed = false
         defer { if !completed { SharedFileCopy.removeRoot(root) } }
         var files: [URL] = []
-        for item in items.compactMap({ $0 as? NSExtensionItem }) {
-            for provider in item.attachments ?? [] {
-                try Task.checkCancellation()
-                files.append(try await receive(provider, root: root))
+        for provider in providers {
+            try Task.checkCancellation()
+            guard let representation = representation(for: provider) else {
+                throw UPicError.message(L10n.tr("此分享项不是受支持的文件或图片。"))
             }
+            files.append(try await receive(provider, representation: representation, root: root, suggestedName: provider.suggestedName))
         }
         guard !files.isEmpty else { throw UPicError.message(L10n.tr("没有收到可上传的文件。")) }
         try Task.checkCancellation()
@@ -30,46 +36,108 @@ import Darwin
         return files
     }
 
-    private static func receive(_ provider: NSItemProvider, root: URL) async throws -> URL {
-        let isFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-        let type = isFileURL ? UTType.fileURL.identifier : provider.registeredTypeIdentifiers.first {
-            UTType($0)?.conforms(to: .data) == true
+    enum Representation: Equatable {
+        case fileURL
+        case bytes(String)
+    }
+
+    static func isClipboardFile(_ provider: NSItemProvider) -> Bool {
+        switch representation(for: provider) {
+        case .fileURL: return true
+        case .bytes(let identifier):
+            guard let type = UTType(identifier), !type.conforms(to: .propertyList) else { return false }
+            // Browser snippets and pasteboard metadata are not Files documents.
+            if type.conforms(to: .text) || type == .data {
+                return provider.suggestedName?.isEmpty == false && !type.conforms(to: .html)
+                    && !provider.hasItemConformingToTypeIdentifier(UTType.webArchive.identifier)
+            }
+            return type.preferredFilenameExtension != nil
+        case nil: return false
         }
-        guard let type else { throw UPicError.message(L10n.tr("此分享项不是受支持的文件或图片。")) }
-        let suggestedName = provider.suggestedName
+    }
+
+    static func representation(for provider: NSItemProvider) -> Representation? {
+        guard !provider.hasItemConformingToTypeIdentifier(UTType.directory.identifier) else { return nil }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return .fileURL }
+        let hasWebURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+        let candidates = provider.registeredTypeIdentifiers.compactMap { identifier -> UTType? in
+            guard let type = UTType(identifier), type.conforms(to: .data),
+                  !type.conforms(to: .url), !type.conforms(to: .directory), !type.conforms(to: .webArchive),
+                  !(hasWebURL && (type.conforms(to: .text) || type == .data)) else { return nil }
+            return type
+        }
+        // Preserve provider order for equally specific representations.
+        let media = candidates.filter { $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .audio) }
+        let type = media.first { $0.preferredFilenameExtension != nil }
+            ?? candidates.first { $0.preferredFilenameExtension != nil && !$0.conforms(to: .text) && $0 != .data }
+            ?? media.first ?? candidates.first { $0 != .data } ?? candidates.first
+        return type.map { .bytes($0.identifier) }
+    }
+
+    static func receive(_ provider: NSItemProvider, representation: Representation, root: URL, suggestedName: String?) async throws -> URL {
+        switch representation {
+        case .fileURL:
+            return try await request { request in
+                let completion: @Sendable (URL?, (any Error)?) -> Void = { source, error in
+                    request.receive {
+                        if let error { throw error }
+                        guard let source else { throw RepresentationError.unavailable }
+                        return try SharedFileCopy.copy(source, to: root, suggestedName: suggestedName,
+                            type: UTType.fileURL.identifier, prefersSourceName: true,
+                            checkCancellation: request.checkCancellation)
+                    }
+                }
+                if provider.canLoadObject(ofClass: NSURL.self) {
+                    request.setProgress(provider.loadObject(ofClass: NSURL.self) { item, error in
+                        completion(item as? URL, error)
+                    })
+                } else {
+                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, error in
+                        let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                        completion(url, error)
+                    }
+                }
+            }
+        case .bytes(let type):
+            do {
+                return try await request { request in
+                    request.setProgress(provider.loadFileRepresentation(forTypeIdentifier: type) { source, error in
+                        request.receive {
+                            guard error == nil, let source else { throw RepresentationError.unavailable }
+                            // A copy error is not a coercion error. Do not use a
+                            // fallback to bypass rejected folders or symlinks.
+                            return try SharedFileCopy.copy(source, to: root, suggestedName: suggestedName,
+                                type: type, prefersSourceName: false, checkCancellation: request.checkCancellation)
+                        }
+                    })
+                }
+            } catch RepresentationError.unavailable {
+                try Task.checkCancellation()
+                // Some UIKit providers vend bytes but no file representation.
+                // Only ask for the same selected type; no UIImage decoding or
+                // re-encoding, and no remote URL fallback.
+                return try await request { request in
+                    request.setProgress(provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
+                        request.receive {
+                            if let error { throw error }
+                            guard let data else { throw RepresentationError.unavailable }
+                            return try SharedFileCopy.write(data, to: root, suggestedName: suggestedName,
+                                                           type: type, checkCancellation: request.checkCancellation)
+                        }
+                    })
+                }
+            }
+        }
+    }
+
+    private enum RepresentationError: Error { case unavailable }
+
+    private static func request(_ start: (SharedFileRequest) -> Void) async throws -> URL {
         let request = SharedFileRequest()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard request.begin(continuation) else { return }
-                let completion: @Sendable (URL?, (any Error)?) -> Void = { source, error in
-                    request.receive {
-                        if let error { throw error }
-                        guard let source else { throw UPicError.message(L10n.tr("分享内容没有提供可读取的文件。")) }
-                        // NSItemProvider calls its completion on an internal queue.
-                        // Copy outside MainActor before the callback returns and
-                        // the provider is allowed to remove its temporary file.
-                        return try SharedFileCopy.copy(source, to: root, suggestedName: suggestedName,
-                                                       type: type, prefersSourceName: isFileURL,
-                                                       checkCancellation: request.checkCancellation)
-                    }
-                }
-                if isFileURL {
-                    if provider.canLoadObject(ofClass: NSURL.self) {
-                        let progress = provider.loadObject(ofClass: NSURL.self) { item, error in
-                            completion(item as? URL, error)
-                        }
-                        request.setProgress(progress)
-                    } else {
-                        // Legacy URL items have no Progress. Our waiter still
-                        // cancels promptly and refuses any late callback.
-                        provider.loadItem(forTypeIdentifier: type) { item, error in
-                            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
-                            completion(url, error)
-                        }
-                    }
-                } else {
-                    request.setProgress(provider.loadFileRepresentation(forTypeIdentifier: type, completionHandler: completion))
-                }
+                start(request)
             }
         } onCancel: { request.cancel() }
     }
@@ -140,6 +208,11 @@ final class SharedFileRequest: @unchecked Sendable {
 // Descriptor checks and exclusive destinations also protect against a source
 // being replaced between metadata inspection and opening the actual file.
 enum SharedFileCopy {
+    enum CopyError: LocalizedError {
+        case directory
+        var errorDescription: String? { L10n.tr("请选择文件，暂不支持上传文件夹或符号链接。") }
+    }
+
     /// Materializes an in-memory provider representation without decoding an
     /// image. Each item has a private directory and exclusive file descriptor.
     static func write(_ data: Data, to root: URL, suggestedName: String?, type: String,
@@ -189,7 +262,9 @@ enum SharedFileCopy {
         let reader = FileHandle(fileDescriptor: input, closeOnDealloc: true)
         defer { try? reader.close() }
         var attributes = stat()
-        guard fstat(input, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG, attributes.st_size >= 0 else {
+        guard fstat(input, &attributes) == 0 else { throw POSIXError(.EIO) }
+        if attributes.st_mode & S_IFMT == S_IFDIR { throw CopyError.directory }
+        guard attributes.st_mode & S_IFMT == S_IFREG, attributes.st_size >= 0 else {
             throw UPicError.message(L10n.tr("请选择普通文件，暂不支持文件夹、符号链接或特殊文件。"))
         }
         let rootDescriptor = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)

@@ -178,9 +178,11 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var visiblePluginsViewIDs: [UUID] = []
     @ObservationIgnored private var modalPluginsViewIDs: Set<UUID> = []
     public private(set) var isPreparingFileSelection = false
-    public private(set) var isDownloadingRemoteURL = false
-    public private(set) var isDeletingRemoteObject = false
-    private var activeRemoteDownloads = 0
+    public var isDownloadingRemoteURL: Bool { !remoteDownloads.isEmpty }
+    public var isDeletingRemoteObject: Bool { activeRemoteDeletes > 0 }
+    private var activeRemoteDeletes = 0
+    private var remoteDownloads: [UUID: Task<URL, Error>] = [:]
+    private var isPasting = false
     @ObservationIgnored var remoteURLDownloader: @Sendable (URL, URL) async throws -> URL = { url, directory in
         try await RemoteURLDownloader.download(from: url, into: directory)
     }
@@ -237,7 +239,8 @@ public struct ExternalOpenResult {
     @ObservationIgnored private var preparationRequested = false
     @ObservationIgnored private var didPrepareStore = false
     private let usesICloud: Bool
-    @ObservationIgnored private var copiedBatches: Set<UUID> = []
+    @ObservationIgnored private var processedAttempts: [UUID: Set<UUID>] = [:]
+    @ObservationIgnored var autoCopyHandlerForTesting: ((String) -> Bool)?
     @ObservationIgnored public private(set) var autoCopiedBatchIDs: Set<UUID> = []
     @ObservationIgnored private var clipboardGeneration: UUID?
     @ObservationIgnored internal var monitorCoalesceDelay: Duration = .milliseconds(60)
@@ -247,7 +250,7 @@ public struct ExternalOpenResult {
     @ObservationIgnored internal private(set) var syncStatusRefreshCountForTesting = 0
     @ObservationIgnored internal private(set) var pluginInventoryRefreshCountForTesting = 0
     @ObservationIgnored internal private(set) var prepareAutomaticSyncExecutionCountForTesting = 0
-    internal var copiedBatchIDsForTesting: Set<UUID> { copiedBatches }
+    internal var copiedBatchIDsForTesting: Set<UUID> { Set(processedAttempts.keys) }
     internal var hasTrackedMonitorCoalesceTaskForTesting: Bool { monitorCoalesceTask != nil }
     internal var activeMonitorFlushCountForTesting: Int { activeMonitorFlushTasks.count }
     public static let groupID = "group.svend.uPic"
@@ -744,6 +747,7 @@ public struct ExternalOpenResult {
         do {
             let (generation, latestSnapshot) = try await store.snapshotWithGeneration()
             let sortedJobs = latestSnapshot.jobs.sorted { $0.createdAt > $1.createdAt }
+            let hadDestinations = !destinations.isEmpty
             if destinations != latestSnapshot.destinations {
                 destinations = latestSnapshot.destinations
                 rebuildDestinationSuffixIndex(from: latestSnapshot.destinations)
@@ -772,8 +776,10 @@ public struct ExternalOpenResult {
             }
             // Resolve initial/account selections and deleted targets here, so
             // every entry point uses the same visible selection. A nil selection
-            // in an already loaded account is the user's explicit choice.
-            if isInitialSelection || (selectedDestinationID != nil && selectedDestination == nil) {
+            // with existing targets is explicit. An empty library may receive
+            // its first targets from sync or import after the initial refresh.
+            if isInitialSelection || (!hadDestinations && selectedDestinationID == nil)
+                || (selectedDestinationID != nil && selectedDestination == nil) {
                 let resolvedID = destinations.first(where: { $0.id == preferences.defaultDestinationID })?.id
                     ?? destinations.first?.id
                 if selectedDestinationID != resolvedID {
@@ -785,47 +791,7 @@ public struct ExternalOpenResult {
             }
             #if os(macOS)
             if jobsChanged || clipboardGeneration != generation {
-                let batches = uploadBatches
-                let currentBatchIDs = Set(batches.map(\.id))
-                copiedBatches.formIntersection(currentBatchIDs)
-                autoCopiedBatchIDs.formIntersection(currentBatchIDs)
-
-                if clipboardGeneration != generation {
-                    // Opening the app or switching accounts must not replace the clipboard
-                    // with links from uploads that were already complete before this session.
-                    clipboardGeneration = generation
-                    copiedBatches = Set(batches.filter { $0.jobs.allSatisfy(\.state.isTerminal) }.map(\.id))
-                    autoCopiedBatchIDs = []
-                } else {
-                    let pendingBatches = batches.filter {
-                        !copiedBatches.contains($0.id) && $0.jobs.allSatisfy(\.state.isTerminal)
-                    }
-                    if !pendingBatches.isEmpty {
-                        let copyScopeIDs: Set<UUID>
-                        if uploader.executionScope == .library {
-                            copyScopeIDs = []
-                        } else {
-                            copyScopeIDs = await uploader.ownedResultJobIDs(in: generation)
-                        }
-                        for batch in pendingBatches {
-                            if preferences.copyAfterUpload {
-                                let successful = UploadCopyPolicy.successfulJobs(
-                                    in: batch.jobs,
-                                    executionScope: uploader.executionScope,
-                                    admittedJobIDs: copyScopeIDs
-                                )
-                                if !successful.isEmpty {
-                                    if copy(successful.compactMap { job in job.resultURL.map { output(url: $0, for: job) } }.joined(separator: "\n")) {
-                                        autoCopiedBatchIDs.insert(batch.id)
-                                        uploadNotice = L10n.tr("已复制 \(successful.count) 个链接")
-                                    }
-                                }
-                            }
-                            // Enabling auto-copy later should affect future completions only.
-                            copiedBatches.insert(batch.id)
-                        }
-                    }
-                }
+                await updateAutoCopy(generation: generation)
             }
             #endif
             if !Task.isCancelled, (includePlugins || (isInitialSelection && isForegroundActive)) {
@@ -841,6 +807,52 @@ public struct ExternalOpenResult {
             await refreshSyncStatus()
         }
     }
+    #if os(macOS)
+    private func updateAutoCopy(generation: UUID) async {
+        if clipboardGeneration != generation {
+            // Opening a library must never copy results completed before this session.
+            clipboardGeneration = generation
+            processedAttempts = [:]
+            autoCopiedBatchIDs = []
+            for batch in uploadBatches where batch.jobs.allSatisfy(\.state.isTerminal) {
+                processedAttempts[batch.id] = Set(batch.jobs.map(\.executionAttemptID))
+            }
+            return
+        }
+        let currentIDs = Set(uploadBatches.map(\.id))
+        processedAttempts = processedAttempts.filter { currentIDs.contains($0.key) }
+        autoCopiedBatchIDs.formIntersection(currentIDs)
+        let scope = uploader.executionScope
+        let needsOwnership = scope == .newJobsOnly && preferences.copyAfterUpload && uploadBatches.contains { batch in
+            batch.jobs.allSatisfy(\.state.isTerminal) && batch.successfulJobs.contains {
+                processedAttempts[batch.id]?.contains($0.executionAttemptID) != true
+            }
+        }
+        let admittedIDs: Set<UUID> = needsOwnership ? await uploader.ownedResultJobIDs(in: generation) : []
+        guard snapshotGeneration == generation else { return }
+        for batch in uploadBatches {
+            // A retry reuses both IDs and may finish between snapshots.
+            // Removing an old row must never copy the remaining results.
+            let previous = processedAttempts[batch.id] ?? []
+            let attempts = Set(batch.jobs.map(\.executionAttemptID))
+            guard !attempts.isSubset(of: previous) else { continue }
+            autoCopiedBatchIDs.remove(batch.id)
+            guard batch.jobs.allSatisfy(\.state.isTerminal) else { continue }
+            processedAttempts[batch.id] = attempts
+            guard preferences.copyAfterUpload else { continue }
+            let successful = UploadCopyPolicy.successfulJobs(
+                in: batch.jobs, executionScope: scope, admittedJobIDs: admittedIDs, processedAttempts: previous
+            )
+            guard !successful.isEmpty else { continue }
+            let text = successful.compactMap { job in job.resultURL.map { output(url: $0, for: job) } }.joined(separator: "\n")
+            if autoCopyHandlerForTesting?(text) ?? copy(text) {
+                autoCopiedBatchIDs.insert(batch.id)
+                uploadNotice = successful.count == 1 ? L10n.tr("已复制 1 个链接") : L10n.tr("已复制 \(successful.count) 个链接")
+            }
+        }
+    }
+    #endif
+
     private func refreshPluginInventory() async throws {
         try Task.checkCancellation()
         pluginInventoryRefreshCountForTesting += 1
@@ -955,7 +967,7 @@ public struct ExternalOpenResult {
     /// Defensive fallback when SwiftUI dismisses `.fileImporter` (`showFilePicker: true -> false`)
     /// without invoking `onCompletion` or `onCancellation`. Waits briefly so a normal completion
     /// firing right after `isPresented` flips false still consumes the captured selection.
-    public func handleFilePickerDismissed(graceDuration: Duration = .milliseconds(80)) {
+    public func handleFilePickerDismissed(graceDuration: Duration = .milliseconds(500)) {
         guard !showFilePicker, let revision = fileSelectionRevision, fileSelection != nil else { return }
         filePickerDismissCleanupTask?.cancel()
         filePickerDismissCleanupTask = Task { @MainActor [weak self] in
@@ -1219,7 +1231,8 @@ public struct ExternalOpenResult {
         catch { self.error = error.localizedDescription; return [] }
     }
     public func retryUpload(_ id: UUID, acknowledgePossibleDuplicate: Bool,
-                            useCurrentDestination: Bool = false, expectedGeneration generation: UUID) async {
+                            useCurrentDestination: Bool = false, expectedGeneration generation: UUID,
+                            expectedAttemptID: UUID? = nil) async {
         if useCurrentDestination {
             guard await validateCurrentDestinationForRetry(jobID: id, expectedGeneration: generation) else { return }
         }
@@ -1230,8 +1243,10 @@ public struct ExternalOpenResult {
             guard await validateCurrentDestinationForRetry(jobID: id, expectedGeneration: generation) else { return }
         }
         do {
+            uploadNotice = nil
             try await uploader.retry(id, acknowledgePossibleDuplicate: acknowledgePossibleDuplicate,
-                                     useCurrentDestination: useCurrentDestination, expectedGeneration: generation)
+                                     useCurrentDestination: useCurrentDestination, expectedGeneration: generation,
+                                     expectedAttemptID: expectedAttemptID)
             if let job = jobs.first(where: { $0.id == id }) {
                 lastAdmittedDestination = useCurrentDestination
                     ? (destinations.first(where: { $0.id == job.destination.id }) ?? job.destination)
@@ -1273,6 +1288,30 @@ public struct ExternalOpenResult {
             for id in ids { try await uploader.cancel(id, expectedGeneration: generation) }
             await refresh()
         } catch { self.error = error.localizedDescription; await refresh() }
+    }
+
+    func retryFailedUploads() async {
+        guard let generation = snapshotGeneration else { return }
+        let failed = jobs.filter { $0.state == .failed }
+        for job in failed {
+            guard !Task.isCancelled, snapshotGeneration == generation else { return }
+            await retryUpload(job.id, acknowledgePossibleDuplicate: false, expectedGeneration: generation,
+                              expectedAttemptID: job.executionAttemptID)
+            if showPro { return }
+        }
+    }
+
+    func clearUnfinishedUploads() async {
+        guard let generation = snapshotGeneration else { return }
+        let unfinished = jobs.filter { $0.state.isTerminal && $0.state != .succeeded }
+        for job in unfinished {
+            guard !Task.isCancelled, snapshotGeneration == generation else { return }
+            do {
+                try await uploader.discard(job.id, expectedGeneration: generation, expectedAttemptID: job.executionAttemptID)
+            } catch { self.error = error.localizedDescription }
+        }
+        uploadNotice = nil
+        await refresh()
     }
 
     /// Removes only successful local tasks. Failed or uncertain uploads stay
@@ -1458,8 +1497,8 @@ public struct ExternalOpenResult {
             error = LibraryError.accountChanged.localizedDescription
             return
         }
-        if alsoDeleteRemote { isDeletingRemoteObject = true }
-        defer { if alsoDeleteRemote { isDeletingRemoteObject = false } }
+        if alsoDeleteRemote { activeRemoteDeletes += 1 }
+        defer { if alsoDeleteRemote { activeRemoteDeletes -= 1 } }
         do {
             if alsoDeleteRemote {
                 try await uploader.deleteRemoteObject(for: record, expectedGeneration: expectedGeneration)
@@ -1634,17 +1673,11 @@ public struct ExternalOpenResult {
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("uPicRemoteDownload-\(UUID().uuidString)", isDirectory: true)
-        activeRemoteDownloads += 1
-        isDownloadingRemoteURL = true
-        defer {
-            activeRemoteDownloads = max(0, activeRemoteDownloads - 1)
-            isDownloadingRemoteURL = activeRemoteDownloads > 0
-            try? FileManager.default.removeItem(at: tempDir)
-        }
+        defer { try? FileManager.default.removeItem(at: tempDir) }
         do {
             try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
-            let downloaded = try await remoteURLDownloader(remoteURL, tempDir)
+            let downloaded = try await downloadRemoteFile(remoteURL, into: tempDir)
             try Task.checkCancellation()
             let fileToUpload = Self.applyPreferredFilename(preferredFilename, to: downloaded)
             let ids = await performUpload([fileToUpload], to: destination, expectedGeneration: generation, checkEntitlements: false)
@@ -1660,6 +1693,29 @@ public struct ExternalOpenResult {
             }
             return []
         }
+    }
+
+    var cancelDownloadTitle: String {
+        remoteDownloads.count > 1 ? L10n.tr("取消所有下载") : L10n.tr("取消")
+    }
+
+    func cancelRemoteDownloads() {
+        for task in remoteDownloads.values { task.cancel() }
+    }
+
+    func downloadRemoteFile(_ url: URL, into directory: URL) async throws -> URL {
+        let id = UUID()
+        let task = Task { [remoteURLDownloader] in
+            try Task.checkCancellation()
+            return try await remoteURLDownloader(url, directory)
+        }
+        remoteDownloads[id] = task
+        defer { remoteDownloads[id] = nil }
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: { task.cancel() }
+        guard !task.isCancelled else { throw CancellationError() }
+        return try result.get()
     }
 
     static func applyPreferredFilename(_ preferredFilename: String?, to downloadedURL: URL) -> URL {
@@ -1728,8 +1784,38 @@ public struct ExternalOpenResult {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(current.records)
     }
+    static func clipboardURLText() -> String? {
+        #if os(macOS)
+        let board = NSPasteboard.general
+        return clipboardURLText(url: board.string(forType: .URL), text: board.string(forType: .string))
+        #else
+        let board = UIPasteboard.general
+        return clipboardURLText(url: board.url?.absoluteString, text: board.string)
+        #endif
+    }
+
+    nonisolated static func clipboardURLText(url: String?, text: String?) -> String? {
+        let values = [url, text].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return values.first { publicUploadURL($0) != nil } ?? values.first
+    }
+
+    nonisolated static func publicUploadURL(_ text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: trimmed), HistoryPreviewRequest.isPublicLink(url) else { return nil }
+        return url
+    }
+
     public func paste(selection: UploadSelection? = nil) async {
+        guard !isPasting else { return }
+        isPasting = true
+        defer { isPasting = false }
         let selection = selection ?? captureUploadSelection()
+        guard selection != nil || snapshotGeneration == nil else {
+            error = L10n.tr("请先添加并选择一个上传目标。")
+            return
+        }
         #if os(macOS)
         if let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             await upload(urls, to: selection?.destination, expectedGeneration: selection?.generation); return
@@ -1739,10 +1825,31 @@ public struct ExternalOpenResult {
             #if os(macOS)
             let payload = try await ClipboardImagePayload.readMac()
             #else
+            let providers = UIPasteboard.general.itemProviders
+            let files = providers.filter { SharedFiles.isClipboardFile($0) }
+            if files.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) {
+                let urls = try await SharedFiles.receive(providers: files)
+                defer { SharedFiles.cleanUp(urls) }
+                await upload(urls, to: selection?.destination, expectedGeneration: selection?.generation)
+                return
+            }
             let payload = try await ClipboardImagePayload.readIOS()
             #endif
             guard let payload else {
-                error = L10n.tr("剪贴板中没有可上传的文件或图片。"); return
+                if let text = Self.clipboardURLText(), let url = Self.publicUploadURL(text) {
+                    await uploadRemoteURL(url, to: selection?.destination, expectedGeneration: selection?.generation)
+                    return
+                }
+                #if os(iOS)
+                if !files.isEmpty {
+                    let urls = try await SharedFiles.receive(providers: files)
+                    defer { SharedFiles.cleanUp(urls) }
+                    await upload(urls, to: selection?.destination, expectedGeneration: selection?.generation)
+                    return
+                }
+                #endif
+                error = L10n.tr("剪贴板中没有可上传的文件、图片或链接。")
+                return
             }
             let url = try await TemporaryUploadFiles.write(payload.data,
                 filename: L10n.tr("剪贴板-\(Self.captureTimestampTag()).\(payload.fileExtension)"))

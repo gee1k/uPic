@@ -30,7 +30,7 @@ final class FinderSync: FIFinderSync {
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         guard menuKind == .contextualMenuForItems,
               let selection = FIFinderSyncController.default().selectedItemURLs(),
-              !selection.isEmpty else { return nil }
+              selection.contains(where: { !$0.hasDirectoryPath }) else { return nil }
         let menu = NSMenu(title: "uPic")
         let item = NSMenuItem(title: L10n.tr("通过 uPic 上传"), action: #selector(uploadSelection(_:)), keyEquivalent: "")
         item.target = self
@@ -48,7 +48,7 @@ final class FinderSync: FIFinderSync {
         // menu callback/action, and a cached selection can outlive its consent.
         do {
             let files = try FinderUploadSelection.files(from: FIFinderSyncController.default().selectedItemURLs())
-            guard !files.isEmpty else { return }
+            guard files.contains(where: { !$0.hasDirectoryPath }) else { return }
             // A principal class is a stronger identity than the process's main
             // bundle when the extension loader/debug trampoline hosts the class.
             // Both candidates must still be our signed embedded extension.
@@ -134,6 +134,7 @@ final class FinderSync: FIFinderSync {
         // An extension alert must not leave the Finder action blocked in a
         // nested modal loop. Display the panel explicitly, with an ordinary OK
         // dismissal, after the action has returned to Finder.
+        panel.layout()
         panel.window.center()
         panel.window.makeKeyAndOrderFront(nil)
     }

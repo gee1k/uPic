@@ -69,6 +69,16 @@ final class MacScreenshotSettingsTests: XCTestCase {
         XCTAssertEqual(query["errorMessage"], "message")
     }
 
+    func testOnlyToolsWithSuccessCallbacksSkipClipboardPolling() {
+        XCTAssertTrue(MacScreenshotTool.longshot.usesSuccessCallback(customTemplate: ""))
+        let template = "mytool://capture?ok={success}&err={error}"
+        XCTAssertTrue(MacScreenshotTool.customURL.usesSuccessCallback(customTemplate: template))
+        XCTAssertFalse(MacScreenshotTool.customURL.usesSuccessCallback(customTemplate: "mytool://capture?err={error}"))
+        for tool in [MacScreenshotTool.cleanShotX, .shottr, .screenFloat] {
+            XCTAssertFalse(tool.usesSuccessCallback(customTemplate: template))
+        }
+    }
+
     func testCustomURLTemplateExpansionAndSecurityRejection() throws {
         let shortcut = try XCTUnwrap(MacScreenshotTool.customURL.launchURL(
             customTemplate: "  shortcuts://run-shortcut?name=Snap  "

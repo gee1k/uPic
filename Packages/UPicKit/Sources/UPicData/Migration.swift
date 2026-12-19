@@ -79,10 +79,17 @@ public enum LegacyMigration {
             if type == "imgur" {
                 config["authMode"] = "clientID"
                 secrets["clientID"] = string(old["clientId"])
+            } else if type == "github" {
+                for key in ["owner", "repo", "branch"] { config[key] = string(old[key]) }
+                secrets["token"] = string(old["token"])
+                if let domain = string(old["domain"]), validWebURL(domain) { config["customBaseURL"] = domain }
             } else {
                 if let domain = string(old["domain"]), validWebURL(domain) { config["publicBaseURL"] = domain }
-                if ["s3", "aliyun_oss"].contains(type) { config["region"] = string(old["region"]) }
-                if ["aliyun_oss", "qiniu_kodo"].contains(type) { config["bucket"] = string(old["bucket"]) }
+                config["bucket"] = string(old["bucket"])
+                if let region = string(old["region"])?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    config["region"] = type == "aliyun_oss" && region.lowercased().hasPrefix("oss-")
+                        ? String(region.dropFirst(4)) : region
+                }
                 if type == "s3", let rawACL = string(old["acl"])?.trimmingCharacters(in: .whitespacesAndNewlines),
                    s3CannedACLs.contains(rawACL) {
                     config["acl"] = rawACL
@@ -97,14 +104,15 @@ public enum LegacyMigration {
             if !secrets.isEmpty { credentialCount += 1 }
             config.merge(secrets) { _, secret in secret }
             let hasUnconvertedACL = !(string(old["acl"]) ?? "").isEmpty && config["acl"] == nil
-            if ["saveKeyPath", "suffix"].contains(where: { !(string(old[$0]) ?? "").isEmpty }) || hasUnconvertedACL {
-                warnings.append(L10n.tr("第 \(index + 1) 个存储服务的旧保存路径、后缀或 ACL 未自动转换。"))
+            if !(string(old["saveKeyPath"]) ?? "").isEmpty || hasUnconvertedACL {
+                warnings.append(L10n.tr("第 \(index + 1) 个存储服务的旧保存路径或 ACL 未自动转换。"))
             }
             let rawName = string(host["name"])?.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = (rawName?.isEmpty == false ? rawName! : L10n.tr("导入的存储服务"))
             let destination = Destination(id: stableID("host:\(type):\(id)"),
                                           name: name,
-                                          pluginID: plugin, configuration: config)
+                                          pluginID: plugin, configuration: config,
+                                          urlSuffix: string(old["suffix"]) ?? "")
             destinations.append(destination); byLegacyID[id] = destination
         }
         var recordIDs = Set<UUID>()
@@ -131,7 +139,8 @@ public enum LegacyMigration {
     }
 
     static let pluginIDs = ["s3": "app.upic.s3", "aliyun_oss": "app.upic.oss",
-                            "tencent_cos": "app.upic.cos", "qiniu_kodo": "app.upic.qiniu", "imgur": "app.upic.imgur"]
+                            "tencent_cos": "app.upic.cos", "qiniu_kodo": "app.upic.qiniu", "imgur": "app.upic.imgur",
+                            "github": "app.upic.github"]
 
     private static let s3CannedACLs: Set<String> = [
         "private", "public-read", "public-read-write", "authenticated-read",

@@ -49,7 +49,7 @@ public enum MacUploadShortcut: String, CaseIterable, Sendable {
             }
         }
         static let initial = Self(paste: .init(.u, modifiers: [.command, .shift]),
-                                  screenshot: .init(.s, modifiers: [.command, .shift]))
+                                  screenshot: .init(.s, modifiers: [.command, .control]))
     }
 
     static let storageKey = "uPic.globalShortcuts.v1"
@@ -71,6 +71,11 @@ public enum MacUploadShortcut: String, CaseIterable, Sendable {
             configuration = defaults.data(forKey: Self.storageKey)
                 .flatMap { try? JSONDecoder().decode(Configuration.self, from: $0) }
                 ?? Configuration()
+        }
+        // Defaults were persisted even when the user never opened Settings.
+        if configuration.screenshot == .init(.s, modifiers: [.command, .shift]) {
+            let replacement = Configuration.initial.screenshot
+            configuration.screenshot = configuration.paste == replacement ? nil : replacement
         }
         for action in MacUploadShortcut.allCases {
             if let shortcut = configuration[action], Self.isReservedForEditing(shortcut) {
@@ -187,7 +192,7 @@ public enum MacUploadShortcut: String, CaseIterable, Sendable {
     private static func isReservedForEditing(_ shortcut: KeyboardShortcuts.Shortcut) -> Bool {
         let modifiers = shortcut.modifiers.intersection([.command, .option, .control, .shift])
         if modifiers == .command, let key = shortcut.key, [.a, .c, .v, .x, .z].contains(key) { return true }
-        if modifiers == [.command, .shift], shortcut.key == .z { return true }
+        if modifiers == [.command, .shift], shortcut.key == .z || shortcut.key == .s { return true }
         return modifiers == [.command, .option, .shift] && shortcut.key == .v
     }
 }

@@ -1,7 +1,7 @@
 import UPicLocalization
 import Foundation
 import Observation
-import UniformTypeIdentifiers
+import UPicEngine
 import UPicData
 import UPicDomain
 
@@ -22,6 +22,7 @@ import UPicDomain
     private(set) var ownJobs: [UploadJob] = []
     private(set) var successfulJobs: [UploadJob] = []
     private(set) var hasActiveUploads = false
+    private(set) var retryingID: UUID?
     @ObservationIgnored private var initialGeneration: UUID?
     private var accountChanged = false
     @ObservationIgnored private var preparationStarted = false
@@ -70,14 +71,10 @@ import UPicDomain
     }
     var selectedDestination: Destination? { submissionTarget ?? model.selectedDestination }
     var hasImageFiles: Bool {
-        files.contains { url in
-            let ext = url.pathExtension.lowercased()
-            guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return false }
-            return type.conforms(to: .image)
-        }
+        files.contains(where: UploadFiles.isProcessableImage)
     }
     var supportsCompressionToggle: Bool {
-        guard phase == .ready, hasImageFiles, let destination = selectedDestination else { return false }
+        guard phase == .ready || phase == .submitting, hasImageFiles, let destination = selectedDestination else { return false }
         return destination.imageOptions.outputFormat != .png
     }
     var isCompressionEnabled: Bool {
@@ -128,60 +125,33 @@ import UPicDomain
         guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else { return originalFilename }
         let originalExt = (originalFilename as NSString).pathExtension
         guard !originalExt.isEmpty else { return cleaned }
-        let cleanedExt = (cleaned as NSString).pathExtension
-        if cleanedExt.isEmpty {
-            return cleaned + "." + originalExt
-        }
-        return cleaned
+        return cleaned.lowercased().hasSuffix("." + originalExt.lowercased()) ? cleaned : cleaned + "." + originalExt
     }
 
-    private nonisolated static func moveFilesForCustomFilenames(
-        files: [URL],
-        customFilenames: [URL: String]
-    ) -> (resolved: [URL], updatedCustom: [URL: String]) {
-        var resolved: [URL] = []
-        var updatedCustom: [URL: String] = [:]
-        let fm = FileManager.default
-        for file in files {
-            let raw = customFilenames[file] ?? ""
-            let desired = sanitizedFilename(raw, originalFilename: file.lastPathComponent)
-            if desired != file.lastPathComponent {
-                let target = file.deletingLastPathComponent().appendingPathComponent(desired)
-                if !fm.fileExists(atPath: target.path),
-                   (try? fm.moveItem(at: file, to: target)) != nil {
-                    resolved.append(target)
-                    updatedCustom[target] = raw
-                    continue
-                }
+    /// Keep successfully renamed items addressable when a later rename fails.
+    /// The user can correct that item and submit again without losing the batch.
+    func applyCustomFilenames() async throws -> [URL] {
+        for index in files.indices {
+            try Task.checkCancellation()
+            let file = files[index]
+            guard let raw = customFilenames[file] else { continue }
+            let desired = Self.sanitizedFilename(raw, originalFilename: file.lastPathComponent)
+            guard desired != file.lastPathComponent else { continue }
+            let target = file.deletingLastPathComponent().appendingPathComponent(desired)
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.moveItem(at: file, to: target)
+                }.value
+            } catch {
+                throw UPicError.message(L10n.tr("无法重命名“\(file.lastPathComponent)”，请换一个文件名后重试。"))
             }
-            resolved.append(file)
-            if !raw.isEmpty { updatedCustom[file] = raw }
+            files[index] = target
+            customFilenames[file] = nil
+            customFilenames[target] = raw
         }
-        return (resolved, updatedCustom)
+        return files
     }
 
-    func applyCustomFilenames() -> [URL] {
-        let result = Self.moveFilesForCustomFilenames(files: files, customFilenames: customFilenames)
-        files = result.resolved
-        customFilenames = result.updatedCustom
-        return result.resolved
-    }
-
-    private func applyCustomFilenamesOffMainActor() async -> [URL] {
-        let currentFiles = files
-        let currentCustom = customFilenames
-        let hasRenames = currentFiles.contains { file in
-            let raw = currentCustom[file] ?? ""
-            return Self.sanitizedFilename(raw, originalFilename: file.lastPathComponent) != file.lastPathComponent
-        }
-        guard hasRenames else { return currentFiles }
-        let result = await Task.detached(priority: .userInitiated) {
-            Self.moveFilesForCustomFilenames(files: currentFiles, customFilenames: currentCustom)
-        }.value
-        files = result.resolved
-        customFilenames = result.updatedCustom
-        return result.resolved
-    }
     var targetIssue: String? {
         // Once submitted, the target is the captured job configuration. A later
         // catalog/configuration refresh must not describe a different target.
@@ -241,9 +211,21 @@ import UPicDomain
         message = nil; model.error = nil; phase = .submitting
         submissionTask = Task { @MainActor in
             defer { submissionTask = nil }
-            let selectedFiles = await applyCustomFilenamesOffMainActor()
+            let selectedFiles: [URL]
+            do { selectedFiles = try await applyCustomFilenames() }
+            catch {
+                guard phase == .submitting, !Task.isCancelled else { return }
+                submissionTarget = nil
+                message = error.localizedDescription
+                phase = .ready
+                return
+            }
             guard !Task.isCancelled else { return }
             let ids = await model.upload(selectedFiles, to: targetDestination, expectedGeneration: selection.generation)
+            jobIDs.formUnion(ids)
+            admittedAttempts = await model.uploader.admittedAttemptIDs(in: selection.generation)
+                .filter { jobIDs.contains($0.key) }
+            observeJobs()
             if !ids.isEmpty {
                 // UploadCoordinator has already staged/cloned these files into LibraryStore.
                 // Reclaim Share Extension temp storage immediately instead of keeping copies until dismissal.
@@ -258,13 +240,27 @@ import UPicDomain
                     }
                 }
             }
-            jobIDs.formUnion(ids)
-            admittedAttempts = await model.uploader.admittedAttemptIDs(in: selection.generation)
-                .filter { jobIDs.contains($0.key) }
-            observeJobs()
             guard phase == .submitting, !Task.isCancelled else { return }
             if ids.isEmpty { submissionTarget = nil }
             phase = ids.isEmpty ? .ready : .submitted
+        }
+    }
+
+    func retry(_ job: UploadJob) {
+        guard phase == .submitted, submissionTask == nil, job.state == .failed,
+              admittedAttempts[job.id] == job.executionAttemptID,
+              let generation = jobGeneration, model.snapshotGeneration == generation else { return }
+        retryingID = job.id
+        message = nil
+        model.error = nil
+        submissionTask = Task {
+            defer { retryingID = nil; submissionTask = nil }
+            await model.retryUpload(job.id, acknowledgePossibleDuplicate: false, expectedGeneration: generation,
+                                    expectedAttemptID: job.executionAttemptID)
+            // Only adopt a retry admitted by this extension, never a main-app retry.
+            admittedAttempts = await model.uploader.admittedAttemptIDs(in: generation)
+                .filter { jobIDs.contains($0.key) }
+            observeJobs()
         }
     }
 

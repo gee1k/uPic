@@ -3,7 +3,7 @@ import SwiftUI
 import UPicDomain
 import UPicLocalization
 
-/// A bounded desktop detail panel; the original filename and URL remain selectable.
+/// A bounded desktop detail panel with a selectable filename and formatted link.
 struct DesktopHistoryDetail<Thumbnail: View>: View {
     let record: UploadRecord
     let output: String
@@ -16,6 +16,8 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
     var copyFormatted: ((OutputFormat, String?) -> Bool)? = nil
     var customTemplates: [OutputTemplatePreset] = []
     let close: () -> Void
+    var delete: (() -> Void)? = nil
+    var preview: (() -> Void)? = nil
     var thumbnailData: @MainActor () async -> Data? = { nil }
     @ViewBuilder let thumbnail: Thumbnail
     @Environment(\.locale) private var locale
@@ -86,13 +88,20 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                         .accessibilityIdentifier("history.detail.reupload")
                     }
                 }
+                if let delete {
+                    Button(role: .destructive, action: delete) { Image(systemName: "trash") }
+                        .disabled(isReuploading)
+                        .help(L10n.tr("删除历史记录"))
+                        .accessibilityLabel(L10n.tr("删除历史记录"))
+                        .accessibilityIdentifier("history.detail.delete")
+                }
                 Spacer(minLength: 0)
                 Button(L10n.tr("完成"), action: close).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("history.detail.done")
             }
         }
         .font(.callout)
-        .frame(width: 500)
+        .frame(width: 560)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(isPresented: $showingPreview) {
             HistoryPreviewView(
@@ -100,7 +109,8 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                 thumbnailData: thumbnailData,
                 copy: copy,
                 copyFormatted: copyFormatted,
-                customTemplates: customTemplates
+                customTemplates: customTemplates,
+                output: output
             )
         }
         .task(id: copyAsRevision) {
@@ -114,7 +124,10 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
         let supportsPreview = HistoryPreviewRequest.supports(record)
         return VStack(alignment: .leading, spacing: 0) {
             if supportsPreview {
-                Button { showingPreview = true } label: {
+                Button {
+                    if let preview { preview() }
+                    else { showingPreview = true }
+                } label: {
                     ZStack(alignment: .bottomTrailing) {
                         Rectangle()
                             .fill(Color.primary.opacity(0.05))
@@ -217,7 +230,7 @@ struct DesktopHistoryDetail<Thumbnail: View>: View {
                 Spacer()
                 MacMetadataPill(text: formatLabel, symbol: "link", tint: UPicTheme.brandAzure, prominent: true)
             }
-            Text(record.url)
+            Text(output)
                 .font(.callout.monospaced())
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

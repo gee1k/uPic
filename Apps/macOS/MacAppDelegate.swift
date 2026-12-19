@@ -1,5 +1,6 @@
 import UPicLocalization
 import AppKit
+import Combine
 import CoreServices
 @preconcurrency import ScreenCaptureKit
 import ImageIO
@@ -8,7 +9,7 @@ import Observation
 import OSLog
 import UPicUI
 
-@MainActor final class MacAppDelegate: NSObject, NSApplicationDelegate, SCContentSharingPickerObserver {
+@MainActor final class MacAppDelegate: NSObject, NSApplicationDelegate, SCContentSharingPickerObserver, ObservableObject {
     private enum ScreenshotState { case idle, authorizing, selecting, capturing, awaitingExternal }
     private var screenshotState = ScreenshotState.idle
     private var screenshotSelection: UploadSelection?
@@ -16,6 +17,9 @@ import UPicUI
     private var screenshotPreparationTask: Task<Void, Never>?
     private var areaSelectionSession: MacAreaSelectionSession?
     private var externalScreenshotWatchTask: Task<Void, Never>?
+    private var lastScreenshotChangeCount: Int?
+    private var choosingStandaloneFiles = false
+    @Published var showingRemoteURLSheet = false
     private let finderAuthorization = FinderAuthorizationPresenter()
     private var finderRequestTask: Task<Void, Never>?
     private var pendingFinderRequests: [FinderUploadRequest] = []
@@ -80,6 +84,8 @@ import UPicUI
         }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let isLoginItem = NSAppleEventManager.shared().currentAppleEvent?
+            .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
         // Launch Services can cache a previous build's icon at this same app
         // path. Load the compiled AppIcon directly from this bundle's asset
         // catalog first so Liquid Glass / high-res artwork is preserved.
@@ -113,7 +119,7 @@ import UPicUI
         Logger(subsystem: "com.svend.uPic.macos", category: "FinderUpload")
             .info("AppKit launch mode: has default flag=\(isDefaultLaunch != nil, privacy: .public); default=\(isDefaultLaunch == true, privacy: .public); background=\(self.launchedForBackgroundUpload, privacy: .public)")
         DispatchQueue.main.async { [weak self] in
-            guard let self, isDefaultLaunch != false, !launchedForBackgroundUpload,
+            guard let self, isDefaultLaunch != false, !isLoginItem, !launchedForBackgroundUpload,
                   !receivedBackgroundUpload else { return }
             showMainWindow()
         }
@@ -176,6 +182,10 @@ import UPicUI
                     .warning("Ignored unsupported or invalid upic:// URL route (host=\(url.host ?? "", privacy: .public))")
             }
         }
+        handleExternalFiles(urls)
+    }
+
+    func handleExternalFiles(_ urls: [URL]) {
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
         guard let model = AppEnvironment.model else { showMainWindow(); return }
@@ -297,10 +307,39 @@ import UPicUI
         else { pendingMainWindowRequest = true }
     }
     func chooseFiles() {
-        showMainWindow()
-        guard let model = AppEnvironment.model, readyUploadSelection(in: model) != nil else { return }
-        model.requestFileSelection()
+        guard !choosingStandaloneFiles, let model = AppEnvironment.model,
+              let selection = readyUploadSelection(in: model) else { return }
+        if let window = mainWindow, window.isVisible, !window.isMiniaturized {
+            showMainWindow()
+            model.requestFileSelection()
+            return
+        }
+
+        // Keep a menu-only launch in accessory mode. Freeze the destination before
+        // authorization just as the main window's file picker does.
+        choosingStandaloneFiles = true
+        Task {
+            defer { choosingStandaloneFiles = false }
+            guard await model.authorizeFilePreparation(selection) else { revealPendingInteraction(); return }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = true
+            NSApp.activate(ignoringOtherApps: true)
+            guard await panel.begin() == .OK, selection.generation == model.snapshotGeneration else { return }
+            await model.upload(panel.urls, to: selection.destination, expectedGeneration: selection.generation)
+            revealPendingInteraction()
+        }
     }
+
+    func uploadFromURL() {
+        guard let model = AppEnvironment.model, !model.isDownloadingRemoteURL,
+              readyUploadSelection(in: model) != nil else { return }
+        showMainWindow()
+        guard mainWindow?.attachedSheet == nil else { return }
+        showingRemoteURLSheet = true
+    }
+
     func pasteAndUpload() {
         guard let model = AppEnvironment.model else { showMainWindow(); return }
         guard let selection = readyUploadSelection(in: model) else { return }
@@ -323,7 +362,7 @@ import UPicUI
         showMainWindow()
         return nil
     }
-    private func revealPendingInteraction() {
+    func revealPendingInteraction() {
         if AppEnvironment.model?.showPro == true || AppEnvironment.model?.error != nil { showMainWindow() }
     }
     @objc func uploadFiles(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
@@ -358,18 +397,6 @@ import UPicUI
             revealPendingInteraction()
         }
     }
-    func uploadDroppedFiles(_ urls: [URL]) {
-        let files = urls.filter(\.isFileURL)
-        guard !files.isEmpty else { return }
-        guard let model = AppEnvironment.model else { showMainWindow(); return }
-        guard model.snapshotGeneration == nil || readyUploadSelection(in: model) != nil else { return }
-        guard let request = model.requestExternalUpload(files) else { revealPendingInteraction(); return }
-        Task {
-            _ = await request.value
-            revealPendingInteraction()
-        }
-    }
-
     func uploadDroppedImageSnapshot(_ snapshot: ClipboardImagePayload.MacImageSnapshot) {
         guard let model = AppEnvironment.model else { showMainWindow(); return }
         guard let selection = readyUploadSelection(in: model) else { return }
@@ -496,10 +523,14 @@ import UPicUI
             revealPendingInteraction()
             return
         }
-        // Watch for a newly copied screenshot image for up to 60 seconds so tools
-        // that copy to the clipboard without an x-callback-url (CleanShot X,
-        // Shottr, ScreenFloat 2, Shortcuts) upload automatically as soon as done.
+        // A tool with a success callback may copy intermediate edits. Only the
+        // callback declares the final image ready. Keep the same timeout.
         externalScreenshotWatchTask = Task { @MainActor [weak self] in
+            if tool.usesSuccessCallback(customTemplate: customTemplate) {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                self?.endScreenshotCapture(request: request)
+                return
+            }
             var lastChangeCount = initialChangeCount
             let deadline = ContinuousClock.now.advanced(by: .seconds(60))
             while !Task.isCancelled && ContinuousClock.now < deadline {
@@ -512,23 +543,26 @@ import UPicUI
                 }
                 let pasteboard = NSPasteboard.general
                 let currentChangeCount = pasteboard.changeCount
-                guard currentChangeCount != lastChangeCount else { continue }
+                guard currentChangeCount != lastChangeCount,
+                      currentChangeCount != self.lastScreenshotChangeCount else { continue }
                 lastChangeCount = currentChangeCount
                 let capabilities = Self.pasteboardCapabilities(for: pasteboard)
                 guard capabilities.hasImage || capabilities.hasFileURL else { continue }
                 if capabilities.hasImage,
                    let payload = try? await ClipboardImagePayload.readMac(from: pasteboard) {
                     guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
+                    self.lastScreenshotChangeCount = currentChangeCount
                     self.screenshotState = .capturing
                     defer { self.endScreenshotCapture(request: request) }
                     await self.uploadImagePayload(payload, isScreenshot: true, using: selection, model: model)
                     self.revealPendingInteraction()
                     return
                 }
-                if capabilities.hasFileURL {
+                if capabilities.hasFileURL, pasteboard.changeCount == currentChangeCount {
                     let copiedImageFiles = Self.copiedImageFileURLs(from: pasteboard)
                     if !copiedImageFiles.isEmpty {
                         guard self.screenshotRequestID == request, self.screenshotState == .awaitingExternal else { return }
+                        self.lastScreenshotChangeCount = currentChangeCount
                         self.screenshotState = .capturing
                         defer { self.endScreenshotCapture(request: request) }
                         await model.upload(copiedImageFiles, to: selection.destination, expectedGeneration: selection.generation)
@@ -584,21 +618,24 @@ import UPicUI
         let pendingSelection = screenshotSelection
         switch callback {
         case .acceptSnip:
+            // Claim this clipboard revision before starting asynchronous work.
+            // A delayed callback must not cancel a watcher-owned upload.
+            let count = NSPasteboard.general.changeCount
+            guard count != lastScreenshotChangeCount,
+                  screenshotState == .idle || screenshotState == .awaitingExternal else { return }
             if let pendingRequest { endScreenshotCapture(request: pendingRequest) }
             guard let model = AppEnvironment.model else { showMainWindow(); return }
+            lastScreenshotChangeCount = count
             Task { @MainActor in
                 await model.prepareAutomaticSync()
-                let selection: UploadSelection?
-                if let pendingSelection, pendingSelection.generation == model.snapshotGeneration {
-                    selection = pendingSelection
-                } else {
-                    selection = readyUploadSelection(in: model)
-                }
-                guard let selection else { return }
+                guard NSPasteboard.general.changeCount == count,
+                      let selection = pendingSelection ?? readyUploadSelection(in: model),
+                      selection.generation == model.snapshotGeneration else { return }
                 do {
                     if let payload = try await ClipboardImagePayload.readMac(from: .general) {
                         await uploadImagePayload(payload, isScreenshot: true, using: selection, model: model)
                     } else {
+                        guard NSPasteboard.general.changeCount == count else { return }
                         let imageFiles = Self.copiedImageFileURLs(from: .general)
                         if !imageFiles.isEmpty {
                             await model.upload(imageFiles, to: selection.destination, expectedGeneration: selection.generation)

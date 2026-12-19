@@ -118,7 +118,8 @@ public struct UploadInvocation: Sendable {
         let coordinator = UploadCoordinator(store: store, catalog: catalog,
             runtime: QuickJSPluginRuntime(catalog: catalog), transfer: transfer,
             checkpoints: checkpoints, executionScope: .newJobsOnly)
-        let ids = try await coordinator.enqueue(files: files, destination: destination, expectedGeneration: generation)
+        let ids = try await coordinator.enqueue(files: files, destination: destination, expectedGeneration: generation,
+                                                suppressAutoCopy: true)
         do {
             let attempts = await coordinator.admittedAttemptIDs(in: generation)
             var results = try UploadInvocationResults(ids: ids, attempts: attempts)

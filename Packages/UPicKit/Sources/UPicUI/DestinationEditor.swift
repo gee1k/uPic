@@ -54,6 +54,7 @@ struct DestinationEditor: View {
     @State private var pendingDiscardAction: DiscardAction?
     @State private var macTemporaryCredentials = false
     @State private var multilineField: PluginField?
+    @State private var confirmingDeletion = false
     @State private var showingPluginManager = false
     @State private var testState: TestUploadState = .idle
     @State private var testTask: Task<Void, Never>?
@@ -269,13 +270,21 @@ struct DestinationEditor: View {
             }
         }
         .onChange(of: draft) { old, new in
-            onDirtyChange?(hasChanges)
+            onDirtyChange?(hasUnsavedInput)
             if old != new {
                 cancelTestUpload(clearState: true)
             }
-            if let validationIssue,
-               !validationValue(validationIssue.fieldID, in: old).utf8.elementsEqual(validationValue(validationIssue.fieldID, in: new).utf8) {
-                self.validationIssue = nil
+            if let validationIssue {
+                let id = validationIssue.fieldID
+                let composerChanged = id == context.composer?.targetField && (
+                    old.useEndpointComposer != new.useEndpointComposer ||
+                    old.composerPartValues != new.composerPartValues ||
+                    context.composerPlaceholderIDs.contains { old.values[$0] != new.values[$0] }
+                )
+                if composerChanged || (id == "albumMode" && old.values["authMode"] != new.values["authMode"]) ||
+                    !validationValue(id, in: old).utf8.elementsEqual(validationValue(id, in: new).utf8) {
+                    self.validationIssue = nil
+                }
             }
         }
         .onChange(of: saving) { _, value in onSavingChange?(value) }
@@ -287,6 +296,7 @@ struct DestinationEditor: View {
         .sheet(item: $multilineField) { field in
             let editorPluginID = pluginID
             MultilineConfigurationEditor(
+                model: model,
                 title: fieldLabel(field, in: context.localizedFieldsByID),
                 help: fieldHelp(field, in: context),
                 isSecret: field.type == .secret,
@@ -356,7 +366,7 @@ struct DestinationEditor: View {
                 if saving {
                     ProgressView().controlSize(.small)
                     Text(L10n.tr("正在保存…")).font(.caption).foregroundStyle(.secondary)
-                } else if hasChanges {
+                } else if hasUnsavedInput {
                     MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
                         .fixedSize()
                 }
@@ -421,7 +431,7 @@ struct DestinationEditor: View {
                 if saving {
                     ProgressView().controlSize(.small)
                     Text(L10n.tr("正在保存…")).font(.caption).foregroundStyle(.secondary)
-                } else if hasChanges {
+                } else if hasUnsavedInput {
                     MacMetadataPill(text: L10n.tr("未保存"), symbol: "circle.fill", tint: .orange, prominent: true)
                         .fixedSize()
                 }
@@ -438,12 +448,14 @@ struct DestinationEditor: View {
                 }
                 Button(L10n.tr("取消")) { cancel() }.keyboardShortcut(.cancelAction).fixedSize().disabled(saving)
                     .accessibilityIdentifier("destination.cancel")
-                Button(saving ? L10n.tr("正在保存…") : L10n.tr("保存")) { Task { await save() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(UPicTheme.brandAzure)
-                    .keyboardShortcut(.defaultAction)
-                    .fixedSize()
-                    .disabled(saving || context.plugin == nil || accountGeneration == nil || (existing != nil && !hasChanges))
+                if existing != nil || selectedService != nil {
+                    Button(saving ? L10n.tr("正在保存…") : L10n.tr("保存")) { Task { await save() } }
+                        .buttonStyle(.borderedProminent)
+                        .tint(UPicTheme.brandAzure)
+                        .keyboardShortcut(.defaultAction)
+                        .fixedSize()
+                        .disabled(saving || context.plugin == nil || accountGeneration == nil || (existing != nil && !hasUnsavedInput))
+                }
             }
             .frame(height: 48)
             .padding(.horizontal, 20)
@@ -570,6 +582,17 @@ struct DestinationEditor: View {
         cancelTestUpload(clearState: true)
         selectedService = nil
         selectedServiceDraft = nil
+        name = ""
+        pluginID = ""
+        values = [:]
+        composerPartValues = [:]
+        credentialVisibility = [:]
+        customOptionFieldIDs = []
+        useEndpointComposer = false
+        splitEndpoint = false
+        apiAddress = ""
+        bucketName = ""
+        endpointEdited = false
         error = nil
         validationIssue = nil
     }
@@ -907,7 +930,25 @@ struct DestinationEditor: View {
                 Text(L10n.tr("目标")).font(.headline)
             }
             Spacer(minLength: 8)
-            if existing == nil {
+            if let existing, let accountGeneration {
+                Button(L10n.tr("复制上传目标"), systemImage: "plus.square.on.square") {
+                    Task {
+                        guard !saving else { return }
+                        saving = true
+                        defer { saving = false }
+                        do {
+                            if let id = try await DestinationsView.duplicate(existing, model: model, expectedGeneration: accountGeneration),
+                               accountGeneration == model.snapshotGeneration {
+                                onCompletion?(id)
+                            }
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(saving || hasUnsavedInput)
+                .accessibilityIdentifier("destination.duplicate")
+            } else if existing == nil {
                 Button(L10n.tr("更换服务")) { requestServiceChange() }
                     .controlSize(.small)
                     .accessibilityIdentifier("destination.changeService")
@@ -1128,7 +1169,41 @@ struct DestinationEditor: View {
             if context.plugin != nil {
                 iosTestUploadSection(context)
             }
+            if let existing, let accountGeneration {
+                destinationActions(existing, generation: accountGeneration)
+            }
         }
+    }
+
+    private func destinationActions(_ destination: Destination, generation: UUID) -> some View {
+        IOSFormSection {
+            let isDefault = destination.id == model.preferences.defaultDestinationID
+            Button(isDefault ? L10n.tr("默认") : L10n.tr("设为默认"), systemImage: "checkmark.circle") {
+                Task {
+                    await model.updatePreferences(changes: [.defaultDestinationID(destination.id)], expectedGeneration: generation)
+                    if let message = model.error { error = message; model.error = nil }
+                }
+            }
+            .disabled(isDefault || saving)
+            .accessibilityIdentifier("destination.setDefault")
+            Button(L10n.tr("删除上传目标"), systemImage: "trash", role: .destructive) {
+                confirmingDeletion = true
+            }
+            .disabled(saving)
+            .accessibilityIdentifier("destination.delete")
+            .confirmationDialog(L10n.tr("删除上传目标？"), isPresented: $confirmingDeletion) {
+                Button(L10n.tr("删除“\(destination.name)”"), role: .destructive) {
+                    Task {
+                        cancelTestUpload(clearState: true)
+                        await model.deleteDestination(destination.id, expectedGeneration: generation)
+                        if !model.destinations.contains(where: { $0.id == destination.id }) { finishCancelling() }
+                        else if let message = model.error { error = message; model.error = nil }
+                    }
+                }
+            } message: { Text(L10n.tr("已有历史和已上传的文件会保留。此目标的删除会同步到其他设备。")) }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
     }
 
     private func iosServiceIdentityCard(_ service: StorageService) -> some View {
@@ -1806,6 +1881,14 @@ struct DestinationEditor: View {
             }
         }
         #endif
+        if useEndpointComposer, let validationIssue, validationIssue.fieldID == composer.targetField {
+            Label(validationIssue.message, systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("destination.validation.\(composer.targetField)")
+                .id("destination.row.\(composer.targetField)")
+        }
     }
 
     /// Formats a preview URL so CoreText keeps `scheme://` attached to the host
@@ -1900,8 +1983,7 @@ struct DestinationEditor: View {
         let selectionBinding = Binding<String>(
             get: {
                 if isCustom { return Self.customOptionTag }
-                if isKnown { return current }
-                return options.first?.value ?? Self.customOptionTag
+                return current
             },
             set: { picked in
                 if picked == Self.customOptionTag {
@@ -1917,6 +1999,7 @@ struct DestinationEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 ConfigurationFieldRow(label, help: help) {
                     Picker(label, selection: selectionBinding) {
+                        if current.isEmpty && !isKnown { Text(L10n.tr("请选择")).tag("") }
                         ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
                         Divider()
                         Text(L10n.tr("自定义")).tag(Self.customOptionTag)
@@ -1939,10 +2022,7 @@ struct DestinationEditor: View {
             if let matchedOption {
                 return Self.splitOptionDisplay(matchedOption.label).title
             }
-            if let first = options.first {
-                return Self.splitOptionDisplay(first.label).title
-            }
-            return L10n.tr("自定义")
+            return L10n.tr("请选择")
         }()
         VStack(alignment: .leading, spacing: IOSFormStyle.surfaceToNoteSpacing) {
             IOSFormMenuPickerRow(
@@ -1953,6 +2033,7 @@ struct DestinationEditor: View {
                 isStandalone: true
             ) {
                 Picker(label, selection: selectionBinding) {
+                    if current.isEmpty && !isKnown { Text(L10n.tr("请选择")).tag("") }
                     ForEach(options, id: \.value) { option in
                         let display = Self.splitOptionDisplay(option.label)
                         Button {} label: {
@@ -1966,6 +2047,14 @@ struct DestinationEditor: View {
                     Divider()
                     Text(L10n.tr("自定义")).tag(Self.customOptionTag)
                 }
+            }
+            if let help, !help.isEmpty {
+                Text(help)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
+                    .accessibilityIdentifier("destination.help.\(fieldID)")
             }
             if isCustom {
                 IOSFormTextField(
@@ -2092,7 +2181,7 @@ struct DestinationEditor: View {
                         credentialVisibility[field.id] = !revealed
                     } label: { Image(systemName: revealed ? "eye.slash" : "eye") }
                         .buttonStyle(MacIconButtonStyle(shape: .circle, minSize: 24))
-                        .help(help ?? revealLabel)
+                        .help(revealLabel)
                         .accessibilityLabel(revealLabel)
                         .accessibilityValue(revealed ? L10n.tr("已显示") : L10n.tr("已隐藏"))
                         .accessibilityIdentifier("destination.reveal.\(field.id)")
@@ -2100,6 +2189,14 @@ struct DestinationEditor: View {
                     MacCredentialTextField(text: value(field.id), isRevealed: revealed,
                                            label: label, placeholder: fieldPlaceholder(field, label: label, service: context.service),
                                            identifier: "destination.field.\(field.id)")
+                }
+                if let help, !help.isEmpty {
+                    Text(help)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 128)
+                        .accessibilityIdentifier("destination.help.\(field.id)")
                 }
             case .text:
                 let textBinding = fieldBinding(field.id, in: context)
@@ -2286,8 +2383,11 @@ struct DestinationEditor: View {
                 composerPartValues = decomposed.partValues
                 useEndpointComposer = true
             } else {
+                // Imported 1.x configurations can carry bucket and region
+                // values even when the original upload endpoint is unknown.
                 composerPartValues = Dictionary(uniqueKeysWithValues: (composer.parts ?? []).compactMap { part in
-                    part.defaultValue.map { (part.id, $0) }
+                    let imported = values[part.id] ?? (part.pattern == .bucket ? values["bucket"] : nil)
+                    return (imported ?? part.defaultValue).map { (part.id, $0) }
                 })
                 useEndpointComposer = false
             }
@@ -2322,13 +2422,17 @@ struct DestinationEditor: View {
         let localizedManifest = plugin.localizedManifest()
         let effectivePreset = service.preset
             ?? localizedManifest.presets?.first(where: { $0.id == service.id })
+        let localizedFields = PluginEndpointComposerEngine.effectiveFields(for: localizedManifest, preset: effectivePreset)
+        let localizedFieldsByID = Dictionary(localizedFields.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        try Self.validateServiceOptions(pluginID: pluginID, values: submittedValues)
         let composer = PluginEndpointComposerEngine.effectiveComposer(for: localizedManifest, preset: effectivePreset)
         if let composer, useEndpointComposer && (existing == nil || endpointEdited) {
             do {
                 let composed = try PluginEndpointComposerEngine.compose(
                     composer: composer,
                     partValues: composerPartValues,
-                    fieldValues: submittedValues
+                    fieldValues: submittedValues,
+                    fieldLabels: localizedFieldsByID.mapValues(\.label)
                 )
                 submittedValues[composer.targetField] = composed
             } catch let issue as PluginEndpointComposerEngine.ValidationError {
@@ -2351,27 +2455,28 @@ struct DestinationEditor: View {
             }
             submittedValues["endpoint"] = base.appendingPathComponent(bucket).absoluteString
         }
-        let localizedFields = PluginEndpointComposerEngine.effectiveFields(for: localizedManifest, preset: effectivePreset)
-        let localizedFieldsByID = Dictionary(localizedFields.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let activeSecretIDs = Set(
             DestinationFieldPolicy.visibleSecretFields(for: localizedFields, pluginID: pluginID, values: values).map(\.id)
         )
         for field in localizedFields {
             if field.type == .secret && !activeSecretIDs.contains(field.id) { continue }
             let raw = submittedValues[field.id] ?? field.defaultValue ?? ""
-            let text = field.type == .secret || field.multiline == true ? raw : raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = Self.normalizedValue(raw, for: field)
             if fieldIsRequired(field) && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 throw FieldValidation(fieldID: field.id, message: L10n.tr("请填写\(fieldLabel(field, in: localizedFieldsByID))。"))
             }
             // Keep existing addresses byte-for-byte when unrelated fields are edited.
             // Third-party field semantics belong to their own plugin contract.
-            if isOfficialService && pluginID != "app.upic.custom-http"
-                && !text.isEmpty && (existing == nil || raw != existing?.configuration[field.id]) {
-                if field.id == "endpoint" || field.id == "publicBaseURL" || field.id == "customBaseURL" {
-                    _ = try Self.validateAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID))
-                }
+            let customHTTP = pluginID == "app.upic.custom-http" && field.id == "endpoint"
+            let ossEndpoint = pluginID == "app.upic.oss" && field.id == "endpoint"
+            if isOfficialService, !text.isEmpty,
+               ["endpoint", "publicBaseURL", "customBaseURL"].contains(field.id),
+               customHTTP || ossEndpoint || raw != existing?.configuration[field.id] {
+                _ = try Self.validateAddress(text, fieldID: field.id, label: fieldLabel(field, in: localizedFieldsByID),
+                                             allowQuery: customHTTP, ossEndpoint: ossEndpoint)
             }
-            configuration[field.id] = existing?.configuration[field.id] == raw ? raw : text
+            configuration[field.id] = field.type != .secret && existing?.configuration[field.id] == raw ? raw : text
+            if field.type == .secret { submittedValues[field.id] = text }
         }
         if existing == nil { configuration[StorageService.presentationKey] = service.id }
         var destination = existing ?? Destination(name: name, pluginID: pluginID)
@@ -2492,12 +2597,34 @@ struct DestinationEditor: View {
         }
     }
 
-    static func validateAddress(_ text: String, fieldID: String, label: String) throws -> URL {
+    static func normalizedValue(_ raw: String, for field: PluginField) -> String {
+        if field.multiline == true { return raw }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Older plugins may store PEM data without declaring the multiline hint.
+        if field.type == .secret && trimmed.contains(where: \.isNewline) { return raw }
+        return trimmed
+    }
+
+    static func validateServiceOptions(pluginID: String, values: [String: String]) throws {
+        if pluginID == "app.upic.imgur", (values["authMode"] ?? "clientID") == "clientID", values["albumMode"] == "title" {
+            throw FieldValidation(fieldID: "albumMode", message: L10n.tr("按名称查找或创建相册需要使用 Access Token 或 Refresh Token。"))
+        }
+        if pluginID == "app.upic.oss", let bucket = values["bucket"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !bucket.isEmpty, bucket.range(of: "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", options: .regularExpression) == nil {
+            throw FieldValidation(fieldID: "bucket", message: L10n.tr("OSS 存储桶名称须为 3–63 个小写字母、数字或短横线，且不能以短横线开头或结尾。"))
+        }
+    }
+
+    static func validateAddress(_ text: String, fieldID: String, label: String,
+                                allowQuery: Bool = false, ossEndpoint: Bool = false) throws -> URL {
         guard !text.isEmpty else { throw FieldValidation(fieldID: fieldID, message: L10n.tr("请填写\(label)。")) }
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
               url.host?.isEmpty == false,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
-            throw FieldValidation(fieldID: fieldID, message: L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。"))
+              url.user == nil, url.password == nil, allowQuery || url.query == nil, url.fragment == nil,
+              text.range(of: #"^https?://[^/?#]*:(?:[/?#]|$)"#, options: [.regularExpression, .caseInsensitive]) == nil else {
+            let message = allowQuery ? L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码或片段。")
+                : L10n.tr("请填写完整的 HTTP 或 HTTPS 地址，不包含账号、密码、查询参数或片段。")
+            throw FieldValidation(fieldID: fieldID, message: message)
         }
         do { try PluginNetworkPolicy.validateResultURL(text) }
         catch {
@@ -2506,6 +2633,9 @@ struct DestinationEditor: View {
         let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
         guard !text.contains("\\"), path.range(of: "%2f|%5c", options: [.regularExpression, .caseInsensitive]) == nil else {
             throw FieldValidation(fieldID: fieldID, message: L10n.tr("地址路径不能包含编码后的斜杠或反斜杠，请使用存储服务提供的原始地址。"))
+        }
+        if ossEndpoint && !path.isEmpty && path != "/" {
+            throw FieldValidation(fieldID: fieldID, message: L10n.tr("OSS 上传地址不能包含路径。"))
         }
         return url
     }

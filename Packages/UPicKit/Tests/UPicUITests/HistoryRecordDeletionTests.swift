@@ -74,6 +74,29 @@ struct HistoryRecordDeletionTests {
         #expect(try await model.store.snapshot(expectedGeneration: newGeneration).records == [retained])
     }
 
+    @Test func detailDeletionRejectsStaleRecordsAndUnadvertisedRemoteActions() async throws {
+        let model = try makeModel()
+        let generation = try await model.store.accountGeneration()
+        let destination = Destination(name: "Synthetic", pluginID: "test.history")
+        let record = try await save("test.png", destination: destination, in: model, generation: generation)
+        await model.refresh()
+        var stale = record
+        stale.remoteKey = "different.png"
+        #expect(await HistoryRecordDeletionIntent.prepare(record: stale, generation: generation, model: model) == nil)
+        #expect(await HistoryRecordDeletionIntent.prepare(record: record, generation: UUID(), model: model) == nil)
+        let intent = try #require(await HistoryRecordDeletionIntent.prepare(record: record, generation: generation, model: model))
+        #expect(!intent.supportsRemoteDelete)
+        #expect(intent.alertMessage == L10n.tr("会从同步的历史中移除“\(record.filename)”。存储服务中的文件不受影响。"))
+        let remote = HistoryRecordDeletionIntent(record: record, generation: generation, supportsRemoteDelete: true)
+        #expect(remote.alertMessage == L10n.tr("会从同步的历史中移除“\(record.filename)”。你也可以同时从存储服务中删除远端文件，此操作不可撤销。"))
+        await intent.confirm(in: model, alsoDeleteRemote: true)
+        #expect(model.records == [record])
+        #expect(model.error == nil)
+        await intent.confirm(in: model, alsoDeleteRemote: false)
+        #expect(model.records.isEmpty)
+        #expect(await HistoryRecordDeletionIntent.prepare(record: record, generation: generation, model: model) == nil)
+    }
+
     @Test func cancellingConfirmationPreservesHistory() async throws {
         let model = try makeModel()
         let generation = try await model.store.accountGeneration()

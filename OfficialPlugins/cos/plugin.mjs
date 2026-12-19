@@ -1,5 +1,5 @@
 /** @module cos Tencent Cloud COS XML API PutObject with temporary-token support. */
-import { endpoint, expectStatus, field, hexBase64, optionalSecret, resultURL, safePath, secret, target, validateFile } from '@upic/plugin-sdk';
+import { endpoint, expectStatus, field, hexBase64, resultURL, safePath, trimmedSecret, target, validateFile } from '@upic/plugin-sdk';
 import { signRequest } from './signing.mjs';
 
 /**
@@ -15,11 +15,13 @@ export function prepareUpload(ctx) {
   const destination = target(base, ctx.objectKey);
   /** @type {Record<string, string>} */
   const headers = { host: destination.host, 'content-type': ctx.file.mimeType, 'content-md5': hexBase64(ctx.file.md5) };
-  const token = optionalSecret(ctx, 'sessionToken');
+  const token = trimmedSecret(ctx, 'sessionToken', true);
   if (token) headers['x-cos-security-token'] = token;
   const expiry = ctx.nowSeconds + 900;
   headers.authorization = signRequest({ method: 'PUT', rawPath: destination.rawPath, headers,
-    keyTime: `${ctx.nowSeconds - 60};${expiry}`, accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
+    keyTime: `${ctx.nowSeconds - 60};${expiry}`, accessKey: trimmedSecret(ctx, 'accessKey'), secretKey: trimmedSecret(ctx, 'secretKey') }).authorization;
+  // Sign the bracketed IPv6 authority, then let URLSession emit Host from the URL.
+  if (destination.host.startsWith('[')) delete headers.host;
   return { url: destination.url, method: 'PUT', headers, body: { kind: 'file' },
     idempotent: true, expiresAt: expiry, resultURL: target(field(ctx, 'publicBaseURL').trim(), ctx.objectKey).url };
 }
@@ -51,11 +53,12 @@ export function prepareDelete(ctx) {
   const destination = target(base, key);
   /** @type {Record<string, string>} */
   const headers = { host: destination.host };
-  const token = optionalSecret(ctx, 'sessionToken');
+  const token = trimmedSecret(ctx, 'sessionToken', true);
   if (token) headers['x-cos-security-token'] = token;
   const expiry = nowSeconds + 900;
   headers.authorization = signRequest({ method: 'DELETE', rawPath: destination.rawPath, headers,
-    keyTime: `${nowSeconds - 60};${expiry}`, accessKey: secret(ctx, 'accessKey'), secretKey: secret(ctx, 'secretKey') }).authorization;
+    keyTime: `${nowSeconds - 60};${expiry}`, accessKey: trimmedSecret(ctx, 'accessKey'), secretKey: trimmedSecret(ctx, 'secretKey') }).authorization;
+  if (destination.host.startsWith('[')) delete headers.host;
   return { method: 'DELETE', url: destination.url, headers };
 }
 

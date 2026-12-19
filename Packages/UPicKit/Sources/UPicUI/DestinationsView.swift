@@ -2,7 +2,31 @@ import SwiftUI
 import UPicLocalization
 import UPicDomain
 
+extension Destination {
+    func duplicate(existingNames: Set<String>) -> Destination {
+        let base = L10n.tr("\(name) 副本")
+        var candidate = base
+        var index = 2
+        while existingNames.contains(candidate) {
+            candidate = "\(base) \(index)"
+            index += 1
+        }
+        return Destination(name: candidate, pluginID: pluginID, configuration: configuration,
+                           imageOptions: imageOptions, pluginSourceURL: pluginSourceURL,
+                           configuredPluginVersion: configuredPluginVersion, fileSaveOptions: fileSaveOptions,
+                           urlSuffix: urlSuffix)
+    }
+}
+
 struct DestinationsView: View {
+    @discardableResult
+    static func duplicate(_ destination: Destination, model: AppModel, expectedGeneration: UUID) async throws -> UUID? {
+        guard model.snapshotGeneration == expectedGeneration,
+              let source = model.destinations.first(where: { $0.id == destination.id }) else { return nil }
+        let copy = source.duplicate(existingNames: Set(model.destinations.map(\.name)))
+        return try await model.saveDestination(copy, intent: .create, expectedGeneration: expectedGeneration).id
+    }
+
     let model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(iOS)
@@ -163,6 +187,13 @@ struct DestinationsView: View {
         .buttonStyle(UPicTactileButtonStyle(.surfaceBar, cornerRadius: UPicTheme.cardRadius, haptic: .none))
         .contextMenu {
             Button(L10n.tr("编辑上传目标"), systemImage: "pencil") { editing = destination }
+            Button(L10n.tr("复制上传目标"), systemImage: "plus.square.on.square") {
+                guard let generation = model.snapshotGeneration else { return }
+                Task {
+                    do { try await Self.duplicate(destination, model: model, expectedGeneration: generation) }
+                    catch { model.error = error.localizedDescription }
+                }
+            }
             Button(L10n.tr("设为默认"), systemImage: "checkmark") {
                 guard let generation = model.snapshotGeneration else { return }
                 Task { await model.updatePreferences(changes: [.defaultDestinationID(destination.id)], expectedGeneration: generation) }

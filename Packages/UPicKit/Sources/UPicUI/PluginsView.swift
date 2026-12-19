@@ -26,7 +26,34 @@ struct PluginsView: View {
     @State var pendingSelection: String?
     @State var repairTarget: PluginRepairTarget?
     @State var installationNotice: String?
-    @State var updateCheckNotice: String?
+    struct UpdateNotice {
+        let message: String
+        let warning: Bool
+
+        init(_ message: String, warning: Bool = false) {
+            self.message = message
+            self.warning = warning
+        }
+
+        static func batch(installed: Int, approval: Int, failed: Int) -> Self? {
+            var messages: [String] = []
+            if installed > 0 {
+                messages.append(installed == 1 ? L10n.tr("已更新 1 个插件。") : L10n.tr("已更新 \(installed) 个插件。"))
+            }
+            if approval > 0 {
+                messages.append(approval == 1 ? L10n.tr("已下载 1 个插件更新，请确认权限。")
+                                : L10n.tr("已下载 \(approval) 个插件更新，请确认权限。"))
+            }
+            if failed > 0 {
+                messages.append(failed == 1 ? L10n.tr("1 个插件更新失败，请稍后重试。")
+                                : L10n.tr("\(failed) 个插件更新失败，请稍后重试。"))
+            }
+            guard !messages.isEmpty else { return nil }
+            return Self(messages.joined(separator: "\n"), warning: failed > 0 || approval > 0)
+        }
+    }
+
+    @State var updateCheckNotice: UpdateNotice?
     @State var optimisticAutomaticUpdates: [String: Bool] = [:]
     @State var busy: Set<String> = []
     @State var authorizationLoadError: String?
@@ -360,9 +387,9 @@ struct PluginsView: View {
         if let notice = updateCheckNotice {
             DesktopPanelGroup {
                 HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(notice)
+                    Image(systemName: notice.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(notice.warning ? Color.orange : Color.green)
+                    Text(notice.message)
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
@@ -603,9 +630,9 @@ struct PluginsView: View {
         if let notice = updateCheckNotice {
             Section {
                 HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(notice)
+                    Image(systemName: notice.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(notice.warning ? Color.orange : Color.green)
+                    Text(notice.message)
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
@@ -830,7 +857,7 @@ struct PluginsView: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         IOSMetadataPill(
-                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                            text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                             tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                             prominent: true
                         )
@@ -847,7 +874,7 @@ struct PluginsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             IOSMetadataPill(
-                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                                text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                                 tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                                 prominent: true
                             )
@@ -878,7 +905,7 @@ struct PluginsView: View {
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     MacMetadataPill(
-                        text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("外部安装"),
+                        text: plugin.isBundled ? L10n.tr("内置") : L10n.tr("第三方"),
                         tint: plugin.isBundled ? UPicTheme.brandAzure : .indigo,
                         prominent: true
                     )
@@ -1198,6 +1225,30 @@ struct PluginsView: View {
         pending = plugin
     }
 
+    func discard(_ plugin: PluginPackage) {
+        let id = plugin.manifest.id
+        let version = plugin.manifest.version
+        guard !busy.contains(id), let generation = model.snapshotGeneration else { return }
+        busy.insert(id)
+        Task {
+            defer { busy.remove(id) }
+            do {
+                let jobs = try await model.store.jobs(expectedGeneration: generation)
+                try await model.catalog.removeUntrustedOrStaged(id: id, version: version, jobs: jobs)
+                if model.availablePluginUpdates[id]?.version == version {
+                    model.availablePluginUpdates.removeValue(forKey: id)
+                }
+                model.pluginUpdateMessages.removeValue(forKey: id)
+                reviewNotices.removeValue(forKey: versionKey(plugin))
+                if selectedPlugin == plugin { selectedPlugin = nil }
+                dismissReview()
+                await refresh()
+            } catch {
+                sheetError = error.localizedDescription
+            }
+        }
+    }
+
     func dismissReview() { pending = nil; pendingSelection = nil }
 
     private func repairTarget(for issue: PluginCatalogIssue) -> PluginRepairTarget? {
@@ -1358,14 +1409,18 @@ struct PluginsView: View {
             await model.checkAutomaticPluginUpdates()
             await refresh()
             let updatedCount = model.plugins.filter { beforeVersions[$0.manifest.id] != nil && beforeVersions[$0.manifest.id] != $0.manifest.version }.count
+            var messages: [String] = []
             if updatedCount > 0 {
-                updateCheckNotice = updatedCount == 1
-                    ? L10n.tr("已自动更新 1 个插件。")
-                    : L10n.tr("已自动更新 \(updatedCount) 个插件。")
-            } else if model.lastAutomaticPluginUpdateHadFailure {
-                updateCheckNotice = L10n.tr("部分插件检查更新失败，请稍后重试。")
-            } else if model.pluginUpdateAttentionCount == 0 {
-                updateCheckNotice = L10n.tr("全部插件已是最新版本。")
+                messages.append(updatedCount == 1 ? L10n.tr("已自动更新 1 个插件。")
+                                : L10n.tr("已自动更新 \(updatedCount) 个插件。"))
+            }
+            if model.lastAutomaticPluginUpdateHadFailure {
+                messages.append(L10n.tr("部分插件检查更新失败，请稍后重试。"))
+            } else if updatedCount == 0 && model.pluginUpdateAttentionCount == 0 {
+                messages.append(L10n.tr("全部插件已是最新版本。"))
+            }
+            if !messages.isEmpty {
+                updateCheckNotice = UpdateNotice(messages.joined(separator: "\n"), warning: model.lastAutomaticPluginUpdateHadFailure)
             }
         }
     }
@@ -1384,7 +1439,7 @@ struct PluginsView: View {
                     case .installed(let updated):
                         model.availablePluginUpdates.removeValue(forKey: id)
                         model.pluginUpdateMessages[id] = L10n.tr("已更新至版本 \(updated.manifest.version)")
-                        updateCheckNotice = L10n.tr("已将 \(updated.localizedManifest().name) 更新至 v\(updated.manifest.version)。")
+                        updateCheckNotice = UpdateNotice(L10n.tr("已将 \(updated.localizedManifest().name) 更新至 v\(updated.manifest.version)。"))
                     case .approvalRequired(let staged):
                         model.availablePluginUpdates.removeValue(forKey: id)
                         model.pluginUpdateMessages[id] = L10n.tr("版本 \(staged.manifest.version) 已下载，请确认权限")
@@ -1449,28 +1504,7 @@ struct PluginsView: View {
                 }
             }
             await refresh()
-            if installedCount > 0 && approvalCount > 0 {
-                switch (installedCount == 1, approvalCount == 1) {
-                case (true, true):
-                    updateCheckNotice = L10n.tr("已更新 1 个插件，另有 1 个插件需要确认权限。")
-                case (true, false):
-                    updateCheckNotice = L10n.tr("已更新 1 个插件，另有 \(approvalCount) 个插件需要确认权限。")
-                case (false, true):
-                    updateCheckNotice = L10n.tr("已更新 \(installedCount) 个插件，另有 1 个插件需要确认权限。")
-                case (false, false):
-                    updateCheckNotice = L10n.tr("已更新 \(installedCount) 个插件，另有 \(approvalCount) 个插件需要确认权限。")
-                }
-            } else if installedCount > 0 {
-                updateCheckNotice = installedCount == 1
-                    ? L10n.tr("已更新 1 个插件。")
-                    : L10n.tr("已更新 \(installedCount) 个插件。")
-            } else if approvalCount > 0 {
-                updateCheckNotice = approvalCount == 1
-                    ? L10n.tr("已下载 1 个插件更新，请确认权限。")
-                    : L10n.tr("已下载 \(approvalCount) 个插件更新，请确认权限。")
-            } else if failedCount > 0 {
-                updateCheckNotice = L10n.tr("部分插件更新失败，请稍后重试。")
-            }
+            updateCheckNotice = .batch(installed: installedCount, approval: approvalCount, failed: failedCount)
         }
     }
 

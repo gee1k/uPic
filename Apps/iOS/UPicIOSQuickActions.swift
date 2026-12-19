@@ -18,17 +18,18 @@ import UPicUI
 
         switch host {
         case "upload-clipboard":
-            runExclusive {
+            runExclusive(model: model) {
                 await uploadClipboard(model: model)
             }
         case "upload-latest-screenshot":
-            runExclusive {
+            runExclusive(model: model) {
                 await uploadLatestScreenshot(model: model)
             }
         case "history":
             model.showHistory = true
             Task { await model.prepareAutomaticSync() }
         case "open":
+            model.showUploadTasks = true
             Task { await model.prepareAutomaticSync() }
         default:
             break
@@ -36,33 +37,25 @@ import UPicUI
     }
 
     static func performClipboardUpload(model: AppModel) async {
-        activeActionTask?.cancel()
-        let task = Task { @MainActor in
-            await uploadClipboard(model: model)
-        }
-        activeActionTask = task
-        await task.value
+        await runExclusive(model: model) { await uploadClipboard(model: model) }.value
     }
 
     static func performLatestScreenshotUpload(model: AppModel) async {
-        activeActionTask?.cancel()
-        let task = Task { @MainActor in
-            await uploadLatestScreenshot(model: model)
-        }
-        activeActionTask = task
-        await task.value
+        await runExclusive(model: model) { await uploadLatestScreenshot(model: model) }.value
     }
 
-    private static func runExclusive(_ work: @escaping @MainActor () async -> Void) {
+    @discardableResult
+    private static func runExclusive(model: AppModel, _ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        model.showUploadTasks = true
         activeActionTask?.cancel()
-        activeActionTask = Task { @MainActor in
-            await work()
-        }
+        let task = Task { @MainActor in await work() }
+        activeActionTask = task
+        return task
     }
 
     private static func uploadClipboard(model: AppModel) async {
         do {
-            let prepared = try await prepareDestination(model: model)
+            guard let prepared = try await prepareDestination(model: model) else { return }
             let urls = try await UPicIntentContentLoader.loadClipboardFiles()
             defer { TemporaryUploadFiles.cleanUp(urls) }
             try Task.checkCancellation()
@@ -81,7 +74,7 @@ import UPicUI
 
     private static func uploadLatestScreenshot(model: AppModel) async {
         do {
-            let prepared = try await prepareDestination(model: model)
+            guard let prepared = try await prepareDestination(model: model) else { return }
             let url = try await UPicIntentContentLoader.loadLatestScreenshotFile()
             defer { TemporaryUploadFiles.cleanUp([url]) }
             try Task.checkCancellation()
@@ -98,10 +91,19 @@ import UPicUI
         }
     }
 
-    private static func prepareDestination(model: AppModel) async throws -> (destination: Destination, generation: UUID) {
+    private static func prepareDestination(model: AppModel) async throws -> (destination: Destination, generation: UUID)? {
         await model.prepareAutomaticSync()
         try Task.checkCancellation()
-        guard let generation = model.snapshotGeneration else {
+        let generation = model.snapshotGeneration
+        if !model.entitlements.canUpload {
+            await model.entitlements.refresh()
+            try Task.checkCancellation()
+        }
+        guard model.entitlements.canUpload else {
+            model.showPro = true
+            return nil
+        }
+        guard let generation, model.snapshotGeneration == generation else {
             throw UPicError.message(L10n.tr("资料库正在切换，请稍后重试。"))
         }
         let destination: Destination
@@ -118,14 +120,6 @@ import UPicUI
         let state = model.configurationState(for: destination)
         guard state == .ready else {
             throw UPicError.message(state.uploadIssue)
-        }
-        if !model.entitlements.canUpload {
-            await model.entitlements.refresh()
-            try Task.checkCancellation()
-        }
-        guard model.entitlements.canUpload else {
-            model.showPro = true
-            throw UPicError.message(L10n.tr("请在 uPic 中开启免费体验或恢复 Pro。"))
         }
         return (destination, generation)
     }
@@ -177,10 +171,11 @@ import UPicUI
         let ids = await model.upload(urls, to: destination, expectedGeneration: generation)
         guard !ids.isEmpty else { return }
 
-        let tracked = Set(ids)
+        var batch = TrackedUploadBatch()
+        batch.admit(ids)
         if !didCopy {
             UPicUploadActivityManager.shared.registerCompletionCopyHandler(
-                for: tracked,
+                for: batch.jobIDs,
                 generation: generation,
                 handler: performCopy
             )
@@ -188,9 +183,8 @@ import UPicUI
 
         let checkTrackedCompletion: @MainActor () -> Bool = {
             guard model.snapshotGeneration == generation else { return true }
-            let jobs = model.jobs.filter { tracked.contains($0.id) }
-            guard !jobs.isEmpty else { return true }
-            if jobs.allSatisfy(\.state.isTerminal) {
+            let jobs = batch.observe(model.jobs)
+            if didCopy || batch.isComplete {
                 if !didCopy {
                     let copied = performCopy(jobs)
                     UPicUploadActivityManager.shared.observe(

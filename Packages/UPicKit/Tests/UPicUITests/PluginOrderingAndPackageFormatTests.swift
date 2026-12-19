@@ -7,6 +7,17 @@ import UPicPlugins
 @testable import UPicUI
 
 @Suite @MainActor struct PluginOrderingAndPackageFormatTests {
+    @Test func updateNoticesReportPartialSuccessAndFailureTogether() throws {
+        let success = try #require(PluginsView.UpdateNotice.batch(installed: 1, approval: 0, failed: 0))
+        #expect(!success.warning)
+        let partial = try #require(PluginsView.UpdateNotice.batch(installed: 1, approval: 2, failed: 3))
+        #expect(partial.warning)
+        #expect(partial.message.contains(success.message))
+        #expect(partial.message.contains("2") && partial.message.contains("3"))
+        #expect(PluginsView.UpdateNotice.batch(installed: 0, approval: 0, failed: 1)?.warning == true)
+        #expect(PluginsView.UpdateNotice.batch(installed: 0, approval: 0, failed: 0) == nil)
+    }
+
     @Test func canonicalOfficialOrderingAndThirdPartySorting() {
         let shuffledOfficial = PluginDisplayOrder.officialIDs.reversed().map { id in
             makePackage(id: id, name: "Official \(id)")

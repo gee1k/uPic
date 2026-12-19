@@ -405,6 +405,7 @@ struct UploadInvocationIntegrationTests {
         try await waitForRequests(1, fixture: fixture)
         let job = try #require(await fixture.store.snapshot().jobs.first)
         #expect(job.state == .uploading)
+        #expect(job.suppressAutoCopy == true)
         try await fixture.store.deleteJob(id: job.id, expectedGeneration: generation)
         do {
             _ = try await upload.value
@@ -437,6 +438,8 @@ struct UploadInvocationIntegrationTests {
         try await waitForRequests(3, fixture: fixture)
         let retry = try #require(await fixture.store.snapshot().jobs.first { $0.id == failed.id })
         #expect(retry.state == .uploading && retry.executionAttemptID != failed.executionAttemptID)
+        #expect(failed.suppressAutoCopy == true && waiting.suppressAutoCopy == true)
+        #expect(retry.suppressAutoCopy != true)
 
         upload.cancel()
         await #expect(throws: CancellationError.self) { try await upload.value }

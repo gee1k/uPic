@@ -474,7 +474,8 @@ targets:
             api.github.com: {}
             api.imgur.com: {}
             plugins.upic.svend.cc: {}
-            rs.qiniuapi.com: {}
+            qiniuapi.com:
+              NSIncludesSubdomains: true
             s.ee: {}
         NSHumanReadableCopyright: Copyright © 2026 uPic contributors
         NSPhotoLibraryUsageDescription: 选择照片上传到你的存储服务。

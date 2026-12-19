@@ -316,7 +316,7 @@ private struct UPicRecentUploadsWidgetView: View {
                 Spacer(minLength: 0)
             }
         }
-        .widgetURL(URL(string: "upic://history"))
+        .widgetURL(URL(string: entry.snapshot.recentItems.isEmpty ? "upic://open" : "upic://history"))
     }
 }
 

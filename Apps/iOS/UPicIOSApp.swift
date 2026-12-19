@@ -68,8 +68,11 @@ private struct IOSAppRootContainer: View {
     @MainActor private final class ContinuedScope {
         let token = UUID()
         let generation: UUID
-        var jobIDs: Set<UUID>
-        init(ids: [UUID], generation: UUID) { jobIDs = Set(ids); self.generation = generation }
+        var batch = TrackedUploadBatch()
+        init(ids: [UUID], generation: UUID) {
+            batch.admit(ids)
+            self.generation = generation
+        }
     }
     private var continuedScope: ContinuedScope?
     private var foregroundActivationTask: Task<Void, Never>?
@@ -141,7 +144,7 @@ private struct IOSAppRootContainer: View {
                 preferredDestination: model.lastAdmittedDestination ?? model.selectedDestination
             )
             if let scope = self.continuedScope, continued.isActive, scope.generation == generation {
-                scope.jobIDs.formUnion(ids)
+                scope.batch.admit(ids)
                 return
             }
             if self.continuedScope?.generation != generation, continued.isActive {
@@ -155,7 +158,7 @@ private struct IOSAppRootContainer: View {
                     // account or continued-processing request. Same-generation
                     // admissions may join it until its runtime expires.
                     guard self?.continuedScope?.token == scope.token else { return }
-                    await AppEnvironment.model?.uploader.stopForExpiration(ids: scope.jobIDs,
+                    await AppEnvironment.model?.uploader.stopForExpiration(ids: scope.batch.jobIDs,
                                                                          expectedGeneration: scope.generation)
                     await AppEnvironment.model?.refresh(includePlugins: false)
                     guard self?.continuedScope?.token == scope.token else { return }
@@ -183,11 +186,15 @@ private struct IOSAppRootContainer: View {
                 continued.finish(success: false)
                 return
             }
-            let tracked = jobs.filter { scope.jobIDs.contains($0.id) }
-            if tracked.allSatisfy(\.state.isTerminal) {
+            let tracked = scope.batch.observe(jobs)
+            guard !tracked.isEmpty else { return }
+            if scope.batch.isComplete {
                 self.continuedScope = nil
-                continued.finish(success: tracked.count == scope.jobIDs.count && tracked.allSatisfy { $0.state == .succeeded })
-            } else { continued.update(completed: tracked.reduce(0) { $0 + ($1.state.isTerminal ? 1 : $1.progress) }, total: Double(scope.jobIDs.count)) }
+                continued.finish(success: tracked.allSatisfy { $0.state == .succeeded })
+            } else {
+                continued.update(completed: tracked.reduce(0) { $0 + ($1.state.isTerminal ? 1 : $1.progress) },
+                                 total: Double(scope.batch.jobIDs.count))
+            }
         }
         Task {
             AppEnvironment.model?.setForegroundActive(application.applicationState != .background)

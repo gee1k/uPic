@@ -186,13 +186,15 @@ struct ShareUploadSessionTests {
 
         // Sanitizing filenames strips path separators and preserves original extension.
         #expect(ShareUploadSession.sanitizedFilename("  hero/banner:2026 ", originalFilename: "IMG_0001.png") == "hero_banner_2026.png")
-        #expect(ShareUploadSession.sanitizedFilename("custom.jpg", originalFilename: "IMG_0001.png") == "custom.jpg")
+        #expect(ShareUploadSession.sanitizedFilename("custom.jpg", originalFilename: "IMG_0001.png") == "custom.jpg.png")
+        #expect(ShareUploadSession.sanitizedFilename("v1.2", originalFilename: "IMG_0001.png") == "v1.2.png")
+        #expect(ShareUploadSession.sanitizedFilename("v1.2.PNG", originalFilename: "IMG_0001.png") == "v1.2.PNG")
         #expect(ShareUploadSession.sanitizedFilename("..", originalFilename: "IMG_0001.png") == "IMG_0001.png")
         #expect(ShareUploadSession.sanitizedFilename("   ", originalFilename: "IMG_0001.png") == "IMG_0001.png")
 
         let stagedFile = try #require(session.files.first)
         session.customFilenames[stagedFile] = "release-hero"
-        let renamed = session.applyCustomFilenames()
+        let renamed = try await session.applyCustomFilenames()
         #expect(renamed.map(\.lastPathComponent) == ["release-hero.png"])
         #expect(FileManager.default.fileExists(atPath: renamed[0].path))
 
@@ -214,6 +216,24 @@ struct ShareUploadSessionTests {
 
         await session.close()
         #expect(!FileManager.default.fileExists(atPath: renamed[0].path))
+    }
+
+    @Test func vectorShareSkipsCompressionAndFailedRenameKeepsTheOriginal() async throws {
+        let fixture = try SessionFixture(); defer { fixture.clean() }
+        _ = try await fixture.destination()
+        let source = try fixture.file("icon.svg")
+        let session = ShareUploadSession(model: fixture.model, context: ShareSessionContext([shareItem([provider(source)])]))
+        await session.prepare()
+        #expect(!session.hasImageFiles && !session.supportsCompressionToggle)
+        let staged = try #require(session.files.first)
+        let conflict = staged.deletingLastPathComponent().appendingPathComponent("taken.svg")
+        try Data([1]).write(to: conflict)
+        session.customFilenames[staged] = "taken"
+        await #expect(throws: UPicError.self) { try await session.applyCustomFilenames() }
+        #expect(session.files == [staged])
+        #expect(try Data(contentsOf: conflict) == Data([1]))
+        #expect(FileManager.default.fileExists(atPath: staged.path))
+        await session.close()
     }
 
     @Test func compressionToggleHandlesOriginalLossyAndLosslessPNGDestinationsPredictably() async throws {

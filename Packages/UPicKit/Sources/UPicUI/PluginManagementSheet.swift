@@ -5,6 +5,7 @@ import SwiftUI
 /// draft while a missing or disabled plugin is restored.
 struct PluginManagementSheet: View {
     let model: AppModel
+    @State private var registeredErrorPresenter = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -26,8 +27,16 @@ struct PluginManagementSheet: View {
             }
             #endif
         }
-        .onAppear { model.modalErrorPresenterCount += 1 }
-        .onDisappear { model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1) }
+        .onAppear {
+            guard !registeredErrorPresenter else { return }
+            registeredErrorPresenter = true
+            model.modalErrorPresenterCount += 1
+        }
+        .onDisappear {
+            guard registeredErrorPresenter else { return }
+            registeredErrorPresenter = false
+            model.modalErrorPresenterCount = max(0, model.modalErrorPresenterCount - 1)
+        }
         .alert(L10n.tr("未能完成插件操作"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
         )) {

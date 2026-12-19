@@ -81,8 +81,11 @@
 			<dict/>
 			<key>plugins.upic.svend.cc</key>
 			<dict/>
-			<key>rs.qiniuapi.com</key>
-			<dict/>
+			<key>qiniuapi.com</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
 			<key>s.ee</key>
 			<dict/>
 		</dict>

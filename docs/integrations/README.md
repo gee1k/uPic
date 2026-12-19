@@ -156,7 +156,7 @@ Create a new workflow in **Alfred Preferences → Workflows**:
 
 1. **Clipboard Upload**: **Keyword** (`uc`, no argument) or **Hotkey** → **Actions → Open URL** → `upic://upload-clipboard`
 2. **Screenshot Upload**: **Keyword** (`us`, no argument) or **Hotkey** → **Actions → Open URL** → `upic://screenshot`
-3. **Re-host Remote URL**: **Keyword** (`uu`, Argument Required) → **Actions → Open URL** → `upic://upload-url?url={query}` *(keep Alfred's **Encode `{query}`** enabled)*
+3. **Re-host Remote URL**: **Keyword** (`uu`, Argument Required) → **Actions → Open URL** → `upic://upload-url?url={query}` *(keep Alfred’s **Encode `{query}`** enabled)*
 
 ### Universal / File Action (Upload Selected Finder Files)
 
@@ -190,13 +190,13 @@ uPic ships eight native App Intents that sync across macOS, iOS, and iPadOS (sup
 | **Get History Link** | `Upload Record`, `Link Format`, `Copy to Clipboard` | Formats and optionally copies the link of an existing history record |
 | **Set Default Destination** | `Destination` | Switches uPic’s default upload destination |
 
-`Output Format` options: **App Default**, **URL**, **Markdown**, **HTML**, **Custom Template**.
+`Link Format` options: **App Default**, **URL**, **Markdown**, **HTML**, **Custom Template**.
 
 ### Popular Shortcut Ideas
 
 - **iPhone Action Button / Back Tap**: Bind **Upload Latest Screenshot with uPic** directly to the Action Button or Settings → Accessibility → Touch → Back Tap to take a screenshot and instantly get a shareable link on your clipboard.
 - **macOS Finder Quick Action**: Create a Shortcut receiving Files from Finder, add **Upload with uPic**, followed by **Copy to Clipboard**.
-- **Safari Image Re-host**: Enable "Show in Share Sheet" (accepting URLs) and run **Re-host URL with uPic** with **Output Format** set to **Markdown**.
+- **Safari Image Re-host**: Enable “Show in Share Sheet” (accepting URLs) and run **Re-host URL with uPic** with **Link Format** set to **Markdown**.
 
 ---
 

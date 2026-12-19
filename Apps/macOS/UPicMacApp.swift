@@ -53,6 +53,8 @@ import Observation
             }
             CommandGroup(after: .newItem) {
                 Button(L10n.tr("上传文件…")) { delegate.chooseFiles() }.keyboardShortcut("o").disabled(!uploadReady)
+                Button(L10n.tr("从网址上传…")) { delegate.uploadFromURL() }
+                    .disabled(!uploadReady || AppEnvironment.model?.isDownloadingRemoteURL == true)
                 Button(L10n.tr("粘贴并上传")) { delegate.pasteAndUpload() }
                     .keyboardShortcut(shortcuts.swiftUIShortcut(for: .paste))
                     .disabled(!uploadReady)
@@ -136,7 +138,7 @@ import Observation
                     self?.setDragHighlighted(highlighted)
                 },
                 onDropFiles: { [weak self] urls in
-                    self?.appDelegate?.uploadDroppedFiles(urls)
+                    self?.appDelegate?.handleExternalFiles(urls)
                 },
                 onDropImageSnapshot: { [weak self] snapshot in
                     self?.appDelegate?.uploadDroppedImageSnapshot(snapshot)
@@ -477,6 +479,11 @@ import Observation
         let files = item(L10n.tr("选择文件…"), symbol: "folder", key: "o") { [weak self] in self?.appDelegate?.chooseFiles() }
         files.isEnabled = uploadReady
         menu.addItem(files)
+        let fromURL = item(L10n.tr("从网址上传…"), symbol: "link.badge.plus") { [weak self] in
+            self?.appDelegate?.uploadFromURL()
+        }
+        fromURL.isEnabled = uploadReady && model?.isDownloadingRemoteURL == false
+        menu.addItem(fromURL)
         let paste = item(L10n.tr("粘贴并上传"), symbol: "doc.on.clipboard") { [weak self] in self?.appDelegate?.pasteAndUpload() }
         MacKeyboardShortcuts.shared.apply(to: paste, for: .paste)
         paste.isEnabled = uploadReady
@@ -499,7 +506,10 @@ import Observation
                           model.destinations.contains(where: { $0.id == destination.id }) else { return }
                     model.selectedDestinationID = destination.id
                 }
-                choice.image = destinationImage(destination, model: model)
+                let state = model.configurationState(for: destination)
+                choice.subtitle = state.label
+                choice.image = state == .ready ? destinationImage(destination, model: model) : MacMenuImages.symbol("exclamationmark.triangle")
+                if state != .ready { choice.toolTip = state.uploadIssue }
                 choice.state = destination.id == model.selectedDestinationID ? .on : .off
                 choice.isEnabled = libraryReady
                 destinations.addItem(choice)
@@ -508,7 +518,11 @@ import Observation
                 destinations.addItem(placeholder(L10n.tr("尚未添加上传目标"), symbol: "externaldrive"))
             }
             let destinationItem = item(L10n.tr("上传到：\(model.selectedDestination?.name ?? L10n.tr("未选择"))"), symbol: "externaldrive")
-            if let destination = model.selectedDestination { destinationItem.image = destinationImage(destination, model: model) }
+            if let destination = model.selectedDestination {
+                let state = model.configurationState(for: destination)
+                destinationItem.image = state == .ready ? destinationImage(destination, model: model) : MacMenuImages.symbol("exclamationmark.triangle")
+                if state != .ready { destinationItem.subtitle = state.label }
+            }
             destinationItem.submenu = destinations
             destinationItem.isEnabled = libraryReady
             menu.addItem(destinationItem)
@@ -561,14 +575,16 @@ import Observation
                     image: itemImage,
                     isAlternate: false,
                     enabled: libraryReady
-                ) { [weak model] in
+                ) { [weak self, weak model] in
                     guard let model, generation == model.snapshotGeneration,
                           let current = model.recordsByID[record.id] else { return }
                     let activeFormat = model.preferences.outputFormat
                     let chosenFormat = NSEvent.modifierFlags.contains(.option)
                         ? MacRecentUploadMenuSupport.alternateFormat(for: activeFormat)
                         : activeFormat
-                    model.copy(model.output(for: current, format: chosenFormat))
+                    if !model.copy(model.output(for: current, format: chosenFormat)) {
+                        self?.appDelegate?.revealPendingInteraction()
+                    }
                 }
                 recent.addItem(recordItem)
 
@@ -588,12 +604,14 @@ import Observation
                     image: itemImage,
                     isAlternate: true,
                     enabled: libraryReady
-                ) { [weak model] in
+                ) { [weak self, weak model] in
                     guard let model, generation == model.snapshotGeneration,
                           let current = model.recordsByID[record.id] else { return }
                     let activeFormat = model.preferences.outputFormat
                     let altFormat = MacRecentUploadMenuSupport.alternateFormat(for: activeFormat)
-                    model.copy(model.output(for: current, format: altFormat))
+                    if !model.copy(model.output(for: current, format: altFormat)) {
+                        self?.appDelegate?.revealPendingInteraction()
+                    }
                 }
                 recent.addItem(alternateItem)
 
@@ -935,11 +953,21 @@ enum MacRecentUploadMenuSupport {
 }
 
 private struct MacMainContent: View {
-    let delegate: MacAppDelegate
+    @ObservedObject var delegate: MacAppDelegate
+    @State private var resumeProAfterURLSheet = false
     var body: some View {
         Group {
             switch AppEnvironment.launch {
-            case .success(let model): RootView(model: model, captureScreenshot: { delegate.captureScreenshot() })
+            case .success(let model):
+                RootView(model: model, captureScreenshot: { delegate.captureScreenshot() })
+                    .sheet(isPresented: $delegate.showingRemoteURLSheet, onDismiss: {
+                        if resumeProAfterURLSheet {
+                            resumeProAfterURLSheet = false
+                            model.showPro = true
+                        }
+                    }) {
+                        MacRemoteURLUploadSheet(model: model) { resumeProAfterURLSheet = true }
+                    }
             case .failure(let error): LibraryStartupFailureView(error: error)
             }
         }.frame(minWidth: 760, minHeight: 480)

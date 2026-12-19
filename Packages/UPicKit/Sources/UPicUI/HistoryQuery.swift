@@ -80,7 +80,17 @@ struct HistoryQuery: Equatable {
         record.deletedAt == nil
             && (destinationID == nil || record.destinationID == destinationID)
             && fileType.matches(record)
-            && (search.isEmpty || record.filename.localizedStandardContains(search) || record.destinationName.localizedStandardContains(search))
+            && (search.isEmpty
+                || record.filename.localizedStandardContains(search)
+                || record.destinationName.localizedStandardContains(search)
+                || record.url.localizedStandardContains(search)
+                || record.remoteKey?.localizedStandardContains(search) == true)
+    }
+
+    static func timestampStyle(for date: Date, now: Date = .now, calendar: Calendar = .current) -> Date.FormatStyle {
+        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
+            .month(.twoDigits).day(.twoDigits).hour().minute()
+        return calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year()
     }
 
     func apply(to records: [UploadRecord]) -> [UploadRecord] {
@@ -117,36 +127,56 @@ struct HistoryQuery: Equatable {
 /// Manages history multi-selection and preserves visible sort order for batch copy.
 struct HistoryBatchSelection: Equatable {
     var isActive = false
-    var selectedIDs: Set<UUID> = []
+    private(set) var selectedIDs: Set<UUID> = []
+    private(set) var anchorID: UUID?
 
     var count: Int { selectedIDs.count }
 
     mutating func enter(selecting initialID: UUID? = nil) {
         isActive = true
+        anchorID = initialID
         if let initialID { selectedIDs.insert(initialID) }
     }
 
     mutating func exit() {
         isActive = false
-        selectedIDs.removeAll()
+        clear()
     }
 
     mutating func toggle(_ id: UUID) {
+        anchorID = id
         if selectedIDs.contains(id) { selectedIDs.remove(id) }
         else { selectedIDs.insert(id) }
     }
 
+    mutating func extend(to id: UUID, in visibleRecords: [UploadRecord]) {
+        guard let end = visibleRecords.firstIndex(where: { $0.id == id }) else { return }
+        guard let anchorID, let start = visibleRecords.firstIndex(where: { $0.id == anchorID }) else {
+            self.anchorID = id
+            selectedIDs.insert(id)
+            return
+        }
+        selectedIDs.formUnion(visibleRecords[min(start, end)...max(start, end)].map(\.id))
+    }
+
+    func usesBatchMenu(for id: UUID) -> Bool {
+        isActive && count > 1 && selectedIDs.contains(id)
+    }
+
     mutating func selectAll(in visibleRecords: [UploadRecord]) {
+        anchorID = visibleRecords.first?.id
         selectedIDs = Set(visibleRecords.map(\.id))
     }
 
     mutating func clear() {
         selectedIDs.removeAll()
+        anchorID = nil
     }
 
     mutating func reconcile(with visibleRecords: [UploadRecord]) {
         let visibleIDs = Set(visibleRecords.map(\.id))
         selectedIDs.formIntersection(visibleIDs)
+        if let anchorID, !visibleIDs.contains(anchorID) { self.anchorID = nil }
     }
 
     func orderedRecords(from visibleRecords: [UploadRecord]) -> [UploadRecord] {

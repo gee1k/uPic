@@ -77,7 +77,7 @@ export function parseJSONPath(rawPath) {
 
 /**
  * Resolve one JSON path against a parsed response object without traversing prototypes.
- * @param {Record<string, unknown>} root Parsed JSON response object.
+ * @param {Record<string, unknown> | unknown[]} root Parsed JSON response object or array.
  * @param {string} rawPath Path expression.
  * @returns {string} Non-empty string representation of the resolved primitive value.
  */
@@ -107,7 +107,7 @@ export function resolveJSONPath(root, rawPath) {
 /**
  * Render either a direct JSON path (`data.url`) or a URL template with `{{path}}` placeholders.
  * Single-pass replacement guarantees substituted JSON values cannot trigger a second expansion.
- * @param {Record<string, unknown>} root Parsed JSON response object.
+ * @param {Record<string, unknown> | unknown[]} root Parsed JSON response object or array.
  * @param {string} template Direct JSON path or `{{path}}` URL template.
  * @returns {string} Rendered candidate URL (caller must still validate via resultURL).
  */

@@ -188,3 +188,32 @@ import UPicData
                                       now: ContinuousClock.now.advanced(by: .seconds(31)))
     #expect(scanCount == 3)
 }
+
+@Test @MainActor func entitlementMessageClearsOnDismissalAndVerifiedProUnlock() async {
+    let vault = CredentialVault(synchronizable: false, service: "test.entitlements.\(UUID())")
+    var verified: SharedCommerceSnapshot?
+    let entitlements = Entitlements(
+        vault: vault, productID: "test.pro", trialProductID: "test.trial", source: .sharedSnapshot,
+        publishSnapshot: nil,
+        loadSnapshot: { _ in
+            guard let verified else { throw SharedCommerceError.keychain(-25308) }
+            return verified
+        },
+        scanOverride: nil
+    )
+    await entitlements.refresh()
+    #expect(entitlements.message != nil)
+    entitlements.clearMessage()
+    #expect(entitlements.message == nil)
+    #expect(!entitlements.isPro)
+
+    await entitlements.refresh()
+    #expect(entitlements.message != nil)
+    verified = SharedCommerceSnapshot(
+        platform: .macOS, productID: "test.pro", trialProductID: "test.trial", isPro: true,
+        trialStartedAt: nil, hasActiveTrialTransaction: false, latestSeen: .now, verifiedAt: .now
+    )
+    await entitlements.refresh()
+    #expect(entitlements.isPro)
+    #expect(entitlements.message == nil)
+}

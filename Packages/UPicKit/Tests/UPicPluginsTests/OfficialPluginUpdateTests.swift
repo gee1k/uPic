@@ -11,12 +11,12 @@ import UPicDomain
         ("cos", "app.upic.cos", "1.1.2"),
         ("custom-http", "app.upic.custom-http", "1.0.4"),
         ("github", "app.upic.github", "1.0.4"),
-        ("imgur", "app.upic.imgur", "1.1.2"),
+        ("imgur", "app.upic.imgur", "1.1.3"),
         ("lsky", "app.upic.lsky", "1.0.4"),
         ("oss", "app.upic.oss", "1.1.2"),
         ("qiniu", "app.upic.qiniu", "1.1.2"),
         ("s3", "app.upic.s3", "1.2.1"),
-        ("see", "app.upic.see", "1.0.3"),
+        ("see", "app.upic.see", "1.0.4"),
         ("webdav", "app.upic.webdav", "1.0.4"),
     ]
 
@@ -417,6 +417,13 @@ import UPicDomain
         if case .approvalRequired(let staged) = secretOutcome {
             #expect(staged.manifest.version == secretManifest.version)
             #expect(try await !catalog.isTrusted(staged))
+            try await catalog.removeUntrustedOrStaged(id: staged.manifest.id, version: staged.manifest.version)
+            let overview = try await catalog.overview()
+            #expect(overview.pending.isEmpty)
+            #expect(try await catalog.package(id: secretManifest.id).manifest.version == manualManifest.version)
+            #expect(try await catalog.updateSource(for: secretManifest.id) == source)
+            #expect(try await catalog.applyAutomaticUpdate(offer: secretOffer, packageArchive: secretArchive, source: source) == .upToDate)
+            #expect(try await catalog.overview().pending.isEmpty)
         } else {
             Issue.record("Expected secret field addition to require approval, got \(secretOutcome)")
         }

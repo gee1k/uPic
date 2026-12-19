@@ -117,6 +117,9 @@ public actor PluginCatalog {
         // Optional for catalogs written before lifecycle controls existed.
         var selectedVersions: [String: String]?
         var disabledPlugins: Set<String>?
+        // Keep the immutable identity after discarding the files. A manual
+        // reinstall may restore identical bytes, but automatic checks skip them.
+        var discardedDigests: [String: String]?
     }
     private struct ParentDirStamp: Equatable, Sendable {
         let path: String
@@ -475,6 +478,33 @@ public actor PluginCatalog {
         }
     }
 
+    /// Only a pending third-party version can be discarded. Recheck trust
+    /// under the catalog lock in case another window approved it after review.
+    public func removeUntrustedOrStaged(id: String, version: String, jobs: [UploadJob] = []) throws {
+        guard !jobs.contains(where: { !$0.state.isTerminal && $0.destination.pluginID == id && $0.pluginVersion == version }) else {
+            throw PluginFailure.invalidPackage(L10n.tr("仍有上传任务正在使用此插件版本。"))
+        }
+        try withStore { state, cache in
+            guard let index = state.packages.firstIndex(where: { $0.id == id && $0.version == version }) else {
+                throw PluginFailure.notInstalled
+            }
+            let record = state.packages[index]
+            guard !record.trusted, record.bundled != true else {
+                throw PluginFailure.invalidPackage(L10n.tr("只能移除待确认的第三方插件版本。"))
+            }
+            state.packages.remove(at: index)
+            if state.discardedDigests == nil { state.discardedDigests = [:] }
+            state.discardedDigests?["\(id)@\(version)"] = record.digest
+            cache.entries.removeValue(forKey: CacheKey(id: id, version: version, digest: record.digest))
+            if state.selectedVersions?[id] == version { state.selectedVersions?.removeValue(forKey: id) }
+            if !state.packages.contains(where: { $0.id == id }) {
+                state.disabledPlugins?.remove(id)
+                state.automaticUpdates.removeValue(forKey: id)
+                state.updateSources?.removeValue(forKey: id)
+            }
+        }
+    }
+
     public func automaticUpdatesEnabled(for id: String) throws -> Bool {
         try withStore { state, _ in
             state.disabledPlugins?.contains(id) != true &&
@@ -754,7 +784,8 @@ public actor PluginCatalog {
             return .upToDate
         }
         let preflight: PluginAutomaticUpdateOutcome? = try withStore { state, cache in
-            guard state.disabledPlugins?.contains(id) != true else { return .upToDate }
+            guard state.disabledPlugins?.contains(id) != true,
+                  state.discardedDigests?["\(id)@\(offer.version)"] == nil else { return .upToDate }
             if let existing = state.packages.first(where: { $0.id == id && $0.version == offer.version }),
                !existing.trusted {
                 return .approvalRequired(try Self.package(existing, root: root, cache: &cache))
@@ -843,6 +874,7 @@ public actor PluginCatalog {
                 return .upToDate
             }
             if requireAutomaticUpdates {
+                guard state.discardedDigests?["\(offer.id)@\(offer.version)"] == nil else { return .upToDate }
                 let autoEnabled = state.automaticUpdates[source.pluginID]
                     ?? state.packages.contains { $0.id == source.pluginID && $0.bundled == true }
                 guard autoEnabled else { return .available(offer) }
@@ -943,6 +975,7 @@ public actor PluginCatalog {
             // Re-read authorization after both awaits; revocation or source
             // changes in the app or share process must take effect immediately.
             if requiresAutomaticUpdates {
+                guard state.discardedDigests?["\(offer.id)@\(offer.version)"] == nil else { return nil }
                 let enabled = state.disabledPlugins?.contains(source.pluginID) != true &&
                     (state.automaticUpdates[source.pluginID] ?? state.packages.contains { $0.id == source.pluginID && $0.bundled == true })
                 guard enabled else { throw PluginFailure.automaticUpdatesDisabled }
@@ -1175,6 +1208,9 @@ public actor PluginCatalog {
         try FileRuntimeActivity.checkCurrent()
         let manifest = snapshot.manifest
         let destination = directory(id: manifest.id, version: manifest.version, root: root)
+        if let digest = state.discardedDigests?.removeValue(forKey: "\(manifest.id)@\(manifest.version)") {
+            guard digest == snapshot.digest else { throw PluginFailure.alreadyInstalled }
+        }
         if let index = state.packages.firstIndex(where: { $0.id == manifest.id && $0.version == manifest.version }) {
             guard state.packages[index].digest == snapshot.digest else { throw PluginFailure.alreadyInstalled }
             let original = PluginPackage(manifest: manifest, directory: destination, isBundled: state.packages[index].bundled == true,
@@ -1334,7 +1370,18 @@ public actor PluginCatalog {
             try Task.checkCancellation()
             try activity.check()
             let changed = previous != state
-            if changed { try JSONEncoder().encode(state).write(to: stateURL, options: [.atomic]) }
+            if changed {
+                let encoded = try JSONEncoder().encode(state)
+                guard encoded.count <= 1024 * 1024 else { throw PluginFailure.resourceLimit }
+                try encoded.write(to: stateURL, options: [.atomic])
+                // A failed catalog write must leave every indexed package intact.
+                // Retire discarded files before releasing the cross-process lock.
+                if state.packages.count < previous.packages.count {
+                    for record in previous.packages where state.discardedDigests?["\(record.id)@\(record.version)"] == record.digest {
+                        removeDiscardedFiles(record, root: root)
+                    }
+                }
+            }
             return (result, changed)
         }
         if outcome.changed {
@@ -1342,6 +1389,24 @@ public actor PluginCatalog {
         }
         return outcome
     }
+    /// Never follow a substituted package parent outside the catalog. If file
+    /// cleanup fails, the unindexed copy is still subject to digest checks.
+    private static func removeDiscardedFiles(_ record: Installed, root: URL) {
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+        let rootFD = open(root.path, flags)
+        guard rootFD >= 0 else { return }
+        defer { close(rootFD) }
+        let packagesFD = openat(rootFD, "packages", flags)
+        guard packagesFD >= 0 else { return }
+        defer { close(packagesFD) }
+        let parentFD = openat(packagesFD, record.id, flags)
+        guard parentFD >= 0 else { return }
+        defer { close(parentFD) }
+        let retired = "discard-\(UUID())"
+        guard renameatx_np(parentFD, record.version, rootFD, retired, UInt32(RENAME_EXCL)) == 0 else { return }
+        try? FileManager.default.removeItem(at: root.appendingPathComponent(retired))
+    }
+
     private static func directory(id: String, version: String, root: URL) -> URL {
         root.appendingPathComponent("packages", isDirectory: true).appendingPathComponent(id, isDirectory: true).appendingPathComponent(version, isDirectory: true)
     }

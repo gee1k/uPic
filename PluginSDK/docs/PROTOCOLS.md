@@ -9,7 +9,7 @@
 | **S3 兼容** | AWS Signature V4 `PutObject` + `DeleteObject`（含 `x-amz-content-sha256`、`Content-MD5` 与可选 `x-amz-acl`） | 含 bucket 的 HTTP/HTTPS Endpoint、Region、AK/SK、可选对象 ACL 与临时令牌、公开域名（HTTP/HTTPS） |
 | **阿里云 OSS** | OSS4-HMAC-SHA256 `PutObject` + `DeleteObject`（`UNSIGNED-PAYLOAD` + `Content-MD5`） | Bucket Endpoint、Bucket、Region、AK/SK、可选 STS、公开域名 |
 | **腾讯云 COS** | XML API `PutObject` + `DeleteObject`（HMAC-SHA1 + `Content-MD5`） | 含 APPID 的 Bucket Endpoint、SecretId/SecretKey、可选临时令牌、公开域名 |
-| **七牛云 Kodo** | `bucket:key` 限定上传凭证表单上传 + Qiniu V2 管理凭证删除（`rs.qiniuapi.com`） | 区域上传域名、空间名、AK/SK、公开域名 |
+| **七牛云 Kodo** | `bucket:key` 限定上传凭证表单上传 + Qiniu V2 管理凭证删除（按上传区域使用 `rs-<region>.qiniuapi.com`，华东 z0 和自定义域名使用 `rs.qiniuapi.com`） | 区域上传域名、空间名、AK/SK、公开域名 |
 | **S.EE** | `POST /api/v1/file/upload`（`multipart`，原始 API Key `Authorization`） | API Key、可选分享域名；返回接口直链 `data.url` |
 | **Imgur** | `POST /3/image`（`multipart`，仅 `image/*`，`Client-ID` 或 `Bearer`） | Client ID（匿名）或 Access Token（账号） |
 | **GitHub** | Contents API `PUT`（`json-base64`）+ `DELETE`（JSON `message`/`sha`/`branch`），`Bearer` PAT | Owner/Repo/Branch、PAT、可选 jsDelivr/自定义 CDN（保留 `@`） |

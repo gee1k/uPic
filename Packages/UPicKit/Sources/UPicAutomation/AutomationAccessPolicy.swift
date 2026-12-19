@@ -1,5 +1,8 @@
 import Foundation
 import UPicLocalization
+#if os(macOS)
+import Darwin
+#endif
 
 /// Built-in defense-in-depth blocklist preventing prompt-injected agents from
 /// uploading credentials, private keys, environment secrets, or system keychains.
@@ -229,13 +232,29 @@ public final class AuthorizedFolderAccess: Sendable {
         url.standardizedFileURL.resolvingSymlinksInPath()
     }
 
+    // CLI paths refer to the account's home, even in a sandboxed host.
+    private static let userHome: String = {
+        #if os(macOS)
+        if let directory = getpwuid(getuid())?.pointee.pw_dir,
+           let path = String(validatingCString: directory), path.hasPrefix("/") {
+            return path
+        }
+        #endif
+        return NSHomeDirectory()
+    }()
+
+    static func expandHome(_ path: String) -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        return userHome + path.dropFirst()
+    }
+
     public func makeFolderRecord(for chosenURL: URL) throws -> AutomationAuthorizedFolder {
+        let started = operations.start(chosenURL)
+        defer { if started { operations.stop(chosenURL) } }
         let canonicalFolder = Self.canonical(chosenURL)
         guard canonicalFolder.isFileURL, canonicalFolder.path != "/" else {
             throw AutomationError(.invalidArgument, L10n.tr("不支持将系统根目录设为授权目录，请选择具体工作文件夹。"))
         }
-        let started = operations.start(chosenURL)
-        defer { if started { operations.stop(chosenURL) } }
         let bookmark = try operations.create(chosenURL)
         return AutomationAuthorizedFolder(
             path: canonicalFolder.path,
@@ -255,7 +274,7 @@ public final class AuthorizedFolderAccess: Sendable {
             throw AutomationError(.invalidArgument, L10n.tr("文件路径不能为空。"))
         }
 
-        let expanded = (trimmed as NSString).expandingTildeInPath
+        let expanded = Self.expandHome(trimmed)
         guard expanded.hasPrefix("/") else {
             throw AutomationError(.invalidArgument, L10n.tr("请提供绝对文件路径：\(rawPath)"))
         }
@@ -264,15 +283,17 @@ public final class AuthorizedFolderAccess: Sendable {
             throw AutomationError(.sensitivePathBlocked, reason)
         }
 
-        let inputURL = URL(fileURLWithPath: expanded)
+        let inputURL = URL(fileURLWithPath: expanded, isDirectory: false)
         // Sort longest path first so the most specific authorized folder wins.
         let orderedFolders = folders.sorted { $0.path.count > $1.path.count }
 
         for folder in orderedFolders {
-            guard let resolved = try? operations.resolve(folder.bookmarkData) else { continue }
+            guard let resolved = try? operations.resolve(folder.bookmarkData),
+                  operations.start(resolved.url) else { continue }
+            var transferredToLease = false
+            defer { if !transferredToLease { operations.stop(resolved.url) } }
             let resolvedFolder = Self.canonical(resolved.url)
             guard resolvedFolder.path != "/" else { continue }
-            guard operations.start(resolved.url) else { continue }
 
             let folderPrefix = resolvedFolder.path.hasSuffix("/") ? resolvedFolder.path : resolvedFolder.path + "/"
             // Resolve symlinks only while the folder scope is active so macOS
@@ -280,23 +301,21 @@ public final class AuthorizedFolderAccess: Sendable {
             let canonicalFile = Self.canonical(inputURL)
             if canonicalFile.path.hasPrefix(folderPrefix) {
                 if let reason = SensitivePathGuard.blockedReason(for: canonicalFile.path) {
-                    operations.stop(resolved.url)
                     throw AutomationError(.sensitivePathBlocked, reason)
                 }
                 let values = try? canonicalFile.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
                 guard values?.isRegularFile == true, values?.isDirectory != true else {
-                    operations.stop(resolved.url)
                     throw AutomationError(.invalidArgument, L10n.tr("文件不存在或不是普通文件：\(rawPath)"))
                 }
                 let stop = operations.stop
                 let scopedURL = resolved.url
+                transferredToLease = true
                 return AuthorizedFileLease(
                     fileURL: canonicalFile,
                     filename: inputURL.lastPathComponent,
                     cleanup: { stop(scopedURL) }
                 )
             }
-            operations.stop(resolved.url)
         }
 
         throw AutomationError(

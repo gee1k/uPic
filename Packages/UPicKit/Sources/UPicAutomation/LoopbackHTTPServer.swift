@@ -472,10 +472,7 @@ public actor LoopbackHTTPServer {
 
         while bodyData.count < contentLength {
             let remaining = contentLength - bodyData.count
-            let chunk = try await receiveChunk(from: connection, maxLength: min(remaining, 256 * 1024))
-            if chunk.isEmpty {
-                break
-            }
+            let chunk = try await receiveBodyBytes(from: connection, maxLength: min(remaining, 256 * 1024))
             bodyData.append(chunk)
         }
 
@@ -486,42 +483,49 @@ public actor LoopbackHTTPServer {
         return HTTPRequest(method: method, path: path, headers: headers, body: bodyData)
     }
 
+    private static func receiveBodyBytes(from connection: NWConnection, maxLength: Int = 65536) async throws -> Data {
+        let bytes = try await receiveChunk(from: connection, maxLength: maxLength)
+        guard !bytes.isEmpty else {
+            throw AutomationError(.invalidArgument, L10n.tr("请求体不完整。"))
+        }
+        return bytes
+    }
+
     private static func readChunkedBody(initial: Data, connection: NWConnection) async throws -> Data {
         var raw = initial
         var output = Data()
         let crlf = Data([0x0D, 0x0A])
+        let invalidChunk = AutomationError(.invalidArgument, L10n.tr("分块请求格式无效。"))
 
         while true {
             while raw.range(of: crlf) == nil {
-                let chunk = try await receiveChunk(from: connection, maxLength: 65536)
-                if chunk.isEmpty { return output }
-                raw.append(chunk)
+                guard raw.count <= maxHeaderBytes else { throw invalidChunk }
+                raw.append(try await receiveBodyBytes(from: connection))
             }
-            guard let lineEnd = raw.range(of: crlf) else { break }
+            guard let lineEnd = raw.range(of: crlf) else { throw invalidChunk }
             let sizeLine = String(decoding: raw[..<lineEnd.lowerBound], as: UTF8.self)
-                .split(separator: ";").first.map(String.init)?
+                .split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard let chunkSize = Int(sizeLine, radix: 16), chunkSize >= 0 else {
-                throw AutomationError(.invalidArgument, L10n.tr("分块请求格式无效。"))
-            }
+            guard let chunkSize = Int(sizeLine, radix: 16), chunkSize >= 0 else { throw invalidChunk }
             raw.removeSubrange(..<lineEnd.upperBound)
             if chunkSize == 0 {
-                break
+                // The last chunk still requires a blank line after any trailers.
+                while !raw.starts(with: crlf) && raw.range(of: headerDelimiter) == nil {
+                    guard raw.count <= maxHeaderBytes else { throw invalidChunk }
+                    raw.append(try await receiveBodyBytes(from: connection))
+                }
+                return output
             }
-            if output.count + chunkSize > maxBodyBytes {
+            guard chunkSize <= maxBodyBytes - output.count else {
                 throw AutomationError(.payloadTooLarge, L10n.tr("请求体超出大小限制。"))
             }
-            while raw.count < chunkSize + 2 {
-                let more = try await receiveChunk(from: connection, maxLength: 65536)
-                if more.isEmpty { break }
-                raw.append(more)
+            while raw.count < chunkSize + crlf.count {
+                raw.append(try await receiveBodyBytes(from: connection))
             }
-            guard raw.count >= chunkSize else { break }
+            guard raw.dropFirst(chunkSize).starts(with: crlf) else { throw invalidChunk }
             output.append(raw.prefix(chunkSize))
-            let dropCount = min(raw.count, chunkSize + 2)
-            raw.removeSubrange(..<dropCount)
+            raw.removeFirst(chunkSize + crlf.count)
         }
-        return output
     }
 
     private static func receiveChunk(from connection: NWConnection, maxLength: Int) async throws -> Data {

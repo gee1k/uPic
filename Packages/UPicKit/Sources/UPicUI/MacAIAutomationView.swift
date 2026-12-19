@@ -19,6 +19,7 @@ struct MacAIAutomationView: View {
     @State private var showingCLICard = false
     @State private var showingClientExamples = false
     @State private var showingSecurityCard = false
+    @State private var usedQuickAddFolder = false
     @State private var showingAuditLog = false
     @State private var copiedID: String?
     @State private var clearCopiedTask: Task<Void, Never>?
@@ -144,16 +145,9 @@ struct MacAIAutomationView: View {
                 if controller.configuration.enabled {
                     Divider().padding(.horizontal, 16)
 
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            portRowContent
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            portRowContent
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                    adaptiveRow(portLabel, controls: portControls, spacing: 12)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
 
                     Divider().padding(.horizontal, 16)
 
@@ -219,12 +213,27 @@ struct MacAIAutomationView: View {
         }
     }
 
-    @ViewBuilder
-    private var portRowContent: some View {
+    private func adaptiveRow<Label: View, Controls: View>(_ label: Label, controls: Controls, spacing: CGFloat) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) {
+                label
+                Spacer(minLength: 8)
+                controls
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                label
+                controls
+            }
+        }
+    }
+
+    private var portLabel: some View {
         Text(L10n.tr("监听端口"))
             .font(.callout.weight(.medium))
             .fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 8)
+    }
+
+    private var portControls: some View {
         HStack(spacing: 8) {
             TextField("27419", text: $portText)
                 .frame(width: 82)
@@ -309,16 +318,9 @@ struct MacAIAutomationView: View {
 
             Divider().padding(.horizontal, 16)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    skillRowContent
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    skillRowContent
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            adaptiveRow(skillLabel, controls: skillControls, spacing: 10)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
 
             if let exportSkillMessage {
                 banner(exportSkillMessage.text, isError: exportSkillMessage.isError)
@@ -429,16 +431,14 @@ struct MacAIAutomationView: View {
 
             Divider().padding(.horizontal, 16)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    httpFolderFooterRow
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    httpFolderFooterRow
-                }
+            adaptiveRow(httpFolderLabel, controls: httpFolderControls, spacing: 10)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+            if usedQuickAddFolder, let error = controller.folderError {
+                banner(error, isError: true)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
         }
     }
 
@@ -571,8 +571,7 @@ struct MacAIAutomationView: View {
         return "\(token.prefix(12))••••\(token.suffix(4))"
     }
 
-    @ViewBuilder
-    private var httpFolderFooterRow: some View {
+    private var httpFolderLabel: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(L10n.tr("授权目录"))
                 .font(.callout.weight(.medium))
@@ -581,10 +580,12 @@ struct MacAIAutomationView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Spacer(minLength: 8)
+    }
+
+    private var httpFolderControls: some View {
         HStack(spacing: 8) {
             Button {
-                chooseAuthorizedFolder()
+                chooseAuthorizedFolder(quickAdd: true)
             } label: {
                 Label(L10n.tr("添加文件夹…"), systemImage: "plus")
             }
@@ -605,8 +606,7 @@ struct MacAIAutomationView: View {
         }
     }
 
-    @ViewBuilder
-    private var skillRowContent: some View {
+    private var skillLabel: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(L10n.tr("官方 Agent Skill（SKILL.md）"))
                 .font(.callout.weight(.medium))
@@ -616,7 +616,9 @@ struct MacAIAutomationView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Spacer(minLength: 8)
+    }
+
+    private var skillControls: some View {
         HStack(spacing: 8) {
             Button(copiedID == "skill" ? L10n.tr("已复制") : L10n.tr("复制")) {
                 copyText(ClientConfigGenerator.agentSkillMarkdown(), id: "skill")
@@ -856,6 +858,10 @@ struct MacAIAutomationView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
+                    if !usedQuickAddFolder, let error = controller.folderError {
+                        banner(error, isError: true)
+                    }
+
                     if controller.authorizedFolders.isEmpty {
                         Text(L10n.tr("尚未添加授权目录。通过流式 HTTP 上传本地文件时，可在此添加博客或项目目录。"))
                             .font(.caption)
@@ -883,6 +889,7 @@ struct MacAIAutomationView: View {
                                     }
                                     Spacer(minLength: 8)
                                     Button(role: .destructive) {
+                                        usedQuickAddFolder = false
                                         controller.removeAuthorizedFolder(id: folder.id)
                                     } label: {
                                         Image(systemName: "trash")
@@ -1186,7 +1193,7 @@ struct MacAIAutomationView: View {
         }
     }
 
-    private func chooseAuthorizedFolder() {
+    private func chooseAuthorizedFolder(quickAdd: Bool = false) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -1194,6 +1201,7 @@ struct MacAIAutomationView: View {
         panel.prompt = L10n.tr("允许访问")
         panel.message = L10n.tr("选择允许 AI 客户端通过 uPic 上传文件的本地文件夹。")
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        usedQuickAddFolder = quickAdd
         controller.addAuthorizedFolder(url: url)
     }
 

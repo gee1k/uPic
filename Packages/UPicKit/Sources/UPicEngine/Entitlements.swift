@@ -93,7 +93,12 @@ enum EntitlementPolicy {
     private var lastCompletedScanAt: ContinuousClock.Instant?
     private var extensionSnapshot: SharedCommerceSnapshot?
     public var isExtensionReader: Bool { source == .sharedSnapshot }
-    public private(set) var isPro = false
+    public private(set) var isPro = false {
+        didSet {
+            // A pending approval may arrive after the purchase sheet closed.
+            if isPro { clearMessage() }
+        }
+    }
     public private(set) var trialStartedAt: Date?
     public private(set) var products: [Product] = []
     public private(set) var message: String?
@@ -327,6 +332,7 @@ enum EntitlementPolicy {
             trialStartedAt = min(trialStartedAt ?? date, date)
             hasActiveTrialTransaction = transaction.revocationDate == nil && transaction.expirationDate == nil
             recordTrialClock(originalID: transaction.originalID, signedDate: transaction.signedDate)
+            if remainingDays > 0 { clearMessage() }
         }
         publishSharedSnapshot()
         return true
@@ -377,6 +383,11 @@ enum EntitlementPolicy {
         latestSeen = max(signedDate, Date(timeIntervalSince1970: saved.isFinite ? saved : 0), .now)
         UserDefaults.standard.set(latestSeen.timeIntervalSince1970, forKey: key)
     }
+    public func clearMessage() {
+        message = nil
+        productLoadingMessage = nil
+    }
+
     public func startTrial() async {
         guard !isExtensionReader else { refreshSharedSnapshot(); return }
         guard !busy, !productsLoading else { return }
@@ -411,6 +422,7 @@ enum EntitlementPolicy {
             productLoadingMessage = nil
         }
         catch {
+            guard !Task.isCancelled, !isPro else { return }
             products = []
             let failure = L10n.tr("暂时无法连接 App Store，请稍后重新载入购买项目。")
             productLoadingMessage = failure

@@ -59,6 +59,34 @@ struct MigrationTests {
         #expect(explicit.records.first?.createdAt.timeIntervalSince1970 == 1_700_000_000)
     }
 
+    @Test func legacyGitHubAndRepeatImportRespectDefaultsAndTombstones() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("UPicMigrationTests-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try LibraryStore(directory: directory)
+        let generation = try await store.accountGeneration()
+        let data = Data(#"""
+        {"hosts":[{"id":"1","type":6,"data":{"owner":"user","repo":"pics","branch":"photos","token":"fixture","suffix":"?raw=1","domain":"https://cdn.example.com"}},
+                  {"id":"2","type":"imgur","data":{"clientId":"id"}}],
+         "history":[{"url":"https://cdn.example.com/a","createdDate":"2020-01-01T00:00:00Z"}]}
+        """#.utf8)
+        let preview = try LegacyMigration.preview(json: data)
+        let first = try #require(preview.destinations.first)
+        #expect(first.pluginID == "app.upic.github")
+        #expect(first.configuration == ["owner": "user", "repo": "pics", "branch": "photos",
+                                        "token": "fixture", "customBaseURL": "https://cdn.example.com"])
+        #expect(first.urlSuffix == "?raw=1")
+        #expect(preview.warnings.allSatisfy { !$0.contains("ACL") })
+        _ = try await store.importLegacy(preview, expectedGeneration: generation)
+        #expect(try await store.snapshot().preferences.defaultDestinationID == first.id)
+        try await store.deleteDestination(id: first.id)
+        #expect(try await store.snapshot().preferences.defaultDestinationID == preview.destinations.last?.id)
+        try await store.deleteRecord(id: preview.records[0].id)
+        let count = try await store.existingLegacyItemCount(in: preview, expectedGeneration: generation)
+        let repeatImport = try await store.importLegacy(preview, expectedGeneration: generation)
+        #expect(count == 3 && repeatImport.skippedExisting == count)
+        #expect(try await store.snapshot().preferences.defaultDestinationID == preview.destinations.last?.id)
+    }
+
     @Test func historyImportIsIdempotentAndRespectsAccountGeneration() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("UPicMigrationTests-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }

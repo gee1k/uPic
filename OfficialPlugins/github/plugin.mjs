@@ -1,5 +1,5 @@
 /** @module github GitHub Contents API upload (PUT) and remote delete (DELETE) implementation. */
-import { deleteJSONResponse, encode, encodePath, endpoint, field, jsonObject, jsonResponse, resultURL, safePath, secret, text, validateFile } from '@upic/plugin-sdk';
+import { deleteJSONResponse, encode, encodePath, endpoint, field, jsonObject, jsonResponse, resultURL, safePath, trimmedSecret, text, validateFile } from '@upic/plugin-sdk';
 
 const API_VERSION = '2022-11-28';
 
@@ -39,7 +39,7 @@ function repoPath(rawKey) {
  * @returns {Record<string, string>} Authenticated GitHub JSON request headers.
  */
 function githubHeaders(ctx) {
-  const token = text(secret(ctx, 'token').replace(/^(?:Bearer|token)\s+/i, '').trim(), 'token');
+  const token = text(trimmedSecret(ctx, 'token').replace(/^(?:Bearer|token)\s+/i, '').trim(), 'token');
   return {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token}`,

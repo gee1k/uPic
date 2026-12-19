@@ -591,6 +591,51 @@ struct AppModelRefreshLifecycleTests {
     }
 
     #if os(macOS)
+    @Test func retriesCopyOnlyNewSuccessfulAttemptsAndSuppressedResultsNeverCopy() async throws {
+        let dir = try makeFixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = try AppModel(directory: dir, allowsCloudSync: false, entitlementSource: .sharedSnapshot)
+        var copies: [String] = []
+        model.autoCopyHandlerForTesting = { copies.append($0); return true }
+        let generation = try await model.store.accountGeneration()
+        try await model.store.updatePreferences(changes: [.copyAfterUpload(true), .outputFormat(.url)], expectedGeneration: generation)
+        await model.refresh()
+        let first = UploadJob(destination: Destination(name: "Target", pluginID: "fixture"), pluginVersion: "1",
+                              filename: "a", stagedFileName: "a", objectKey: "a", state: .succeeded,
+                              resultURL: "https://example.invalid/a")
+        var retry = UploadJob(batchID: first.batchID, position: 1, destination: first.destination, pluginVersion: "1",
+                              filename: "b", stagedFileName: "b", objectKey: "b", state: .failed)
+        try await model.store.saveJob(first, expectedGeneration: generation)
+        try await model.store.saveJob(retry, expectedGeneration: generation)
+        await model.refresh()
+        #expect(copies == ["https://example.invalid/a"])
+        #expect(model.autoCopiedBatchIDs == [first.batchID])
+        for state in [UploadState.cancelled, .uncertain, .failed] {
+            retry.attemptID = UUID()
+            retry.state = state
+            try await model.store.saveJob(retry, expectedGeneration: generation)
+            await model.refresh()
+            #expect(copies.count == 1)
+            #expect(model.autoCopiedBatchIDs.isEmpty)
+        }
+        retry.attemptID = UUID()
+        retry.state = .succeeded
+        retry.resultURL = "https://example.invalid/b"
+        try await model.store.saveJob(retry, expectedGeneration: generation)
+        await model.refresh()
+        #expect(copies == ["https://example.invalid/a", "https://example.invalid/b"])
+        #expect(model.autoCopiedBatchIDs == [first.batchID])
+        try await model.store.deleteJob(id: first.id, expectedGeneration: generation)
+        var automation = first
+        automation.batchID = UUID()
+        automation.id = UUID()
+        automation.suppressAutoCopy = true
+        try await model.store.saveJob(automation, expectedGeneration: generation)
+        await model.refresh()
+        #expect(copies.count == 2)
+        #expect(!model.autoCopiedBatchIDs.contains(automation.batchID))
+    }
+
     @Test func copiedBatchesArePrunedWhenJobsAreRemoved() async throws {
         let dir = try makeFixtureDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -16,6 +16,17 @@ import UPicPlugins
         #expect(provider.requests.isEmpty)
     }
 
+    @Test func advertisedFolderIsRejectedAndFileURLFolderHasAnExplicitFailure() async throws {
+        let directory = DropProvider(types: [UTType.folder.identifier, UTType.fileURL.identifier])
+        #expect(!IOSDropFiles.canReceive([directory]))
+        #expect(directory.requests.isEmpty)
+        let fixture = try DropFixture(); defer { fixture.clean() }
+        let batch = try await IOSDropFiles.receive([fileProvider(fixture.sources)])
+        defer { IOSDropFiles.cleanUp(batch) }
+        #expect(batch.files.isEmpty)
+        #expect(batch.failures.map(\.reason) == [.directory])
+    }
+
     @Test func genericDataAndMediaProvidersPassPreflightWithoutBeingLoaded() {
         for type in [UTType.png, .heic, .movie, .mp3, .pdf, .data] {
             let provider = DropProvider(types: [type.identifier])

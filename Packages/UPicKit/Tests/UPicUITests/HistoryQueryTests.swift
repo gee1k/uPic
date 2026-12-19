@@ -17,6 +17,36 @@ import UPicLocalization
         #expect(HistoryQuery(search: " \n ").isFiltering == false)
     }
 
+    @Test func searchMatchesPastedURLAndRemoteKeyWithoutBypassingFilters() {
+        let target = UUID()
+        var image = record(target, "Target", "local.png", 20)
+        image.url = "https://cdn.example.invalid/uploads/abc%20def.png?width=10"
+        image.remoteKey = "Archive/Remote-Name.png"
+        let other = record(target, "Target", "other.png", 10)
+        for term in ["  \(image.url)\n", "CDN.example", "archive/remote-name", "REMOTE-Name"] {
+            let query = HistoryQuery(search: term, destinationID: target, fileType: .images)
+            #expect(query.apply(to: [other, image]) == [image])
+            #expect(query.matches(image))
+            #expect(!query.matches(other))
+            #expect(!HistoryQuery(search: term, destinationID: UUID()).matches(image))
+            #expect(!HistoryQuery(search: term, fileType: .files).matches(image))
+        }
+        image.deletedAt = .now
+        #expect(!HistoryQuery(search: image.url).matches(image))
+    }
+
+    @Test func timestampsIncludeTheYearOnlyOutsideTheCurrentCalendarYear() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+        let lastYear = now.addingTimeInterval(-60)
+        let local = Locale(identifier: "en_US")
+        let thisStyle = HistoryQuery.timestampStyle(for: now, now: now, calendar: calendar).locale(local)
+        let previousStyle = HistoryQuery.timestampStyle(for: lastYear, now: now, calendar: calendar).locale(local)
+        #expect(!thisStyle.format(now).contains("2027"))
+        #expect(previousStyle.format(lastYear).contains("2026"))
+    }
+
     @Test func allSortOrdersAndEqualTimestampTiesAreStable() {
         let target = UUID()
         var records = [record(target, "Target", "image10.png", 10), record(target, "Target", "image2.png", 20), record(target, "Target", "image1.png", 20)]
@@ -83,6 +113,34 @@ import UPicLocalization
         #expect(selection.selectedIDs.isEmpty && selection.isActive)
         selection.exit()
         #expect(!selection.isActive && selection.selectedIDs.isEmpty)
+    }
+
+    @Test func rangeSelectionUsesVisibleOrderAndContextMenusRespectClickedRecord() {
+        let records = (0..<5).map { record(UUID(), "Target", "\($0).png", TimeInterval($0)) }
+        let ids = records.map(\.id)
+        var selection = HistoryBatchSelection()
+        selection.enter(selecting: ids[4])
+        #expect(!selection.usesBatchMenu(for: ids[4]))
+        selection.toggle(ids[2])
+        selection.extend(to: ids[0], in: records)
+        #expect(selection.orderedRecords(from: records).map(\.id) == [ids[0], ids[1], ids[2], ids[4]])
+        #expect(selection.anchorID == ids[2])
+        #expect(selection.usesBatchMenu(for: ids[0]))
+        #expect(!selection.usesBatchMenu(for: ids[3]))
+        selection.toggle(ids[1])
+        #expect(selection.selectedIDs == [ids[0], ids[2], ids[4]])
+        selection.reconcile(with: [records[2], records[3]])
+        #expect(selection.anchorID == nil)
+        selection.extend(to: ids[3], in: [records[2], records[3]])
+        #expect(selection.selectedIDs == [ids[2], ids[3]])
+        selection.clear()
+        #expect(selection.anchorID == nil)
+        selection.extend(to: ids[0], in: records)
+        selection.extend(to: ids[2], in: records)
+        #expect(selection.selectedIDs == Set(ids.prefix(3)))
+        selection.exit()
+        #expect(selection.anchorID == nil)
+        #expect(!selection.usesBatchMenu(for: ids[0]))
     }
 
     private func record(_ target: UUID, _ name: String, _ filename: String, _ timestamp: TimeInterval, mime: String = "image/png") -> UploadRecord {

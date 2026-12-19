@@ -14,7 +14,7 @@ export declare function encode(value: string): string;
 export declare function encodePath(value: string): string;
 /**
  * Parse a restricted HTTP or HTTPS base URL without browser globals.
- * No credentials, query, fragment, IPv6 literals, dot segments or encoded path separators are accepted.
+ * No credentials, query, fragment, dot segments or encoded path separators are accepted.
  * Use literal / separators; encoded spaces, Unicode and literal percent bytes remain supported.
  * @param {string} value Absolute base URL; an encoded path is allowed.
  * @param {{allowHTTP?: boolean}} [options] Accepts both schemes by default. Set `allowHTTP: false` to require HTTPS.
