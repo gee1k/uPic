@@ -311,7 +311,8 @@ private enum HostedShareFailure: Error { case timeout, invalidPort, trialUnavail
     func taskIsReleased(_ id: UUID) -> Bool {
         let path = model.store.directory.appendingPathComponent("TaskLocks/\(id.uuidString)").path
         let descriptor = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
-        guard descriptor >= 0 else { return false }
+        // The worker unlinks the lock file after persisting a terminal job.
+        guard descriptor >= 0 else { return errno == ENOENT }
         defer { close(descriptor) }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { return false }
         flock(descriptor, LOCK_UN)

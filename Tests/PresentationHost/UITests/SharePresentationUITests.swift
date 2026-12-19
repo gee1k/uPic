@@ -190,8 +190,10 @@ final class SharePresentationUITests: XCTestCase {
                 #else
                 copy.tap()
                 #endif
-                let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "已复制"), object: copy)
-                guard require(XCTWaiter.wait(for: [copied], timeout: 2) == .completed,
+                // The confirmation resets after two seconds. Read it as soon
+                // as the tap completes, before XCTest's first predicate poll.
+                let copied = copy.label == "已复制" || copy.wait(for: \.label, toEqual: "已复制", timeout: 2)
+                guard require(copied,
                               "The actual component button must acknowledge its successful synthetic action", app) else { return }
                 XCTAssertEqual(text(app.staticTexts["component.copyCount"].firstMatch), "合成复制次数：1")
                 capture("share-result-synthetic-copy-acknowledgement", app)
@@ -297,7 +299,14 @@ final class ActivityPagePolishUITests: XCTestCase {
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         XCTAssertFalse(delete.isEnabled)
         activate(selectAll)
-        XCTAssertTrue(delete.isEnabled && delete.isHittable)
+        XCTAssertTrue(delete.wait(for: \.isEnabled, toEqual: true, timeout: 3), app.debugDescription)
+        #if os(macOS)
+        // AppKit can report an enabled SwiftUI button as non-hittable.
+        // Check visibility here and exercise its actual click below.
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(delete.frame), app.debugDescription)
+        #else
+        XCTAssertTrue(delete.wait(for: \.isHittable, toEqual: true, timeout: 3), app.debugDescription)
+        #endif
         activate(clear)
         XCTAssertFalse(delete.isEnabled)
         activate(selectAll)
@@ -305,7 +314,13 @@ final class ActivityPagePolishUITests: XCTestCase {
         let title = app.staticTexts["删除所选的 3 条历史记录？"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["同时删除远端文件"].exists)
-        activate(app.buttons["取消"].firstMatch)
+        #if os(macOS)
+        // The application-level button query also returns Touch Bar proxies.
+        let confirmationButtons = app.windows.buttons
+        #else
+        let confirmationButtons = app.buttons
+        #endif
+        activate(confirmationButtons["取消"].firstMatch)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         XCTAssertTrue(delete.isEnabled)
         #if os(macOS)
@@ -314,7 +329,7 @@ final class ActivityPagePolishUITests: XCTestCase {
         activate(delete)
         #endif
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
-        activate(app.buttons["删除 3 条记录"].firstMatch)
+        activate(confirmationButtons["删除 3 条记录"].firstMatch)
         XCTAssertTrue(app.staticTexts["还没有上传记录"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(delete.exists)
     }
@@ -1294,15 +1309,26 @@ final class IsolatedPagePolishUITests: XCTestCase {
         try matrix(page: "plugins") { app, english, large in
             let details = app.buttons["plugin.details.app.upic.s3"]
             XCTAssertTrue(details.waitForExistence(timeout: 15))
-            show(details, in: app); details.tap()
+            show(details, in: app)
+            #if os(macOS)
+            details.click()
+            #else
+            details.tap()
+            #endif
             let identifier = app.staticTexts["plugin.identifier"]
             XCTAssertTrue(identifier.waitForExistence(timeout: 10))
             show(identifier, in: app)
-            XCTAssertEqual(identifier.label, english ? "Plugin ID, app.upic.s3" : "插件标识、app.upic.s3")
+            // The selectable ID and its localized label are separate accessibility elements.
+            XCTAssertTrue(app.staticTexts[english ? "Plugin ID" : "插件标识"].exists)
+            #if os(macOS)
+            XCTAssertEqual(identifier.value as? String, "app.upic.s3")
+            #else
+            XCTAssertEqual(identifier.label, "app.upic.s3")
             if large {
                 XCTAssertGreaterThan(app.staticTexts[english ? "Publisher" : "发布者"].frame.height, 30,
                                      "The presented sheet must actually use the requested accessibility text size.")
             }
+            #endif
             capture("plugin-details", app, english, large)
             let description = app.staticTexts[english
                 ? "Connect Cloudflare R2, Amazon S3, MinIO, and other S3-compatible services."
@@ -1336,10 +1362,19 @@ final class IsolatedPagePolishUITests: XCTestCase {
     }
 
     @MainActor private func show(_ element: XCUIElement, in app: XCUIApplication) {
+        #if os(macOS)
+        XCTAssertTrue(element.waitForExistence(timeout: 5), app.debugDescription)
+        let sheet = app.sheets.firstMatch
+        let viewport = sheet.exists ? sheet.frame : app.windows.firstMatch.frame
+        XCTAssertFalse(element.frame.isEmpty)
+        XCTAssertTrue(viewport.contains(element.frame), app.debugDescription)
+        if element.elementType == .button && element.isEnabled {
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        }
+        #else
         for attempt in 0..<24 {
             var visible = app.frame.insetBy(dx: 1, dy: 4)
-            let bar = app.navigationBars.firstMatch
-            if bar.exists {
+            if let bar = app.navigationBars.allElementsBoundByIndex.last {
                 let bottom = visible.maxY
                 visible.origin.y = max(visible.minY, bar.frame.maxY + 4)
                 visible.size.height = bottom - visible.minY
@@ -1352,7 +1387,8 @@ final class IsolatedPagePolishUITests: XCTestCase {
             let distance = min(max(abs(needed), attempt == 0 ? 8 : 120), visible.height * 0.4)
             // Begin in the Form's outside gutter. A slow press/drag over an
             // editable field selects text instead of scrolling the form.
-            let start = CGPoint(x: visible.minX + 8, y: needed > 0 ? visible.maxY - 20 : visible.minY + 20)
+            // Stay clear of the home indicator and system edge gestures.
+            let start = CGPoint(x: visible.minX + 12, y: needed > 0 ? visible.maxY - 72 : visible.minY + 32)
             let end = CGPoint(x: start.x, y: start.y + (needed > 0 ? -distance : distance))
             let origin = app.coordinate(withNormalizedOffset: .zero)
             origin.withOffset(CGVector(dx: start.x, dy: start.y)).press(forDuration: 0.1,
@@ -1360,6 +1396,7 @@ final class IsolatedPagePolishUITests: XCTestCase {
         }
         capture("remaining-page-failure", app, false, false)
         XCTFail("Complete element must be visible and hittable.")
+        #endif
     }
     @MainActor private func capture(_ name: String, _ app: XCUIApplication, _ english: Bool, _ large: Bool) {
         let suffix = (english ? "-en" : "-zh") + (large ? "-AX3" : "-default")

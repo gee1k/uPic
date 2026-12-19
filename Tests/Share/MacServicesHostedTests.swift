@@ -67,7 +67,7 @@ final class MacServicesHostedTests: XCTestCase {
                 try await model.catalog.setTrusted(package, trusted: false)
                 try FileManager.default.removeItem(at: package.directory)
             }
-            await model.refresh()
+            await model.refresh(includePlugins: true)
             try FileManager.default.removeItem(at: directory)
         }
 
@@ -97,7 +97,8 @@ final class MacServicesHostedTests: XCTestCase {
         try await model.catalog.setTrusted(package, trusted: true)
         let saved = try await model.store.saveDestination(Destination(id: targetID, name: "Services fixture", pluginID: pluginID),
             intent: .create, expectedGeneration: generation)
-        await model.refresh()
+        // The fixture installs directly into the catalog, bypassing the plugin manager.
+        await model.refresh(includePlugins: true)
         model.selectedDestinationID = saved.id
 
         // No verified Apple entitlement: show the Pro surface, admit no job.
